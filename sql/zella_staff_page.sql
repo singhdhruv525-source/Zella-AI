@@ -32,6 +32,7 @@ declare r record; v_old integer; v_mine integer; v_new text := pg_temp.newsum();
 begin
   for r in select * from (values
 /*deps*/
+  ('public.zella_calendar_hours(uuid,date[])', '02b2ae22ce0ce49cc7ad48063a90d4a5'),
   ('public.zella_can_manage(uuid)', '3a5ca2b345a16470e6bff8a5f7bd4a28'),
   ('public.zella_can_edit(uuid)', '15313da361cafa0399f81d2c674a9b6d'),
   ('public.zella_mfa_satisfied()', '2a448f1e76356f4cf38478127cc83ce3'),
@@ -50,7 +51,7 @@ begin
   if v_old = 2 and v_new like '0 %' and not exists (select 1 from pg_attribute where attrelid = 'public.staff_members'::regclass and attname = 'user_id' and not attisdropped) then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     select 'zella_staff_page', sig, pg_get_functiondef(to_regprocedure(sig)), want from pg_temp.olds();
-  elsif v_mine = 2 and v_new = '15 15a918c8bee44b47b24275462296ba1e' then
+  elsif v_mine = 2 and v_new = '15 cbd54fa89474ecf58d4808670cc0d436' then
     if (select count(*) from pg_temp.olds() o join public.zella_function_archive z on z.migration = 'zella_staff_page' and z.signature = o.sig and z.definition_md5 = o.want and md5(z.definition) = o.want) <> 2 then
       raise exception 'VERSION_MISMATCH: an archived original is missing';
     end if;
@@ -152,10 +153,13 @@ end $$;
 -- who works when, up to 8 days: a manager reads every appointment, a team member their own; another person's is only the time that is taken
 create or replace function public.zella_staff_schedule(p_business_id uuid, p_from timestamptz, p_to timestamptz) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare v_lead boolean := public.zella_staff_gate(p_business_id, 'read') in ('owner', 'admin', 'manager'); v_mine uuid := public.zella_staff_mine(p_business_id);
+declare v_lead boolean := public.zella_staff_gate(p_business_id, 'read') in ('owner', 'admin', 'manager'); v_mine uuid := public.zella_staff_mine(p_business_id); v_tz text := public.zella_subject_time_zone(p_business_id, null);
 begin
   if p_from is null or p_to is null or p_to <= p_from or p_to - p_from > interval '8 days 2 hours' then raise exception 'BAD_DATES' using errcode = '22023'; end if;
   return jsonb_build_object(
+    'days', (select jsonb_agg(jsonb_build_object('day', h.day, 'closed', h.closed, 'opens', lpad((h.opens / 60)::text, 2, '0') || ':' || lpad((h.opens % 60)::text, 2, '0'),
+               'closes', lpad((h.closes / 60)::text, 2, '0') || ':' || lpad((h.closes % 60)::text, 2, '0'), 'label', h.label) order by h.day)
+        from public.zella_calendar_hours(p_business_id, (select array_agg(d::date) from generate_series((p_from at time zone v_tz)::date, ((p_to - interval '1 second') at time zone v_tz)::date, interval '1 day') d)) h),
     'bookings', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'staff_id', a.staff_id, 'start', a.start_time, 'end', a.end_time, 'status', a.status, 'arrived', a.checked_in_at is not null)
           || case when v_lead or a.staff_id = v_mine then jsonb_build_object('title', a.title, 'who', nullif(btrim(concat_ws(' ', c.first_name, c.last_name)), '')) else '{}'::jsonb end order by a.start_time, a.id)
         from public.appointments a left join public.customers c on c.id = a.customer_id and c.business_id = a.business_id
