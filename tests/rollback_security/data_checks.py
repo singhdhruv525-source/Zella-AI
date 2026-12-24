@@ -1,10 +1,12 @@
 """Exercise rollback data boundaries with isolated synthetic tables, never production."""
 from pathlib import Path
+import os
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-P = ['psql','-X','-h','/var/lib/postgresql/zella-sec','-p','55433','-U','postgres','-v','ON_ERROR_STOP=1']
-subprocess.run(['bash','-c','source "$1"; zella_require_isolated /var/lib/postgresql/zella-sec 55433 zrbdata','_',str(ROOT/'tests/lib/isolated_guard.sh')],check=True)
+HOST, PORT = os.environ.get('ZPG_HOST', '/var/lib/postgresql/zella-sec'), os.environ.get('ZPG_PORT', '55433')
+P = ['psql','-X','-h',HOST,'-p',PORT,'-U','postgres','-v','ON_ERROR_STOP=1']
+subprocess.run(['bash','-c','source "$1"; zella_require_isolated "$2" "$3" zrbdata','_',str(ROOT/'tests/lib/isolated_guard.sh'),HOST,PORT],check=True)
 subprocess.run(P+['-d','postgres','-c','drop database if exists zrbdata','-c','create database zrbdata'],check=True,capture_output=True)
 def run(sql):
     r=subprocess.run(P+['-d','zrbdata'],input=sql,text=True,capture_output=True)

@@ -206,7 +206,7 @@ test("D-340: the page holds the card (Authorize), and only the server's word mov
   assert.doesNotMatch(pay, /`Pay \$\{q\.total\}`/);
 });
 
-test("D-340: the quick Teach Ava step is the top questions, one to three, each with its answer", async () => {
+test("D-340: the quick Teach step is the top questions, one to three, each with its answer", async () => {
   const m = await import("../src/signup/signupModel.js");
   assert.equal(m.TOP_QUESTIONS.key, "top_questions");
   assert.equal(m.TOP_QUESTIONS.max, 3);

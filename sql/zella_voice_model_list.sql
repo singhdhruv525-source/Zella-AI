@@ -21,8 +21,9 @@
 --   SETTING_MISSING   voice_llm_vapi_models is missing, or not a non-empty JSON array of model ids; or voice_llm_model
 --                     is missing, JSON null or blank
 --   SETTING_MISMATCH  the voice_llm_model in use is not on that list (the assistant would stop being ready)
--- Version guard (DB-3): zella_assistant_config must be production's version (md5 of pg_get_functiondef, the version of
--- sql/zella_admin_languages.sql and sql/zella_silence_timeout.sql, both applied) or this file's; anything else stops
+-- Version guard (DB-3): zella_assistant_config must be production's version (md5 of pg_get_functiondef, the version
+-- sql/zella_recording_per_plan.sql and then sql/zella_business_ai_model.sql made, both applied; this file, never applied, was
+-- brought up to it on 23 Dec 2026, its edit unchanged: a business's own model is checked against the same list) or this file's; anything else stops
 -- with VERSION_MISMATCH and nothing changes. Read committed and the zella_schema_change lock first. Safe to run twice.
 -- Not applied: production needs the owner's approval (NN-4).
 -- Verify: select public.zella_assistant_config(id) -> 'problems' from public.businesses limit 5; (no new problem)
@@ -39,8 +40,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare
   sig constant text := 'public.zella_assistant_config(uuid)';
-  v_prod constant text := '36ba71051bc6382c08e782d0a9754e20';
-  v_mine constant text := '6e2b144629b2d5b9adae64d2f0700e98';
+  v_prod constant text := '6d603e06934a166a52d2d3be94b254ea';
+  v_mine constant text := '2762d5fcc3bf27ede5652f1e71171d46';
   -- the written list and its comment line (any ids; nothing here names one)
   p_list constant text := $r$  -- Vapi's Anthropic model list in [^\n]*\n  v_vapi_models text\[\] := array\[[^;]*\];$r$;
   r_list constant text := $r$  -- the voice provider's model list: the platform setting voice_llm_vapi_models, a JSON array of model ids (AI-19),

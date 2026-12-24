@@ -182,7 +182,7 @@ export function MoneyPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
   const currency = useLoad(async () => {
     const r = await supabase.rpc("zella_business_currency", { p_business_id: workspace.id });
     if (r.error) throw r.error;
-    if (!r.data) throw new Error("Your currency didn't load. Try again, or check Settings, Time zone and locale.");
+    if (!r.data) throw new Error("Your currency didn't load. Try again, or check Settings, Business profile.");
     return r.data;
   }, [workspace.id]);
   const { data, error, loading } = useLoad(async () => orThrow(await supabase.from("customer_charges")

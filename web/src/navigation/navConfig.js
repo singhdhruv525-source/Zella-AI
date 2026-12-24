@@ -11,8 +11,9 @@
 //   group     navigation group id (NAV_GROUPS); items keep the order of this list
 //   label     text, or a function of the industry's words and the receptionist's name: (term) => term("customers")
 //   icon      Material Symbols name (outline)
-//   badge     live counter shown beside it ("urgent", "attention", "messages")
+//   badge     live counter shown beside it ("urgent", "calls", "messages")
 //   pages     the pages the item holds, its own first
+//   ownTabs   its page draws them as its own tabs, so no row of links above it
 // Page fields: id, label, icon, badge, and
 //   page      the CRM page key it opens (routes: /app/<page>)
 //   settings  instead of a page: a Settings address, "<category>/<page>"
@@ -25,6 +26,7 @@
 // Only pages that exist and work are listed. Not built yet, so not shown: Voicemails, AI agents (beyond the
 // receptionist), Marketing campaigns. The Leads page holds the Pipeline view.
 
+import { RECEPTIONIST } from "../receptionistName.js";
 export const LEAD_ROLES = ["owner", "admin", "manager"];
 export const MANAGE_ROLES = ["owner", "admin"];
 export const WORK_ROLES = ["owner", "admin", "manager", "staff"];
@@ -48,23 +50,23 @@ export const NAV_ITEMS = [
     { id: "today", label: "Home", icon: "home", page: "today" },
   ] },
 
-  { id: "calls", group: "customers", label: "Calls", icon: "call", badge: "attention", pages: [
+  { id: "calls", group: "customers", label: "Calls", icon: "call", badge: "calls", ownTabs: true, pages: [
     { id: "calls", label: "All calls", icon: "call", page: "calls", module: "calls" },
     { id: "attention", label: "Needs attention", icon: "support_agent", page: "attention", badge: "attention" },
     { id: "callbacks", label: "Callbacks", icon: "phone_callback", page: "callbacks" },
-    { id: "transcripts", label: "Transcripts", icon: "insights", page: "transcripts", module: [AI, "calls"] },
+    { id: "transcripts", label: "Transcripts", icon: "insights", page: "transcripts", module: [AI, "calls"], roles: WORK_ROLES },
   ] },
-  { id: "messages", group: "customers", label: "Messages", icon: "chat", badge: "messages", pages: [
+  { id: "messages", group: "customers", label: "Messages", icon: "chat", badge: "messages", ownTabs: true, pages: [
     { id: "inbox", label: "Inbox", icon: "inbox", page: "inbox" },
     { id: "messages", label: "Texts and emails", icon: "chat", page: "messages" },
     { id: "drafts", label: "Suggested messages", icon: "mark_email_unread", page: "drafts", roles: WORK_ROLES },
     { id: "failed", label: "Sending failed", icon: "error", page: "failed", roles: LEAD_ROLES },
   ] },
-  { id: "customers", group: "customers", label: (term) => term("customers"), icon: "group", pages: [
+  { id: "customers", group: "customers", label: (term) => term("customers"), icon: "group", ownTabs: true, pages: [
     { id: "customers", label: (term) => term("customers"), icon: "group", page: "customers" },
     { id: "leads", label: "Leads", icon: "filter_alt", page: "leads" },
   ] },
-  { id: "tasks", group: "customers", label: "Tasks", icon: "task_alt", pages: [
+  { id: "tasks", group: "customers", label: "Tasks", icon: "task_alt", ownTabs: true, pages: [
     { id: "tasks", label: "Tasks and follow ups", icon: "task_alt", page: "tasks" },
     // Release 3 (sql/zella_record_workflows.sql): approvals waiting, dates coming up and problems holding work up, on any record
     { id: "follow", label: "Follow through", icon: "fact_check", page: "follow" },
@@ -87,36 +89,39 @@ export const NAV_ITEMS = [
     { id: "dispatch", label: "Dispatch", icon: "local_shipping", page: "dispatch", capability: "dispatch", capabilityRequired: true },
   ] },
 
-  { id: "ava", group: "ai", label: (term, receptionist) => receptionist, icon: "record_voice_over", pages: [
-    { id: "receptionist", label: "Voice and setup", icon: "settings_voice", page: "receptionist", module: AI },
+  { id: "ava", group: "ai", label: (term, receptionist) => receptionist, icon: "record_voice_over", ownTabs: true, pages: [
+    { id: "receptionist", label: (term, receptionist) => receptionist, icon: "record_voice_over", page: "receptionist", module: AI, roles: LEAD_ROLES },
     { id: "knowledge", label: "Knowledge base", icon: "menu_book", page: "knowledge", module: AI },
-    { id: "call-rules", label: "Call handling rules", icon: "alt_route", settings: "receptionist/calls", module: AI },
   ] },
   { id: "automations", group: "ai", label: "Automations", icon: "bolt", pages: [
-    { id: "automations", label: "Automations", icon: "bolt", page: "automations", module: "automations" },
+    { id: "automations", label: "Automations", icon: "bolt", page: "automations", module: "automations", roles: LEAD_ROLES },
   ] },
   { id: "reports", group: "ai", label: "Reports", icon: "monitoring", pages: [
     { id: "reports", label: "Reports and analytics", icon: "monitoring", page: "reports", roles: LEAD_ROLES },
     { id: "lead-sources", label: "Lead sources", icon: "hub", page: "lead-sources", roles: MANAGE_ROLES },
     { id: "reviews", label: "Reviews", icon: "rate_review", page: "reviews", roles: LEAD_ROLES },
+    { id: "scorecards", label: "Scorecards", icon: "leaderboard", page: "scorecards" },
   ] },
 
   { id: "money", group: "business", label: "Money", icon: "payments", pages: [
     { id: "money", label: "Money", icon: "payments", page: "money", capability: "money", capabilityRequired: true, roles: WORK_ROLES },
   ] },
-  { id: "team", group: "business", label: "Team", icon: "badge", pages: [
-    { id: "team", label: (term) => term("staff_plural"), icon: "groups", page: "team" },
-    { id: "scorecards", label: "Scorecards", icon: "leaderboard", page: "scorecards" },
+  // one page (staff/StaffHub, D-383), named by the industry: people, schedule, time off and on call. A team member sees the schedule and their own time off.
+  // The old Team access address opens the same page
+  { id: "team", group: "business", label: "Team", icon: "badge", ownTabs: true, pages: [
+    { id: "team", label: (term) => term("staff_plural"), icon: "groups", page: "team", roles: WORK_ROLES },
     { id: "access", label: "Team access", icon: "admin_panel_settings", page: "access", roles: MANAGE_ROLES },
-    { id: "approvals", label: "Approvals", icon: "verified_user", page: "approvals", roles: MANAGE_ROLES },
   ] },
-  { id: "settings", group: "business", label: "Settings", icon: "settings", pages: [
-    { id: "settings", label: "Settings", icon: "settings", page: "settings" },
+  // Settings has its own tabs (settings/crm/SettingsHub, D-385); Integrations, Approvals and Security log open the tab that has them, and Spam protection and Customize records are linked from it
+  { id: "settings", group: "business", label: "Settings", icon: "settings", ownTabs: true, pages: [
+    // below Admin it isn't in the menu, but the address works: everyone's own profile and sign in are there (BusinessApp)
+    { id: "settings", label: "Settings", icon: "settings", page: "settings", roles: MANAGE_ROLES },
     { id: "integrations", label: "Integrations", icon: "extension", page: "integrations", roles: MANAGE_ROLES },
     { id: "notifications", label: "Notifications", icon: "notifications", settings: "notifications/history" },
     { id: "spam", label: "Spam protection", icon: "gpp_maybe", page: "spam", roles: LEAD_ROLES },
     // only with industry records to customize (buildNavigation)
     { id: "record-settings", label: "Customize records", icon: "tune", page: "record-settings", roles: LEAD_ROLES },
+    { id: "approvals", label: "Approvals", icon: "verified_user", page: "approvals", roles: MANAGE_ROLES },
     { id: "security", label: "Security log", icon: "history", page: "security", roles: MANAGE_ROLES },
   ] },
 ];
@@ -130,7 +135,7 @@ export const NAV_ITEMS = [
 // isn't its own first page (a plan without Calls keeps Callbacks), the item takes that page's name, so it never promises
 // a page that isn't there.
 export function buildNavigation(access, term) {
-  const receptionist = access.receptionist || "Ava";
+  const receptionist = access.receptionist || RECEPTIONIST;
   const allowed = (item) =>
     [item.module ?? []].flat().every((m) => access.modules.has(m)) && (!item.roles || item.roles.includes(access.role))
     && capabilityOn(access.capabilities, item.capability)

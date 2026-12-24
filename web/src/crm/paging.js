@@ -12,8 +12,10 @@ import { PAGE_START, pageCount, pageCursor, pageReduce, pageRows, pageStatus } f
  * rows, the raw response, totals, a zero-based page, request state, and navigation controls.
  * RPC errors and rejected requests become a displayable error; previously received
  * data is retained and marked stale on failure. Initial failures have status "failed".
+ * onError may handle an error itself by returning true. read(args, limit, after) replaces the RPC for a list that comes
+ * another way; fn still names it.
  */
-export function useServerPages(fn, args, pageSize) {
+export function useServerPages(fn, args, pageSize, { onError, read = (all, limit, after) => supabase.rpc(fn, { ...all, p_limit: limit, p_after: after }) } = {}) {
   const key = JSON.stringify([fn, args, pageSize]);
   const [state, dispatch] = useReducer(pageReduce, { ...PAGE_START, key });
   const latest = useRef(state);
@@ -26,10 +28,11 @@ export function useServerPages(fn, args, pageSize) {
     let live = true;
     const seq = state.seq;
     dispatch({ type: "request", seq });
-    supabase.rpc(fn, { ...args, p_limit: pageSize, p_after: pageCursor(state) })
+    Promise.resolve(read(args, pageSize, pageCursor(state)))
       .then(({ data, error }) => {
         if (!live) return;
-        if (error) dispatch({ type: "fail", seq, key, error: friendly(error) });
+        if (error && onError?.(error)) return;   // the page is asking another way instead
+        if (error) dispatch({ type: "fail", seq, key, error: friendly(error), code: error.code });
         else dispatch({ type: "ok", seq, key, data });
       })
       .catch((err) => { if (live) dispatch({ type: "fail", seq, key, error: friendly(err) }); });
@@ -49,6 +52,7 @@ export function useServerPages(fn, args, pageSize) {
     hasNext: Boolean(state.data?.next),
     loading: state.loading,
     error: state.error,
+    code: state.error ? state.code : undefined,   // the server's own, for example PGRST202: no such function yet
     status: pageStatus(state),
     next: useCallback(() => dispatch({ type: "next" }), []),
     prev: useCallback(() => dispatch({ type: "prev" }), []),

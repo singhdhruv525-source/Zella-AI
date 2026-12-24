@@ -166,6 +166,10 @@ select pg_temp.as_user('c6000000-0000-0000-0000-00000000000b');   -- manager
 do $$ declare a uuid; begin
   a := public.zella_approval_request('c6000000-0000-0000-0000-0000000002a1', 'refund', 'Refund the diagnostic', 5000, 'USD');
   perform pg_temp.expect(format('select public.zella_approval_decide(%L, ''approved'', ''phone'', %L)', a, 'c6000000-0000-0000-0000-0000000001a1'), 'NOT_VALID');
+  perform pg_temp.as_user('c6000000-0000-0000-0000-00000000000c');   -- staff: neither asks for one nor answers one
+  perform pg_temp.expect(format('select public.zella_approval_decide(%L, ''approved'', ''internal'')', a), 'NOT_ALLOWED');
+  perform pg_temp.expect(format('select public.zella_approval_decide(%L, ''declined'', ''internal'')', a), 'NOT_ALLOWED');
+  perform pg_temp.as_user('c6000000-0000-0000-0000-00000000000b');
   perform public.zella_approval_decide(a, 'approved', 'internal');
   assert (select status = 'approved' and approver_customer_id is null and method = 'internal' from public.record_approvals where id = a), 'refund decided internally';
   assert (select count(*) from public.zella_approval_approvers('c6000000-0000-0000-0000-0000000002a1')) = 1, 'after the revoke only Pat may approve';

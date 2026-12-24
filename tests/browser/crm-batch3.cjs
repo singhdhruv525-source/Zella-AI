@@ -28,6 +28,8 @@ async function login(b, email, { business = ALPHA, path = "/app", mobile = false
   return { ctx, p, errors, blocked };
 }
 const go = async (p, path) => { await p.goto(APP + path); await p.waitForTimeout(2200); };
+// Messages, once its list and what supports it have answered (a busy machine can take longer than a fixed wait)
+const openMessages = async (p) => { await go(p, "/app/inbox"); await p.locator("[data-conversation]").first().waitFor(); await p.waitForTimeout(1500); };
 const text = (p, sel) => p.locator(sel).first().innerText().catch(() => "");
 const shot = (p, name) => OUT ? p.screenshot({ path: `${OUT}/${name}.png` }) : null;
 // the count beside Calls in the menu (the callers waiting for a person)
@@ -170,53 +172,54 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
 
   // ---------------- B3-02 inbox and B3-06 partial failures
   s = await login(b, "own-a@b3.test", { path: "/app/inbox" });
-  await go(s.p, "/app/inbox");
-  check(/600 items, page 1 of 12/.test(await text(s.p, ".ba-inbox-list .ba-table-foot")), "B3-02 the inbox counts all 600 calls and conversations", await text(s.p, ".ba-inbox-list .ba-table-foot"));
-  const times = await s.p.locator(".ba-inbox-row time").evaluateAll((ts) => ts.map((t) => t.getAttribute("title")));
+  await openMessages(s.p);
+  const foot = () => text(s.p, 'nav[aria-label="Pages"]');
+  const total = Number(/(\d+) conversations, page 1 of/.exec(await foot())?.[1]);
+  check(total > 200, "B3-02 Messages counts every conversation, more than the 200 it once stopped at", await foot());
+  const times = await s.p.locator("[data-conversation] time").evaluateAll((ts) => ts.map((t) => t.dateTime));
   check(times.length === 50, "B3-02 a page holds 50 items");
-  const kinds = await s.p.locator(".ba-inbox-row .ba-thread-icon").evaluateAll((xs) => xs.map((x) => x.innerText.trim()));
-  check(new Set(kinds).size > 1, "B3-02 calls and conversations are interleaved on one page", [...new Set(kinds)].join(","));
-  check(await s.p.locator(".ba-inbox-row small", { hasText: /^Message 5 / }).count() > 0, "B3-06 previews show the latest message");
-  for (let i = 0; i < 5; i++) { await s.p.locator(".ba-inbox-list .ba-table-foot button", { hasText: "Next" }).click(); await s.p.waitForTimeout(700); }
-  check(/page 6 of 12/.test(await text(s.p, ".ba-inbox-list .ba-table-foot")), "B3-02 items past the first 200 are reachable (page 6)");
-  await s.p.locator(".ba-segment button", { hasText: /^Unread/ }).click(); await s.p.waitForTimeout(1500);
-  const unreadFoot = await text(s.p, ".ba-inbox-list .ba-table-foot");
-  check(!/600/.test(unreadFoot) && await s.p.locator(".ba-inbox-row.unread").count() === await s.p.locator(".ba-inbox-row").count(), "B3-02 the unread filter lists only unread, from the whole inbox", unreadFoot);
-  await s.p.locator(".ba-segment button", { hasText: /^All/ }).click(); await s.p.waitForTimeout(1500);
-  await s.p.locator(".ba-inbox-row", { hasText: /Message 5/ }).first().click(); await s.p.waitForTimeout(1500);
-  check(await s.p.locator(".ba-thread .ba-msg").count() > 0, "B3-02 a conversation opens with its thread");
+  check(times.every((x, n) => !n || Date.parse(times[n - 1]) >= Date.parse(x)), "B3-02 newest first");
+  check(await s.p.locator("[data-conversation]", { hasText: /Message 5 / }).count() > 0, "B3-06 previews show the latest message");
+  for (let i = 0; i < 4; i++) { await s.p.locator('nav[aria-label="Pages"] button', { hasText: "Next" }).click(); await s.p.waitForTimeout(700); }
+  check(/page 5 of/.test(await foot()), "B3-02 items past the first 200 are reachable (page 5)");
+  await s.p.getByLabel("Show", { exact: true }).selectOption("unread"); await s.p.waitForTimeout(1500);
+  const unreadFoot = await foot();
+  check(!unreadFoot.startsWith(`${total} `) && await s.p.locator("[data-conversation] [aria-label=\"Unread\"]").count() === await s.p.locator("[data-conversation]").count(), "B3-02 the unread filter lists only unread, from the whole inbox", unreadFoot);
+  await s.p.getByLabel("Show", { exact: true }).selectOption("all"); await s.p.waitForTimeout(1500);
+  await s.p.locator("[data-conversation]", { hasText: /Message 5/ }).first().click(); await s.p.waitForTimeout(1500);
+  check(await s.p.locator("[data-from]").count() > 0, "B3-02 a conversation opens with its thread");
   await shot(s.p, "b3-02-inbox");
   check(s.errors.length === 0, "B3-02 no page errors", s.errors.join(" | "));
   await s.ctx.close();
 
   // previews fail: the list still shows, with a warning and "Preview unavailable"
   s = await login(b, "own-a@b3.test", { path: "/app/inbox", block: [(q) => q.url().includes("/rpc/zella_inbox_previews")] });
-  await go(s.p, "/app/inbox");
-  check(await s.p.locator(".ba-inbox-row").count() === 50 && /message previews/.test(await text(s.p, '[data-partial="inbox"]'))
-    && await s.p.locator(".ba-inbox-row small", { hasText: "Preview unavailable" }).count() > 0, "B3-06 failed previews: full list, a warning, 'Preview unavailable'");
+  await openMessages(s.p);
+  check(await s.p.locator("[data-conversation]").count() === 50 && /message previews/.test(await text(s.p, '[data-partial="messages"]'))
+    && await s.p.locator("[data-conversation]", { hasText: "Preview unavailable" }).count() > 0, "B3-06 failed previews: full list, a warning, 'Preview unavailable'");
   s.blocked.rules.length = 0;
-  await s.p.locator('[data-partial="inbox"] button', { hasText: "Try again" }).click(); await s.p.waitForTimeout(1500);
-  check(await s.p.locator('[data-partial="inbox"]').count() === 0 && await s.p.locator(".ba-inbox-row small", { hasText: /^Message 5 / }).count() > 0, "B3-06 Try again restores the previews");
+  await s.p.locator('[data-partial="messages"] button', { hasText: "Try again" }).click(); await s.p.waitForTimeout(1500);
+  check(await s.p.locator('[data-partial="messages"]').count() === 0 && await s.p.locator("[data-conversation]", { hasText: /Message 5 / }).count() > 0, "B3-06 Try again restores the previews");
   await s.ctx.close();
 
   // integrations fail: not shown as "not connected"; replying is paused
   s = await login(b, "own-a@b3.test", { path: "/app/inbox", block: [(q) => q.url().includes("/rest/v1/integrations")] });
-  await go(s.p, "/app/inbox");
-  await s.p.locator(".ba-inbox-row", { hasText: /Message 5/ }).first().click(); await s.p.waitForTimeout(1500);
-  const blockedText = await text(s.p, ".ba-blocked");
+  await openMessages(s.p);
+  await s.p.locator("[data-conversation]", { hasText: /Message 5/ }).first().click(); await s.p.waitForTimeout(1500);
+  const blockedText = await text(s.p, "[data-blocked]");
   check(/Couldn't check whether (text messaging|email) is connected/.test(blockedText) && !/isn't connected yet/.test(blockedText), "B3-06 failed integrations: 'couldn't check', not 'not connected'", blockedText);
-  check(/connected channels/.test(await text(s.p, '[data-partial="inbox"]')), "B3-06 the warning names connected channels");
+  check(/connected channels/.test(await text(s.p, '[data-partial="messages"]')), "B3-06 the warning names connected channels");
   await s.ctx.close();
 
   // people (contact preferences) fail: replying is paused, never allowed
   s = await login(b, "own-a@b3.test", { path: "/app/inbox", block: [(q) => q.url().includes("/rest/v1/customers") && q.url().includes("do_not_contact")] });
-  await go(s.p, "/app/inbox");
-  await s.p.locator(".ba-inbox-row", { hasText: /Message 5/ }).first().click(); await s.p.waitForTimeout(1500);
-  check(/contact preferences/.test(await text(s.p, ".ba-blocked")) && await s.p.locator('.ba-composer textarea').count() === 0, "B3-06 failed consent lookup: no reply box");
+  await openMessages(s.p);
+  await s.p.locator("[data-conversation]", { hasText: /Message 5/ }).first().click(); await s.p.waitForTimeout(1500);
+  check(/contact preferences/.test(await text(s.p, "[data-blocked]")) && await s.p.locator('textarea[aria-label^="Reply"]').count() === 0, "B3-06 failed consent lookup: no reply box");
   await shot(s.p, "b3-06-consent-paused");
   s.blocked.rules.length = 0;
-  await s.p.locator(".ba-blocked button", { hasText: "Try again" }).click(); await s.p.waitForTimeout(1800);
-  check(await s.p.locator(".ba-blocked button", { hasText: "Try again" }).count() === 0, "B3-06 Try again re-checks contact preferences");
+  await s.p.locator("[data-blocked] button", { hasText: "Try again" }).click(); await s.p.waitForTimeout(1800);
+  check(await s.p.locator("[data-blocked] button", { hasText: "Try again" }).count() === 0, "B3-06 Try again re-checks contact preferences");
   await s.ctx.close();
 
   // A retained conversation still needs its contact after paging away, including consent checks.
@@ -235,27 +238,27 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
       const rows = await response.json();
       return route.fulfill({ json: rows.map((row) => ({ ...row, do_not_contact: optedOut, do_not_sms: false, do_not_email: false })) });
     });
-    await go(s.p, "/app/inbox");
-    const row = s.p.locator(".ba-inbox-row", { hasText: /Message 5/ }).first();
-    const name = await row.locator("strong").innerText();
+    await openMessages(s.p);
+    const row = s.p.locator("[data-conversation]", { hasText: /Message 5/ }).first();
+    const name = await row.locator("span.tw\\:truncate").first().innerText();
     await row.click();
     await s.p.waitForTimeout(1500);
-    contactName = await s.p.locator(".ba-inbox-head .ba-namebtn").innerText();
+    contactName = await s.p.locator("section h2").innerText();
     const replyCorrect = async () => optedOut
-      ? /asked not to be contacted/.test(await text(s.p, ".ba-blocked")) && await s.p.locator(".ba-composer textarea").count() === 0
-      : await s.p.locator(".ba-composer textarea").count() === 1;
+      ? /asked not to be contacted/.test(await text(s.p, "[data-blocked]")) && await s.p.locator('textarea[aria-label^="Reply"]').count() === 0
+      : await s.p.locator('textarea[aria-label^="Reply"]').count() === 1;
     check(contactName === name && await replyCorrect(), `retained contact: initial reply state (opt-out ${optedOut})`);
     failPeople = true;
-    await s.p.locator(".ba-inbox-list .ba-table-foot button", { hasText: "Next" }).click();
+    await s.p.locator('nav[aria-label="Pages"] button', { hasText: "Next" }).click();
     await s.p.waitForTimeout(1500);
-    check(await s.p.locator(".ba-inbox-row strong", { hasText: name }).count() === 0
-      && /contact preferences/.test(await text(s.p, ".ba-blocked")) && await s.p.locator(".ba-composer textarea").count() === 0,
+    check(await s.p.locator("[data-conversation] span", { hasText: name }).count() === 0
+      && /contact preferences/.test(await text(s.p, "[data-blocked]")) && await s.p.locator('textarea[aria-label^="Reply"]').count() === 0,
       `retained contact: page change and failed lookup pause replies (opt-out ${optedOut})`);
     failPeople = false;
-    await s.p.locator(".ba-blocked button", { hasText: "Try again" }).click();
+    await s.p.locator("[data-blocked] button", { hasText: "Try again" }).click();
     await s.p.waitForTimeout(1800);
-    check(await text(s.p, ".ba-inbox-head .ba-namebtn") === name
-      && await s.p.locator(".ba-inbox-row strong", { hasText: new RegExp(`^${name}$`) }).count() === 0 && await replyCorrect(),
+    check(await text(s.p, "section h2") === name
+      && await s.p.locator("[data-conversation] span", { hasText: new RegExp(`^${name}$`) }).count() === 0 && await replyCorrect(),
       `retained contact: retry restores contact and respects opt-out ${optedOut}`, lookups.join(" | "));
     check(s.errors.length === 0, "retained contact: no page errors", s.errors.join(" | "));
     await s.ctx.close();
@@ -263,12 +266,12 @@ const isAttentionCount = (q) => q.url().includes("/rest/v1/calls_view") && q.url
 
   // ---------------- phone: inbox list -> conversation -> back
   s = await login(b, "own-a@b3.test", { path: "/app/inbox", mobile: true });
-  await go(s.p, "/app/inbox");
-  await s.p.locator(".ba-inbox-row").first().click(); await s.p.waitForTimeout(1200);
-  const back = s.p.locator(".ba-inbox-back").first();
+  await openMessages(s.p);
+  await s.p.locator("[data-conversation]").first().click(); await s.p.waitForTimeout(1200);
+  const back = s.p.getByRole("button", { name: "Back to the list" });
   check(await back.isVisible(), "phone: the open item shows Back");
   await back.click(); await s.p.waitForTimeout(600);
-  check(await s.p.locator(".ba-inbox-row").first().isVisible(), "phone: Back returns to the list");
+  check(await s.p.locator("[data-conversation]").first().isVisible(), "phone: Back returns to the list");
   const wide = await s.p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   check(!wide, "phone: no sideways scrolling on the inbox");
   await shot(s.p, "b3-phone-inbox");

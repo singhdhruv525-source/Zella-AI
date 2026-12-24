@@ -14,6 +14,7 @@
 #     behavior still passes (AFTER_OK, below).
 #   ZTEST_DB (default zcb_cust_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/callback_customer"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zcb_cust_$$}

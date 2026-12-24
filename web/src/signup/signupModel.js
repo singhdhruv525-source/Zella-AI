@@ -2,13 +2,14 @@
 // without a browser (tests/selfSignup.test.mjs). The server decides everything that matters (sql/zella_self_signup.sql):
 // these only say which page to show, how a step is worded and how the server's answers are drawn.
 import { hoursProblem } from "../wizard/stepSaves.js";
+import { RECEPTIONIST } from "../receptionistName.js";
 
 // The numbered steps, in the order the owner approved (D-324, D-333); the welcome before them has no number.
 export const STEPS = [
   { n: 1, key: "account", label: "Account", path: "/signup/account" },
   { n: 2, key: "consent", label: "Your calls", path: "/signup/consent" },
   { n: 3, key: "business", label: "Business", path: "/signup/business" },
-  { n: 4, key: "teach", label: "Teach Ava", path: "/signup/teach" },
+  { n: 4, key: "teach", label: `Teach ${RECEPTIONIST}`, path: "/signup/teach" },
   { n: 5, key: "voice", label: "Receptionist", path: "/signup/voice" },
   { n: 6, key: "plan", label: "Plan", path: "/signup/plan" },
   { n: 7, key: "review", label: "Review", path: "/signup/review" },
@@ -191,7 +192,7 @@ export function yearlySaving(plans = []) {
   return best.length ? Math.round(Math.max(...best) * 100) : 0;
 }
 
-// The seven things Ava learns (D-333, the owner's words). fields: the columns a row has; text: a free text part.
+// The seven things the receptionist learns (D-333, the owner's words). fields: the columns a row has; text: a free text part.
 export const TEACH = [
   { key: "services", icon: "home_repair_service", title: "What you do and what it costs", add: "Add a service",
     fields: [["name", "Service"], ["price", "Price, for example From $149"]], empty: "No services yet. Add your first one.", required: true },
@@ -199,19 +200,19 @@ export const TEACH = [
   { key: "hours", icon: "schedule", title: "When you're open", kind: "days", fields: [], empty: "No hours yet." },
   { key: "service_area", icon: "map", title: "Where you work", add: "Add a place", later: true,
     fields: [["place", "Town or area"]], text: ["note", "For example: Austin and 25 miles around"], empty: "No areas yet." },
-  { key: "questions", icon: "quiz", title: "What callers ask", description: "And what Ava says back.", add: "Add a question",
-    fields: [["q", "Question"], ["a", "Ava's answer"]], empty: "No questions yet." },
-  { key: "emergencies", icon: "emergency", title: "When it's an emergency", description: "What counts as urgent, and what Ava does.", add: "Add an emergency",
-    fields: [["kind", "For example: Burst pipe"]], text: ["then", "Then Ava: for example, puts the caller through to the person on call"], empty: "No emergencies yet." },
-  { key: "transfers", icon: "phone_forwarded", title: "Who Ava passes calls to", description: "And when.", add: "Add a person",
-    fields: [["name", "Name and role"], ["when", "When, for example Emergencies, any time"]], empty: "No one yet. Ava takes a message instead." },
-  { key: "never_say", icon: "block", title: "Things Ava never says", description: "Whatever the caller asks.", add: "Add a rule", later: true,
+  { key: "questions", icon: "quiz", title: "What callers ask", description: `And what ${RECEPTIONIST} says back.`, add: "Add a question",
+    fields: [["q", "Question"], ["a", `${RECEPTIONIST}'s answer`]], empty: "No questions yet." },
+  { key: "emergencies", icon: "emergency", title: "When it's an emergency", description: `What counts as urgent, and what ${RECEPTIONIST} does.`, add: "Add an emergency",
+    fields: [["kind", "For example: Burst pipe"]], text: ["then", `Then ${RECEPTIONIST}: for example, puts the caller through to the person on call`], empty: "No emergencies yet." },
+  { key: "transfers", icon: "phone_forwarded", title: `Who ${RECEPTIONIST} passes calls to`, description: "And when.", add: "Add a person",
+    fields: [["name", "Name and role"], ["when", "When, for example Emergencies, any time"]], empty: `No one yet. ${RECEPTIONIST} takes a message instead.` },
+  { key: "never_say", icon: "block", title: `Things ${RECEPTIONIST} never says`, description: "Whatever the caller asks.", add: "Add a rule", later: true,
     fields: [["rule", "For example: Never promise a same day visit"]], empty: "No rules yet." },
 ];
-// D-340: the quick Teach Ava step before payment: the top questions callers ask (one to three, each with its answer).
+// D-340: the quick Teach the receptionist step before payment: the top questions callers ask (one to three, each with its answer).
 // The seven parts above move to the setup checklist.
-export const TOP_QUESTIONS = { key: "top_questions", icon: "quiz", title: "The top questions callers ask", description: "And what Ava says back. One to three is plenty for now.",
-  add: "Add a question", fields: [["question", "Question, for example Do you fix water heaters?"], ["answer", "Ava's answer, for example Yes, same day"]],
+export const TOP_QUESTIONS = { key: "top_questions", icon: "quiz", title: "The top questions callers ask", description: `And what ${RECEPTIONIST} says back. One to three is plenty for now.`,
+  add: "Add a question", fields: [["question", "Question, for example Do you fix water heaters?"], ["answer", `${RECEPTIONIST}'s answer, for example Yes, same day`]],
   empty: "No questions yet. Add the one you hear most.", required: true, max: 3, both: true };
 export const quickDone = (teach = {}) => Boolean(teach?.top_questions?.confirmed);
 // the week as the hours picker holds it (wizard/options.js emptyHours), and a saved week read back the same way
@@ -294,9 +295,9 @@ export function nameFromWebsite(site) {
 // the voice step's languages: "en", "es" or "en+es" on screen, the server takes a list
 export const LANGUAGE_CHOICES = [["en", "English"], ["es", "Spanish"], ["en+es", "English and Spanish"]];
 export const languageList = (v) => (v === "en+es" ? ["en", "es"] : v === "es" ? ["es"] : ["en"]);
-// the greeting Ava starts with, until the owner writes their own (they can always change it)
-export const defaultGreeting = (business, name = "Ava") =>
-  `Thanks for calling ${String(business || "").trim() || "us"}, this is ${String(name || "").trim() || "Ava"}. How can I help you today?`;
+// the greeting the receptionist starts with, until the owner writes their own (they can always change it)
+export const defaultGreeting = (business, name = RECEPTIONIST) =>
+  `Thanks for calling ${String(business || "").trim() || "us"}, this is ${String(name || "").trim() || RECEPTIONIST}. How can I help you today?`;
 export const NAME_MAX = 40, GREETING_MAX = 300;
 
 export const languageValue = (list) => (Array.isArray(list) && list.includes("en") && list.includes("es") ? "en+es" : Array.isArray(list) && list[0] === "es" ? "es" : "en");
@@ -350,7 +351,7 @@ export function holdWords(hold, timeZone, now = new Date()) {
   return `${amount ? `${amount} held` : "Held"} on your card, not charged.${by ? ` Finish and send your checklist by ${by}${ending ? ", soon" : ""}.` : ""} It's charged only when Zella Voice approves your business.`;
 }
 
-// Teach Ava's saves, one line per section (CodeAnt on #919): a section's saves run one after the other in the order they
+// Teach the receptionist's saves, one line per section (CodeAnt on #919): a section's saves run one after the other in the order they
 // were asked for, so the confirm save always lands after a pending debounced save and an older save can never overwrite a
 // newer one. Sections don't wait for each other. idle() waits until every queue is empty, including saves asked for while
 // it waits (an edit made while leaving is flushed, never lost).
@@ -384,11 +385,11 @@ export const TEST_CALL_SECONDS = 120;
 // state: done, action (the next thing to do), todo, review (sent, being checked), now (a test call requested)
 export function checklistRows(items = {}, timeZone) {
   const id = items.id ?? {}, phone = items.phone ?? {}, note = items.notifications ?? {}, call = items.test_call ?? {};
-  // D-340: the hold and the seven Teach Ava cards (a server before the hold sends neither: payment received, no cards row)
+  // D-340: the hold and the seven Teach the receptionist cards (a server before the hold sends neither: payment received, no cards row)
   const hold = items.hold ?? { state: "paid" }, teach = items.teach ?? {};
   const holdLine = holdWords(hold, timeZone) ?? "";
-  const teachLine = teach.state === "done" ? "Ava knows all 7 things. You can still change them."
-    : `Ava knows ${teach.confirmed ?? 0} of ${teach.total ?? 7} things. Confirm each part with That's right.`;
+  const teachLine = teach.state === "done" ? `${RECEPTIONIST} knows all 7 things. You can still change them.`
+    : `${RECEPTIONIST} knows ${teach.confirmed ?? 0} of ${teach.total ?? 7} things. Confirm each part with That's right.`;
   const idState = id.state === "done" ? "done" : id.state === "in_review" ? "review" : "action";
   const idLine = id.state === "done" ? "Checked. Thank you."
     : id.state === "in_review" ? "Sent. Zella Voice checks it by hand."
@@ -398,8 +399,8 @@ export function checklistRows(items = {}, timeZone) {
     : phone.choice === "new" ? `A new local number in area code ${phone.area_code}, picked when you're approved.`
     : `Keep my number ${phone.number_masked ?? ""} and forward calls.`.replace("  ", " ");
   const noteLine = note.state === "done" ? notificationSummary(note.prefs) : "How we tell you about new calls and bookings.";
-  // the owner calls Ava from their own phone (owner, 21 Dec 2026): no number of theirs is asked for
-  const callLine = call.state === "requested" ? "Requested. Call Ava from your phone once the test line opens, up to 2 minutes." : "Call Ava from your phone, one call of up to 2 minutes.";
+  // the owner calls the receptionist from their own phone (owner, 21 Dec 2026): no number of theirs is asked for
+  const callLine = call.state === "requested" ? `Requested. Call ${RECEPTIONIST} from your phone once the test line opens, up to 2 minutes.` : `Call ${RECEPTIONIST} from your phone, one call of up to 2 minutes.`;
   const firstOpen = (s) => s !== "done" && s !== "review";
   const rows = [
     // D-340: the card hold, not a payment; it must still be valid to submit. A released hold is required again: the
@@ -407,18 +408,18 @@ export function checklistRows(items = {}, timeZone) {
     hold.state === "paid" ? ["payment", "Payment received", "Your payment went through. You'll see the receipt in Billing.", "done", null, "payments", null, { tone: "success", label: "Done" }]
       : hold.state === "released" ? ["payment", "Hold released, pay again", holdLine, "todo", "Pay again", "credit_card", "required", null]
       : ["payment", "Card held, not charged", holdLine, "done", null, "credit_card", null, { tone: hold.state === "ending" ? "warning" : "success", label: "Held" }],
-    ...(items.teach ? [["teach", "Teach Ava the rest", teachLine, teach.state === "done" ? "done" : "todo", teach.state === "done" ? "Change" : "Teach Ava", "school", "required"]] : []),
+    ...(items.teach ? [["teach", `Teach ${RECEPTIONIST} the rest`, teachLine, teach.state === "done" ? "done" : "todo", teach.state === "done" ? "Change" : `Teach ${RECEPTIONIST}`, "school", "required"]] : []),
     ["id", "Verify your identity", idLine, idState, id.state === "needs_new" ? "Add a new photo" : "Add photo", "badge", "required"],
     ["phone", "Set up your phone", phoneLine, phone.state === "done" ? "done" : "todo", phone.state === "done" ? "Change" : "Set up", "call_split", "required"],
     ["notifications", "Notifications", noteLine, note.state === "done" ? "done" : "todo", note.state === "done" ? "Change" : "Choose", "notifications", "required"],
-    ["test_call", "Call Ava yourself", callLine, call.state === "requested" ? "now" : "todo", "Call Ava", "call", "recommended"],
+    ["test_call", `Call ${RECEPTIONIST} yourself`, callLine, call.state === "requested" ? "now" : "todo", `Call ${RECEPTIONIST}`, "call", "recommended"],
   ];
   // the first open required row is the one to do now
   const next = rows.find((r) => r[6] === "required" && firstOpen(r[3]));
   return rows.map((r) => (r === next ? [...r.slice(0, 3), "action", ...r.slice(4)] : r[3] === "action" ? [...r.slice(0, 3), "todo", ...r.slice(4)] : r))
     .map((r) => (r.length === 8 ? r : [...r, null]));
 }
-// The Teach Ava cards' starting answers: the stored ones, with every answer saved since laid on top. The checklist keeps
+// The Teach the receptionist cards' starting answers: the stored ones, with every answer saved since laid on top. The checklist keeps
 // what was saved, so reopening the cards never shows the answers from before a save (#929 review).
 export const teachSeed = (status, saved) => ({ ...(status?.teach ?? status?.application?.teach ?? {}), ...(saved ?? {}) });
 // What Zella Voice asked the owner to change (zella_signup_checklist_status: changes_requested and changes_message):
@@ -439,7 +440,7 @@ export const checklistDone = (rows) => rows.filter((r) => r[3] === "done" || r[3
 // notifications: where (email and the app now; texts coming soon) and what
 export const NOTIFY_EVENTS = [
   ["new_call", "New calls", "A summary after each call."],
-  ["new_booking", "New bookings", "When Ava books a visit."],
+  ["new_booking", "New bookings", `When ${RECEPTIONIST} books a visit.`],
   ["urgent_call", "Urgent calls", "Right away, when a caller has an emergency."],
   ["new_message", "Messages", "When a customer texts or emails back."],
 ];
@@ -470,9 +471,9 @@ export function phoneChanged(saved, { pick, number, carrier, when }) {
   return (carrier || "") !== (saved.carrier || "") || (when || "always") !== (saved.forward_when || "always");
 }
 export const FORWARD_WHEN = [
-  ["always", "All calls", "Every call goes to Ava."],
-  ["no_answer", "When you don't answer", "Your phone rings first; Ava answers if you don't."],
-  ["busy_or_no_answer", "When you're busy or don't answer", "Ava answers when you're on another call or don't pick up."],
+  ["always", "All calls", `Every call goes to ${RECEPTIONIST}.`],
+  ["no_answer", "When you don't answer", `Your phone rings first; ${RECEPTIONIST} answers if you don't.`],
+  ["busy_or_no_answer", "When you're busy or don't answer", `${RECEPTIONIST} answers when you're on another call or don't pick up.`],
 ];
 
 // The Waiting screen: which page the server's answer opens
@@ -507,7 +508,7 @@ export const CHANGE_WORDS = Object.freeze({
   notifications: { label: "Notifications", row: "notifications" },
   test_call: { label: "The test call", row: "call" },
   business: { label: "Your business", step: "business" },
-  teach: { label: "What Ava knows", step: "teach" },
+  teach: { label: `What ${RECEPTIONIST} knows`, step: "teach" },
   voice: { label: "Your receptionist", step: "voice" },
 });
 // What was asked, from the checklist answer: its own `changes`, else the application's changes_requested (one place, so
@@ -543,8 +544,8 @@ export function markRows(marks) {
     key,
     page: MARK_PAGE[key] ?? "setup",
     label: key === "business" ? "Your business details"
-      : key === "teach.top_questions" ? "Teach Ava: the top questions"
-      : key.startsWith("teach.") ? `Teach Ava: ${title(key.slice(6))}`
+      : key === "teach.top_questions" ? `Teach ${RECEPTIONIST}: the top questions`
+      : key.startsWith("teach.") ? `Teach ${RECEPTIONIST}: ${title(key.slice(6))}`
       : key === "voice" ? "Your receptionist" : key === "plan" ? "Your plan" : key === "phone" ? "Your phone number"
       : key === "notifications" ? "Your notifications" : "A step",
   }));

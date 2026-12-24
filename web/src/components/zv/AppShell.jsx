@@ -72,7 +72,7 @@ export function AppShell({ nav = [], current, brand, header, footer, menu, colla
           </SidebarContent>
           {footer ? <SidebarFooter>{footer}</SidebarFooter> : null}
         </Sidebar>
-        <SidebarInset>
+        <SidebarInset className="tw:min-w-0">
           <header className="tw:sticky tw:top-0 tw:z-10 tw:flex tw:min-h-16 tw:items-center tw:gap-1.5 tw:border-b tw:border-border tw:bg-background/90 tw:px-2 tw:sm:gap-3 tw:sm:px-4 tw:backdrop-blur tw:lg:px-8">
             <SidebarTrigger className="tw:lg:hidden" />
             <div className="tw:min-w-0 tw:flex-1">{header}</div>

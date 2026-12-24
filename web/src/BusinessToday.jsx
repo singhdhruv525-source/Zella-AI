@@ -10,10 +10,12 @@ import { makeTerm, receptionistState } from "./businessWorkspace";
 import { formatLongDate, formatTime, formatTimeYours, timeAgo, todayInput } from "./businessTime";
 import { yourTime } from "./lib/time";
 import { changed, friendly, noShowNotice, setCheckIn } from "./BusinessShared";
-import { RescheduleModal } from "./BusinessForms";
+import { Reschedule } from "./calendar/BookingSheet";
 import { CONNECT, todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { mayWorkOn } from "./crm/assignee";
+import { ContactLink } from "./crm/ContactLink";
+import { hideNumbers, taskTitle } from "./crm/taskTitle";
 import { capabilityOn } from "./navigation/navConfig";
 import { FloorPlan } from "./FloorPlan";
 import { EmptyState } from "./ui/EmptyState";
@@ -26,6 +28,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { useMatchMedia } from "./navigation/usePhoneLayout";
 import { addDays, comparison, dayBounds, messagesWaiting, openRecords, trend } from "./home/homeReads";
 import { ActivityCard, AvaCard, CallsCard, CountStat, DateRangePicker, FactRow, HomeCard, NeedsAttentionCard, StatCard, StatRow } from "./home/HomeCards";
+import { receptionistName } from "./receptionistName";
 
 // Home (the renamed Today, D-352; its layout approved 22 Dec 2026): the figures, what needs attention, the receptionist,
 // calls and activity (home/HomeCards.jsx, each reading for itself), then the day's bookings and the cards Today always
@@ -227,7 +230,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const [picked, setRange] = useState(null);   // null: today, also after midnight
   const range = picked ?? { from: today, to: today };
   const day = range.to;
-  const name = workspace.receptionist?.name ?? "Ava";
+  const name = receptionistName(workspace);
   const usage = useUsage(workspace, refresh);
   const wide = useMatchMedia("(min-width: 1024px)");
   const phoneRows = !useMatchMedia("(min-width: 768px)");   // under this the bookings are simple rows, not a table
@@ -412,7 +415,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
     const status = <><StatusBadge tone={tone}>{stageLabel}</StatusBadge>{a.booking_state === "requested" && <span className="tw:mt-1 tw:block tw:text-xs tw:text-muted-foreground">Request, not booked</span>}</>;
     const actions = (
       <>
-        {a.customer?.phone && <Button asChild variant="ghost" size="icon"><a href={`tel:${a.customer.phone}`} aria-label={`Call ${personName(a.customer) ?? ""}`} title="Call"><Icon name="call" size="sm" /></a></Button>}
+        {a.customer?.phone && <Button asChild variant="ghost" size="icon"><ContactLink channel="call" id={a.customer.id} to={a.customer.phone} aria-label={`Call ${personName(a.customer) ?? ""}`} title="Call"><Icon name="call" size="sm" /></ContactLink></Button>}
         {/* Up to four actions, by state: upcoming = confirm, arrived, reschedule; late = arrived, no show;
             arrived = completed, undo. */}
         {canEdit && a.stage === "upcoming" && a.status === "scheduled" && action("Confirm", "check", () => setStatus(a, "confirmed", `${oneBooking} confirmed.`))}
@@ -568,7 +571,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
             <Empty icon={!loading && !data ? "error" : "event"} title={loading && !data ? LOADING : !data ? `Couldn't load ${bookingWord.toLowerCase()}` : `No ${bookingWord.toLowerCase()} ${tab === "all" ? dayLabel : "here"}`}
               action={!loading && data && tab === "all" && canEdit
                 ? <Button variant="outline" onClick={() => onBook({ date: day })}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</Button> : null}>
-              {!loading && data && tab === "all" && canEdit && "Bookings your AI receptionist or your team make show up here."}
+              {!loading && data && tab === "all" && canEdit && "Bookings your AI receptionist or your team make appear here."}
             </Empty>
           )}
         </Card>
@@ -621,8 +624,8 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                 const overdue = t.due_at && new Date(t.due_at).getTime() < now;
                 return (
                   <li key={t.id}>
-                    <label className="tw:-m-3.5 tw:grid tw:size-[var(--zella-tap-min)] tw:shrink-0 tw:cursor-pointer tw:place-items-center"><input type="checkbox" disabled={!canEdit || !mayWorkOn(workspace, t.assigned_to, { nobody: true }) || working === `task-${t.id}`} aria-label={`Mark "${t.title}" done`} onChange={() => completeTask(t)} /></label>
-                    <div><strong>{t.title}</strong><small>{personName(t.customer) ?? t.body ?? ""}</small></div>
+                    <label className="tw:-m-3.5 tw:grid tw:size-[var(--zella-tap-min)] tw:shrink-0 tw:cursor-pointer tw:place-items-center"><input type="checkbox" disabled={!canEdit || !mayWorkOn(workspace, t.assigned_to, { nobody: true }) || working === `task-${t.id}`} aria-label={`Mark "${taskTitle(t.title)}" done`} onChange={() => completeTask(t)} /></label>
+                    <div><strong>{taskTitle(t.title)}</strong><small>{personName(t.customer) ?? hideNumbers(t.body)}</small></div>
                     <div className="td-right">
                       {t.priority && t.priority !== "normal" && <Pill tone={PRIORITY_TONE[t.priority]}>{t.priority === "urgent" ? "Urgent" : "High"}</Pill>}
                       {t.due_at && <small className={overdue ? "td-overdue" : ""}>{overdue ? "Overdue" : `Due ${formatTime(t.due_at, tz)}`}</small>}
@@ -666,7 +669,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
       )}
 
       {moving && (
-        <RescheduleModal workspace={workspace} term={term} appt={moving} person={moving.customer}
+        <Reschedule workspace={workspace} can={can} booking={moving} person={moving.customer}
           onClose={() => setMoving(null)} onSaved={(message) => { setMoving(null); onNotice(message); load(); }} />
       )}
     </div>

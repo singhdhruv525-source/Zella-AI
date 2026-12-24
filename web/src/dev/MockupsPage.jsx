@@ -1,6 +1,16 @@
 import PaymentStopPreview from "./PaymentStopPreview.jsx";
 import { CRM_BASE } from "./KitCrmBase.jsx";
 import { CRM_COMMON } from "./KitCrmCommonBase.jsx";
+import { CALLS_FULL } from "./KitCallsFull.jsx";
+import { MESSAGES_FULL } from "./KitMessagesFull.jsx";
+import { TASKS_FULL } from "./KitTasksFull.jsx";
+import { CALENDAR_FULL } from "./KitCalendarFull.jsx";
+import { SIVA_PAGE } from "./KitSivaPage.jsx";
+import { STAFF_PAGE } from "./KitStaffPage.jsx";
+import { BILLING_PAGE } from "./KitBillingPage.jsx";
+import { SETTINGS_PAGE } from "./KitSettingsPage.jsx";
+import { SIVA_TABS } from "./KitSivaTabs.jsx";
+import { CLIENTS_FULL } from "./KitClientsFull.jsx";
 import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 // Development only (/dev/mockups/<page>): mock-ups of the admin pages for the owner to approve before they are built,
 // made from the real building blocks with example data. Never in a production bundle (App.jsx, import.meta.env.DEV).
@@ -618,6 +628,16 @@ export default function MockupsPage() {
   if (key.startsWith("mod-")) return <ModernRoute routeKey={key} />;
   if (key === "sua-notes") return <AppNotes />;
   if (SIGNUP[key]) { const Screen = SIGNUP[key]; return <Screen />; }
+  if (CALLS_FULL[key]) { const Screen = CALLS_FULL[key]; return <Screen />; }   // Calls, with everything that should be there
+  if (MESSAGES_FULL[key]) { const Screen = MESSAGES_FULL[key]; return <Screen />; }   // Messages, in the Calls layout
+  if (TASKS_FULL[key]) { const Screen = TASKS_FULL[key]; return <Screen />; }   // Tasks, in the same layout
+  if (CALENDAR_FULL[key]) { const Screen = CALENDAR_FULL[key]; return <Screen />; }   // the Calendar in three industries
+  if (SIVA_PAGE[key]) { const Screen = SIVA_PAGE[key]; return <Screen />; }   // the page built like the approved CRM pages
+  if (STAFF_PAGE[key]) { const Screen = STAFF_PAGE[key]; return <Screen />; }   // the Staff page and one person
+  if (BILLING_PAGE[key]) { const Screen = BILLING_PAGE[key]; return <Screen />; }   // the Billing page (D-379)
+  if (SETTINGS_PAGE[key]) { const Screen = SETTINGS_PAGE[key]; return <Screen />; }   // Settings in tabs
+  if (SIVA_TABS[key]) { const Screen = SIVA_TABS[key]; return <Screen />; }   // its call rules, knowledge base and versions
+  if (CLIENTS_FULL[key]) { const Screen = CLIENTS_FULL[key]; return <Screen />; }   // Clients, Leads and one person
   if (CRM_COMMON[key]) { const Screen = CRM_COMMON[key]; return <Screen />; }   // the CRM common base
   if (CRM_BASE[key]) { const Screen = CRM_BASE[key]; return <Screen />; }   // the CRM base: its own shell
   if (key === "payment-stop") return <PaymentStopPreview />;   // the CRM's own frame, not the admin shell

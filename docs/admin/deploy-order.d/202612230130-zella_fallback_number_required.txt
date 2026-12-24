@@ -1,2 +1,0 @@
-# #681 (D-126, D-131, D-228, D-273): a live business always has a valid fallback number, never a Zella Voice number.
-sql: sql/zella_fallback_number_required.sql

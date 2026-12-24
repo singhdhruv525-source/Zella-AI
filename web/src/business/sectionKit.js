@@ -15,7 +15,7 @@ export const wentLive = (b) => b?.onboarding_status === "active";
 
 // The go live checks (journey.js checksOf rows, goLiveReadiness.js keys) each section is about.
 export const SECTION_CHECKS = Object.freeze({
-  receptionist: ["receptionist", "knowledge", "transfer", "hours"],
+  receptionist: ["receptionist", "knowledge", "transfer", "fallback", "hours"],
   phone: ["phone", "voice"],
   people: ["owner", "identity"],
   automations: ["automations"],
@@ -370,10 +370,10 @@ export function activityLines(oldData, newData) {
 export const isSystemRecord = (log) => /\(system record\)$/.test(actionLabel(log?.action, log?.entity_type));
 
 // The Ready to go live list, led by what a person does first (owner-approved mock-up), each check worded as its step
-const READY_ORDER = ["owner", "hours", "phone", "receptionist", "test_call", "steps", "identity", "voice", "transfer", "knowledge", "records", "capabilities", "automations", "payment"];
+const READY_ORDER = ["owner", "hours", "phone", "receptionist", "test_call", "steps", "identity", "voice", "transfer", "fallback", "knowledge", "records", "capabilities", "automations", "payment"];
 const READY_WORDS = { owner: "Invite the owner", hours: "Add opening hours", phone: "Assign a phone number", receptionist: "Set up the AI receptionist",
   test_call: "Pass a test call", steps: "Finish the setup steps", identity: "Verify the owner's identity", voice: "Connect the voice line",
-  transfer: "Add a way to reach a person", knowledge: "Add an approved answer", records: "Add the industry's records", capabilities: "Switch on the features it needs",
+  transfer: "Add a way to reach a person", fallback: "Set a fallback number", knowledge: "Add an approved answer", records: "Add the industry's records", capabilities: "Switch on the features it needs",
   automations: "Switch on an automation", payment: "Take the first payment" };
 export function readyChecks(rows) {
   const rank = (k) => { const i = READY_ORDER.indexOf(k); return i === -1 ? 99 : i; };

@@ -1,0 +1,10 @@
+[
+  {"why": "the same", "was": {"tone": "a"}, "now": {"tone": "a"}, "says": []},
+  {"why": "nothing, an empty text and an empty list are the same", "was": {"tone": ""}, "now": {"tone": null, "greeting": "", "knowledge_base": {"restrictions": []}}, "says": []},
+  {"why": "one an older version doesn't hold isn't a change", "was": {"name": "Siva", "tone": "a"}, "now": {"tone": "a"}, "says": []},
+  {"why": "a text, a voice taken away and one inside a group", "was": {"tone": "a", "voice_id": "v", "escalation_rules": {"after_hours_mode": "take_message", "triggers": ["x"]}}, "now": {"tone": "b", "voice_id": null, "escalation_rules": {"after_hours_mode": "book_only", "triggers": ["x"]}}, "says": ["escalation_rules.after_hours_mode", "tone", "voice_id"]},
+  {"why": "one gone from a group", "was": {"escalation_rules": {"transfer_number": "+12125550119"}}, "now": {"escalation_rules": {}}, "says": ["escalation_rules.transfer_number"]},
+  {"why": "the order in a list counts, the order of names doesn't", "was": {"goals": {"a": {"x": 1, "y": 2}}, "knowledge_base": {"restrictions": ["1", "2"]}}, "now": {"goals": {"a": {"y": 2, "x": 1}}, "knowledge_base": {"restrictions": ["2", "1"]}}, "says": ["knowledge_base.restrictions"]},
+  {"why": "the business's own number is never part of a version", "was": {"escalation_rules": {"fallback_number": "1"}}, "now": {"escalation_rules": {"fallback_number": "2"}}, "says": []},
+  {"why": "a group that wasn't there", "was": {}, "now": {"appointment_rules": {"notes": "Hi", "buffer_minutes": 0}}, "says": ["appointment_rules.buffer_minutes", "appointment_rules.notes"]}
+]

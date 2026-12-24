@@ -1,3 +1,0 @@
-| File | What it does | Changes tables? |
-| --- | --- | --- |
-| `zella_location_fallback_number.sql` | D-273 for locations: a fallback number saved in a location's own transfers is refused (`FALLBACK_LOOPS`) when it is a Zella Voice number of any business, in any state; and a live location's fallback can't be added or switched on as a Zella Voice number (`FALLBACK_NUMBER_REQUIRED`). Checked on write only; no row is changed | No. Two triggers with their functions, on `location_settings` and `business_phone_numbers`; needs `zella_fallback_number_required.sql`; **built, not applied**; rollback `sql/rollback/zella_location_fallback_number_rollback.sql`, before that file's; tests `tests/location_fallback_number/run.sh` |

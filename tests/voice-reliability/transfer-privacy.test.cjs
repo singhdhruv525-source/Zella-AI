@@ -5,8 +5,9 @@ const { stripTypeScriptTypes } = require('node:module');
 const path = require('node:path');
 const vm = require('node:vm');
 const logic = require('../../web/supabase/functions/voice-rules/logic.ts');
-// the shared helper index.ts imports (its import line is stripped below), the shipped code, not a stand-in
+// the shared helpers index.ts imports (their import lines are stripped below), the shipped code, not a stand-in
 const { readBodyLimited } = require('../../web/supabase/functions/_shared/body.ts');
+const gate = require('../../web/supabase/functions/voice-rules/gate.ts');
 
 // Run the shipped edge handler and reply helpers; only the backend is replaced.
 test('edge transfer tool reply excludes the backend destination from the model payload', async () => {
@@ -23,7 +24,7 @@ test('edge transfer tool reply excludes the backend destination from the model p
   };
   const source = readFileSync(path.join(__dirname, '../../web/supabase/functions/voice-rules/index.ts'), 'utf8');
   vm.runInNewContext(stripTypeScriptTypes(source).replace(/^import .*;\n/gm, ''), {
-    ...logic, readBodyLimited, Response, TextEncoder, AbortSignal,
+    ...logic, ...gate, readBodyLimited, Response, TextEncoder, AbortSignal,
     console: { log() {}, error() {} },
     Deno: {
       env: { get: (key) => ({ SUPABASE_URL: 'http://backend.test', ZELLA_SERVER_SECRET_KEY: 'local-test-only' })[key] },
@@ -36,7 +37,7 @@ test('edge transfer tool reply excludes the backend destination from the model p
     } }),
   });
   const response = await handler(new Request('http://edge.test', {
-    method: 'POST',
+    method: 'POST', headers: { authorization: 'Bearer made-up' },   // a request with no credential is refused before anything (gate.ts); the stand-in accepts it
     body: JSON.stringify({ message: {
       type: 'tool-calls', call: { id: 'privacy-transfer', phoneNumber: { number: '+15550001000' } },
       toolCallList: [{ id: 'transfer-1', function: { name: 'call_rules', arguments: '{"action":"transfer"}' } }],

@@ -4,6 +4,8 @@
 // changes stay direct after saying how many businesses they reach). Pure: tested in web/tests/industriesKit.test.mjs.
 // Every status and count comes from the server's answer (industries_list); a missing one is said, never guessed (UX-1).
 
+import { dashboardOf } from "../../navigation/dashboards.js";
+
 export const BOOKING_WORDS = {
   staff_appointment: "Appointments with a team member", class: "Classes", table: "Table reservations", stay: "Stays",
   consultation: "Consultations", viewing: "Viewings", field_job: "Jobs at the customer's place", none: "No bookings (orders only)",
@@ -32,7 +34,7 @@ export function launchWords(state) {
 export const statusWords = (i) => (i?.is_active === false ? { tone: "warning", word: "Not offered" } : launchWords(i?.launchState));
 
 // ---------- addresses: /industries, /industries/<slug>, /industries/<slug>/<tab> ----------
-export const INDUSTRY_TABS = [["overview", "Overview"], ["words", "Words"], ["ai", "AI receptionist"], ["modules", "Modules"],
+export const INDUSTRY_TABS = [["overview", "Overview"], ["crm", "CRM"], ["words", "Words"], ["ai", "AI receptionist"], ["modules", "Modules"],
   ["records", "Records"], ["automations", "Automations"], ["look", "Look"], ["activity", "Activity"]];
 const TAB_KEYS = new Set(INDUSTRY_TABS.map(([k]) => k));
 export function industryPath(slug, tab = "overview") {
@@ -65,6 +67,7 @@ export function startsWith(i) {
   const mods = Array.isArray(i?.modules) ? i.modules : [];
   const auto = i?.automationDefaults && typeof i.automationDefaults === "object" ? Object.values(i.automationDefaults) : null;
   return [
+    ["CRM dashboard", dashboardOf(i?.crmDashboard)?.name ?? null],   // null until the server knows it
     ["Booking", BOOKING_WORDS[i?.bookingModel] ?? null],   // empty: IndustryDetail's Facts shows EmptyValue, the small dash (D-317)
     ["Customers are called", t.customers || null],
     ["Team members are called", t.staff_plural || null],
@@ -87,3 +90,8 @@ export function launchChoices(industry) {
     needsLegal: (to) => industry?.regulated === true && (to === "pilot" || to === "launched"),
   };
 }
+
+// ---------- the reason each change asks for (the database checks the same lengths) ----------
+const REASON_MIN = 10;
+export const REASON_MAX = 500;
+export const reasonProblem = (r) => (r.trim().length < REASON_MIN || r.trim().length > REASON_MAX ? `Give a reason of ${REASON_MIN} to ${REASON_MAX} characters.` : "");

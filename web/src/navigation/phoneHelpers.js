@@ -2,6 +2,8 @@
 // "Needs you now" rows, per tab memory and the undo window. No React and no browser objects, so the node tests can
 // run them directly (web/tests/phoneNav.test.mjs).
 
+import { taskTitle } from "../crm/taskTitle.js";
+
 const MINUTE = 60000;
 
 // "4 min", "1 hr", "2 hr" since a time. Never negative, never "0 min".
@@ -75,8 +77,8 @@ export function needsNowRows({ waiting = 0, oldest = null, overdue = [], overdue
   if (lateCount && overdue.length) {
     const t = overdue[0];
     rows.push(lateCount === 1
-      ? { key: "overdue", icon: "task_alt", tone: "danger", page: "tasks", title: t.title || "Task", sub: t.who ? `Task for ${t.who}, due ${waitLabel(t.due_at, now)} ago` : `Due ${waitLabel(t.due_at, now)} ago`, meta: "Overdue" }
-      : { key: "overdue", icon: "task_alt", tone: "danger", page: "tasks", title: `${lateCount} overdue tasks`, sub: `The oldest: ${t.title || "a task"}`, meta: "Overdue" });
+      ? { key: "overdue", icon: "task_alt", tone: "danger", page: "tasks", title: taskTitle(t.title), sub: t.who ? `Task for ${t.who}, due ${waitLabel(t.due_at, now)} ago` : `Due ${waitLabel(t.due_at, now)} ago`, meta: "Overdue" }
+      : { key: "overdue", icon: "task_alt", tone: "danger", page: "tasks", title: `${lateCount} overdue tasks`, sub: `The oldest: ${t.title ? taskTitle(t.title) : "a task"}`, meta: "Overdue" });
   }
   if (spam > 0) {
     rows.push({ key: "spam", icon: "gpp_maybe", tone: "", page: "spam", title: `${spam === 1 ? "1 call" : `${spam} calls`} to review in Spam protection`, sub: "Blocked as likely spam, check it was right", meta: "" });

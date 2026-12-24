@@ -120,6 +120,8 @@ evt evt_c2 invoice.finalized "$(PDF=http://insecure.example.com/x.pdf inv in_C2 
   = "https://pay.stripe.com/invoice/acct_x/in_C1/pdf/-" ] && ok "C1 carries this invoice's own PDF link from Stripe, never an insecure one" || bad "C1 pdf $(q "select string_agg(data::text, ' | ') from public.billing_email_intents where code = 'C1'")"
 
 # ---- 4. D5 with no fallback number
+# a business that was live before a fallback number was required (sql/zella_fallback_number_required.sql never checks one that is there)
+q "begin; set local session_replication_role = replica; delete from public.ai_agent_configs where business_id = '$BB'; delete from public.ai_agents where business_id = '$BB'; commit" > /dev/null
 q "update public.subscriptions set status = 'paused_nonpayment' where business_id = '$BB'" > /dev/null
 [ "$(n D5 "$BB")/$(fact D5 hasFallback "$BB")" = "1/false" ] && ok "D5 with no fallback number: hasFallback false, so it is sent with its own wording, not held" || bad "D5 $(fact D5 hasFallback "$BB")"
 
@@ -138,6 +140,9 @@ q "insert into public.business_usage_preferences (business_id, overage_mode, fal
 [ "$(fact F2 overageMode "$BA")/$(fact F2 fallbackChoice "$BA")" = "stop/voicemail_only" ] && ok "F2 carries the owner's choice (stop, voicemail), so it never quotes pay as you go words" || bad "F2 $(fact F2 overageMode "$BA")"
 
 # ---- 7. suspended and active again for payment (D8, D9)
+# (a business comes back only with a fallback number, so it has one again)
+q "with a as (insert into public.ai_agents (business_id, name, is_default, agent_type) values ('$BB', 'Receptionist', true, 'receptionist') returning id)
+   insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) select id, '$BB', '{\"fallback_number\": \"+12125550186\"}'::jsonb from a" > /dev/null || bad "receptionist"
 q "update public.businesses set suspended_at = now(), suspension_reason = 'Payment overdue' where id = '$BB'" > /dev/null
 q "update public.businesses set suspended_at = null, suspension_reason = null where id = '$BB'" > /dev/null
 [ "$(n D8 "$BB")/$(n D9 "$BB")/$(fact D8 date "$BB")" = "1/1/$(q "select to_char(now() at time zone 'America/Denver', 'Mon FMDD, YYYY')")" ] && ok "D8 and D9: suspended for payment and active again, once each, on the business's clock" || bad "D8/D9"

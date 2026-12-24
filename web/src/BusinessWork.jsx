@@ -1,24 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase";
-import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
+import { Field, Icon, Modal, Pill, personName } from "./BusinessUI";
 import { formatDay, formatTime, timeAgo, todayInput, zonedDateTime } from "./businessTime";
 import { PhoneField } from "./formFields";
 import { validatePhone } from "./formValidation";
 import { noteIcon, noteStyle, pickQuiet, voiceTitle } from "./zellaVoice";
 import { chime, desktopAlert, deviceAlerts, tabCount, unlockAlerts } from "./liveAlerts";
-import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, plural, useLoad } from "./BusinessShared";
-import { usePhoneUi } from "./navigation/phoneContext";
-import { Skeleton, SwipeRow, usePendingViews } from "./navigation/PhoneNav";
-import { BottomSheet } from "./navigation/BottomSheet";
-import { createPendingStore, deferChange, pendingToastText, undoAll } from "./navigation/phoneHelpers";
-import { keepaliveReady, sendKeepalive } from "./navigation/keepalive";
+import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad } from "./BusinessShared";
 import { loadRead, mergeBellNotes, needsNowNotes, pruneRead, saveRead } from "./crm/needsNowNotes";
 import { useStopped } from "./paymentStopContext";
 import { Button } from "@/components/ui/button";
+import { taskTitle } from "./crm/taskTitle";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 import { mayWorkOn } from "./crm/assignee";
+import { formatPhoneUs } from "./lib/format";
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -53,7 +50,7 @@ export function PersonPicker({ businessId, label = "Person", value, onChange, hi
     return (
       <Field label={label}>
         <div className="ba-status-row">
-          <strong>{personName(value) ?? value.phone}</strong>
+          <strong>{personName(value) ?? value.name ?? formatPhoneUs(value.phone)}</strong>
           <button type="button" className="ba-btn sm" onClick={() => onChange(null)}>Change</button>
         </div>
       </Field>
@@ -66,7 +63,7 @@ export function PersonPicker({ businessId, label = "Person", value, onChange, hi
       {rows.length > 0 && (
         <ul className="ba-picklist">
           {rows.map((p) => (
-            <li key={p.id}><button type="button" onClick={() => onChange(p)}>{personName(p) ?? "Unnamed"}<small>{p.phone ?? p.email ?? ""}</small></button></li>
+            <li key={p.id}><button type="button" onClick={() => onChange(p)}>{personName(p) ?? "Unnamed"}<small>{p.phone ? formatPhoneUs(p.phone) : p.email ?? ""}</small></button></li>
           ))}
         </ul>
       )}
@@ -148,228 +145,6 @@ export function NewCallbackModal({ workspace, onClose, onSaved }) {
         </div>
       </form>
     </Modal>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Tasks (and possible duplicates)                                     */
-/* ------------------------------------------------------------------ */
-
-const TASK_KIND = {
-  follow_up: "Follow up", overdue_contact: "Lead not contacted", duplicate_review: "Possible duplicate", onboarding: "Onboarding", quote_review: "Open quote",
-  staff_unavailable: "Staff unavailable", appointment_request: "Appointment request", reactivation: "Win back", other: "Task",
-};
-
-export function NewTaskModal({ workspace, onClose, onSaved }) {
-  const [person, setPerson] = useState(null);
-  const [form, setForm] = useState({ title: "", date: "", time: "", priority: "normal" });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  async function save(event) {
-    event.preventDefault();
-    if (!form.title.trim()) return setError("Give it a short title.");
-    setBusy(true);
-    const due = form.date ? zonedDateTime(form.date, form.time || "09:00", workspace.timezone).toISOString() : null;
-    const { error: failure } = await supabase.rpc("zella_staff_create_task", { p_business_id: workspace.id, p_customer_id: person?.id ?? null, p_title: form.title, p_due_at: due, p_priority: form.priority });
-    setBusy(false);
-    if (failure) return setError(explain(failure));
-    onSaved("Task added.");
-  }
-  return (
-    <Modal title="Add a task" onClose={onClose} busy={busy}
-      footer={<><button type="button" className="ba-btn" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" form="ba-new-task" className="ba-btn primary" disabled={busy}>{busy ? "Saving…" : "Add task"}</button></>}>
-      <form id="ba-new-task" className="ba-modal-body" onSubmit={save}>
-        {error && <p className="ba-error" role="alert">{error}</p>}
-        <div className="ba-form-grid">
-          <Field label="What needs doing?" full><input value={form.title} onChange={set("title")} autoFocus /></Field>
-          <Field label="Due day"><input type="date" min={todayInput(workspace.timezone)} value={form.date} onChange={set("date")} /></Field>
-          <Field label="Time"><input type="time" value={form.time} onChange={set("time")} /></Field>
-          <Field label="Priority"><select value={form.priority} onChange={set("priority")}><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></Field>
-        </div>
-        <PersonPicker businessId={workspace.id} label="About (optional)" value={person} onChange={setPerson} />
-      </form>
-    </Modal>
-  );
-}
-
-export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onChanged }) {
-  const tz = workspace.timezone;
-  const stopped = useStopped();   // the failed payment stop: no task can be added or changed (R12b)
-  const [filter, setFilter] = useState("open");
-  const [adding, setAdding] = useState(false);
-  const { data, error, loading, reload } = useLoad(async () => {
-    // every read (opening, Refresh, pull to refresh, a refresh key, a reload after a change) notes the quick changes
-    // already settled when it starts; once its data is on screen (the effect below), exactly those give way
-    const settledBefore = store.settledSnapshot();
-    const tasks = orThrow(await supabase.from("crm_tasks").select("*").eq("business_id", workspace.id).order("due_at", { ascending: true, nullsFirst: false }).limit(300));
-    const dups = orThrow(await supabase.from("duplicate_reviews").select("*").eq("business_id", workspace.id).eq("status", "open").order("created_at", { ascending: false }).limit(50));
-    return { tasks, dups, people: await loadPeople([...tasks.map((t) => t.customer_id), ...dups.map((d) => d.customer_id)]), settledBefore };
-  }, [workspace.id, refreshKey]);
-  const { working, error: actionError, run } = useAction(onNotice, reload, onChanged);
-  // On a phone (approved 25 Nov 2026, P19 and P20): a task marked done leaves the list at once, with Undo. It is only
-  // sent once the Undo window has passed, so Undo never needs to reopen anything; if sending fails it comes back.
-  const ui = usePhoneUi();
-  // the app keeps the waiting changes (navigation/PhoneNav.jsx usePendingStore): leaving Tasks neither sends them early
-  // nor loses their Undo; a page outside the app (no store given) keeps its own
-  const [ownStore] = useState(createPendingStore);
-  const store = ui.pending ?? ownStore;
-  // a task sent while this page is open stays hidden until the list has been read fresh: a failed refresh would
-  // otherwise bring the completed or dismissed task back next to the error
-  const views = usePendingViews(store, () => { reload(); }, "tasks");
-  // useLoad only puts data on screen from a read that worked and wasn't overtaken: that read's snapshot is acknowledged
-  // (a failed read leaves the data, and so the settled tasks, as they were)
-  useEffect(() => { if (data?.settledBefore) store.clearSettledSnapshot(data.settledBefore, "tasks"); }, [data, store]);
-  useEffect(() => (store === ownStore ? () => { ownStore.flushAll(); } : undefined), [store, ownStore]);
-  const [rowMenu, setRowMenu] = useState(null);
-  // done, or dismissed (cancel): both leave the list at once with Undo and are sent after the Undo window
-  function quickDone(t, cancel = false) {
-    if (store.has(t.id)) return;
-    const change = deferChange({
-      commit: async () => {
-        const { error: failure } = await supabase.rpc("zella_complete_task", cancel ? { p_task_id: t.id, p_cancel: true } : { p_task_id: t.id });
-        if (failure) throw failure;
-        store.succeed(t.id);
-        onChanged?.();
-      },
-      revert: () => store.rollback(t.id),   // this change only: an earlier settled one stays until a read acknowledges it
-      beacon: () => sendKeepalive("rpc", "zella_complete_task", cancel ? { p_task_id: t.id, p_cancel: true } : { p_task_id: t.id }),
-      beaconReady: keepaliveReady,
-      onError: (err) => ui.toast(`Couldn't ${cancel ? "dismiss it" : "mark it done"}, so it's back on the list. ${explain(err)}`),
-    });
-    store.add(t.id, change, { hidden: true });
-    ui.toast(pendingToastText(cancel ? "Task dismissed" : "Task marked done", store.waiting()), { undo: () => undoAll(store.changes()) });
-  }
-  const mine = (t) => mayWorkOn(workspace, t.assigned_to, { nobody: true });   // staff: never someone else's task (D-231)
-  const doneHere = { has: (id) => Boolean(views.get(id)?.hidden) };
-
-  const tasks = data?.tasks ?? [];
-  const open = tasks.filter((t) => t.status === "open" && !doneHere.has(t.id));
-  const shown = filter === "open" ? open : tasks.filter((t) => t.status !== "open").sort((a, b) => new Date(b.completed_at ?? b.created_at) - new Date(a.completed_at ?? a.created_at));
-  const dups = data?.dups ?? [];
-  const now = Date.now();
-
-  return (
-    <>
-      {/* counts and "nothing waiting" only from a read that worked: before it, or after a failed first read, no count */}
-      <PageHead crumb="Customers / Tasks and follow ups" title="Tasks and follow ups" sub={!data ? undefined : open.length ? `${plural(open.length, "thing")} to do.` : "Nothing waiting. Zella Voice adds tasks when a lead needs contacting, a quote is open or a booking needs rearranging."}>
-        {!stopped && <button type="button" className="ba-btn primary" onClick={() => setAdding(true)}><Icon name="add_task" size="sm" />Add task</button>}
-        <Segment label="Task filter" value={filter} onChange={setFilter} options={[["open", data ? `To do (${open.length})` : "To do"], ["done", "Done"]]} />
-      </PageHead>
-      <Notice error={error || actionError} onRetry={reload} />
-
-      {dups.length > 0 && filter === "open" && (
-        <section className="ba-panel">
-          <div className="ba-panel-head"><div className="ba-panel-title"><div><h2>Possible duplicates ({dups.length})</h2><p className="ba-muted">Zella Voice found a match it wasn't sure about, so it created nothing. You decide.</p></div></div></div>
-          <div className="ba-panel-body ba-stack">
-            {dups.map((d) => {
-              const existing = data.people[d.customer_id];
-              const inc = d.incoming ?? {};
-              return (
-                <div key={d.id} className="ba-dup">
-                  <div><small>Already in your list</small><strong>{personName(existing) ?? "Unnamed"}</strong><span className="ba-muted">{existing?.phone ?? ""} {existing?.email ?? ""}</span></div>
-                  <div><small>New inquiry</small><strong>{[inc.first_name, inc.last_name].filter(Boolean).join(" ") || "Unnamed"}</strong><span className="ba-muted">{inc.phone ?? ""} {inc.email ?? ""}</span></div>
-                  {!stopped && <div className="ba-form-actions wrap">
-                    {d.customer_id && <button type="button" className="ba-btn primary sm" disabled={working === `m-${d.id}`} onClick={() => run(`m-${d.id}`, () => supabase.rpc("zella_resolve_duplicate", { p_review_id: d.id, p_action: "merge" }), "Added to the existing record.")}>Same person: merge</button>}
-                    <button type="button" className="ba-btn sm" disabled={working === `m-${d.id}`} onClick={() => run(`m-${d.id}`, () => supabase.rpc("zella_resolve_duplicate", { p_review_id: d.id, p_action: "keep_separate" }), "Added as a new person.")}>Different person</button>
-                    <button type="button" className="ba-btn sm" disabled={working === `m-${d.id}`} onClick={() => run(`m-${d.id}`, () => supabase.rpc("zella_resolve_duplicate", { p_review_id: d.id, p_action: "dismiss" }), "Dismissed.")}>Dismiss</button>
-                  </div>}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {loading && !data ? (ui.phone ? <Skeleton label="Loading tasks" /> : <p className="ba-muted">Loading…</p>)
-        // a failed first read: only the error and its Try again above, never "All caught up"
-        : !data ? null : !shown.length ? (
-        <Empty title={filter === "open" ? "All caught up" : "Nothing done yet"}>{filter === "open" ? "New tasks show up here." : "Finished tasks are kept here."}</Empty>
-      ) : ui.phone ? (
-        <>
-          {filter === "open" && (stopped ? <p className="pn-hint">{PAYMENT_STOP_READ_ONLY}</p>
-            : <p className="pn-hint"><Icon name="swipe_left" />Swipe a task left to call back or mark it done</p>)}
-          <ul className="pn-list pn-swipes">
-            {shown.map((t) => {
-              const person = data.people[t.customer_id];
-              const isOpen = t.status === "open";
-              const late = isOpen && t.due_at && new Date(t.due_at).getTime() < now;
-              const callable = isOpen && person?.phone && !person.do_not_call && !person.do_not_contact;
-              const actions = isOpen ? [
-                callable && { key: "call", label: "Call back", icon: "phone_callback", tone: "call", href: `tel:${person.phone}` },
-                !stopped && mine(t) && { key: "done", label: "Done", icon: "check", tone: "done", onClick: () => quickDone(t) },
-              ].filter(Boolean) : [];
-              return (
-                <SwipeRow key={t.id} actions={actions}>
-                  <div className="pn-row">
-                    {isOpen && !stopped && mine(t) && <button type="button" className="pn-check" aria-label={`Mark ${t.title} done`} onClick={() => quickDone(t)} />}
-                    <button type="button" className="pn-item" aria-haspopup="dialog" onClick={() => setRowMenu(t)}>
-                      <span className="pn-main">
-                        <strong>{t.title}</strong>
-                        <small>{[personName(person), t.body].filter(Boolean).join(", ") || (TASK_KIND[t.kind] ?? "Task")}</small>
-                      </span>
-                      <span className={`pn-meta ${late ? "late" : ""}`}>
-                        {isOpen ? (late ? "Overdue" : t.due_at ? formatDay(t.due_at, tz) : "") : t.status === "done" ? "Done" : "Canceled"}
-                      </span>
-                    </button>
-                    <button type="button" className="pn-more" aria-label={`More for ${t.title}`} aria-haspopup="dialog" onClick={() => setRowMenu(t)}><Icon name="more_horiz" /></button>
-                  </div>
-                </SwipeRow>
-              );
-            })}
-          </ul>
-        </>
-      ) : (
-        <div className="ba-stack">
-          {shown.map((t) => {
-            const person = data.people[t.customer_id];
-            const late = t.status === "open" && t.due_at && new Date(t.due_at).getTime() < now;
-            return (
-              <article key={t.id} className="ba-panel">
-                <div className="ba-panel-body">
-                  <div className="ba-kn-head">
-                    <strong>{t.title}</strong>
-                    <Pill>{TASK_KIND[t.kind] ?? "Task"}</Pill>
-                    {t.priority !== "normal" && <Pill tone={PRIORITY_TONE[t.priority]}>{t.priority === "urgent" ? "Urgent" : "High"}</Pill>}
-                    {late && <Pill tone="danger">Overdue</Pill>}
-                    {t.escalated_at && <Pill tone="danger">Escalated</Pill>}
-                  </div>
-                  {t.body && <p className="ba-item-text">{t.body}</p>}
-                  <p className="ba-muted">
-                    {t.status === "open" ? (t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time") : `${t.status === "done" ? "Done" : "Canceled"} ${timeAgo(t.completed_at ?? t.created_at)}`}
-                    {person && <>, <button type="button" className="ba-link" onClick={() => onOpenPerson(person.id)}>{personName(person)}</button></>}
-                  </p>
-                  {t.status === "open" && !stopped && mine(t) && (
-                    <div className="ba-form-actions">
-                      <button type="button" className="ba-btn primary sm" disabled={working === t.id} onClick={() => run(t.id, () => supabase.rpc("zella_complete_task", { p_task_id: t.id }), "Task done.")}>Mark done</button>
-                      <button type="button" className="ba-btn sm" disabled={working === t.id} onClick={() => run(t.id, () => supabase.rpc("zella_complete_task", { p_task_id: t.id, p_cancel: true }), "Task dismissed.")}>Dismiss</button>
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
-      {adding && <NewTaskModal workspace={workspace} onClose={() => setAdding(false)} onSaved={(m) => { setAdding(false); onNotice(m); reload(); onChanged?.(); }} />}
-      {rowMenu && (() => {
-        const t = rowMenu;
-        const person = data?.people[t.customer_id];
-        const isOpen = t.status === "open" && !doneHere.has(t.id);
-        const close = () => setRowMenu(null);
-        return (
-          <BottomSheet title={t.title} description={t.status === "open" ? (t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time") : undefined} size="fit" onClose={close}>
-            {t.body && <div className="pn-sheet-section"><p>{t.body}</p></div>}
-            <div className="pn-menu-list">
-              {isOpen && !stopped && mine(t) && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t); }}><Icon name="check" /><span>Mark done</span></button>}
-              {isOpen && person?.phone && !person.do_not_call && !person.do_not_contact && <a className="pn-row-link" href={`tel:${person.phone}`}><Icon name="phone_callback" /><span>Call back {personName(person)}</span></a>}
-              {person && <button type="button" className="pn-row-link" onClick={() => { close(); onOpenPerson(person.id); }}><Icon name="person" /><span>Open {personName(person)}</span></button>}
-              {isOpen && !stopped && mine(t) && <button type="button" className="pn-row-link" onClick={() => { close(); quickDone(t, true); }}><Icon name="do_not_disturb_on" /><span>Dismiss</span></button>}
-            </div>
-          </BottomSheet>
-        );
-      })()}
-    </>
   );
 }
 
@@ -657,7 +432,7 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
   const tz = workspace.timezone;
   const { data, error, loading, reload } = useLoad(async () => {
     const quotes = orThrow(await supabase.from("quotes").select("*").eq("customer_id", person.id).order("issued_at", { ascending: false }).limit(20));
-    const tasks = orThrow(await supabase.from("crm_tasks").select("*").eq("customer_id", person.id).eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).limit(20));
+    const tasks = orThrow(await supabase.from("crm_tasks").select("id, title, due_at").eq("customer_id", person.id).eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).limit(20));
     const cbs = orThrow(await supabase.from("callbacks").select("*").eq("customer_id", person.id).order("created_at", { ascending: false }).limit(10));
     return { quotes, tasks, cbs };
   }, [person.id]);
@@ -742,7 +517,7 @@ export function LeadTab({ person, workspace, onChanged, onNotice }) {
         <h3 className="ba-sub">Open to dos</h3>
         {!data?.tasks.length && !data?.cbs.filter((c) => !CB_CLOSED.includes(c.status)).length ? <p className="ba-muted">Nothing open for them.</p> : (
           <ul className="ba-threads">
-            {(data?.tasks ?? []).map((t) => <li key={t.id}><span className="ba-thread-icon"><Icon name="task_alt" size="sm" /></span><div><strong>{t.title}</strong><small>{t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time"}</small></div></li>)}
+            {(data?.tasks ?? []).map((t) => <li key={t.id}><span className="ba-thread-icon"><Icon name="task_alt" size="sm" /></span><div><strong>{taskTitle(t.title)}</strong><small>{t.due_at ? `Due ${when(t.due_at, tz)}` : "No due time"}</small></div></li>)}
             {(data?.cbs ?? []).filter((c) => !CB_CLOSED.includes(c.status)).map((c) => <li key={c.id}><span className="ba-thread-icon"><Icon name="phone_callback" size="sm" /></span><div><strong>{CB_REASON[c.reason]}</strong><small>{(CB_STATUS[c.status] ?? [c.status])[0]}, due {when(c.due_at, tz)}</small></div></li>)}
           </ul>
         )}

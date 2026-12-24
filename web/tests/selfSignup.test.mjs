@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { publicRoute } from "../src/publicRoute.js";
+import { RECEPTIONIST } from "../src/receptionistName.js";
 import {
   STEPS, TEACH, cleanContent, cleanWebsite, contentEmpty, decidePage, knownCount, languageList, languageValue, minutesLeft,
   money, nameFromWebsite, nextStep, pathOf, planAddons, planLines, sha256Hex, signupError, stepFromPath, teachSummary,
@@ -28,7 +29,7 @@ test("the sign-up addresses open the sign-up, and nothing else does", () => {
 });
 
 test("the steps are the approved order, numbered 1 to 9, with minutes counting down", () => {
-  assert.deepEqual(STEPS.map((s) => s.label), ["Account", "Your calls", "Business", "Teach Ava", "Receptionist", "Plan", "Review", "Payment", "Setup"]);
+  assert.deepEqual(STEPS.map((s) => s.label), ["Account", "Your calls", "Business", `Teach ${RECEPTIONIST}`, "Receptionist", "Plan", "Review", "Payment", "Setup"]);
   const left = STEPS.map((s) => minutesLeft(s.key));
   assert.deepEqual([...left].sort((a, b) => b - a), left);
 });
@@ -102,7 +103,7 @@ test("prices from the server's price list (Review's total is the server's quote:
   assert.equal(yearlySaving([nova]), 17);
 });
 
-test("Teach Ava: the seven parts, services required, a summary for Review", () => {
+test("the Teach step: the seven parts, services required, a summary for Review", () => {
   assert.deepEqual(TEACH.map((s) => s.key), ["services", "hours", "service_area", "questions", "emergencies", "transfers", "never_say"]);
   const services = TEACH[0];
   assert.equal(services.required, true);
@@ -111,8 +112,8 @@ test("Teach Ava: the seven parts, services required, a summary for Review", () =
   assert.equal(teachSummary(services, { items: [{ name: "A" }, { name: "B" }] }), "2 services");
   assert.equal(teachSummary(TEACH[4], { items: [], then: "Put through to on call" }), "None yet. Put through to on call");
   assert.equal(knownCount({ services: { confirmed: true }, hours: { confirmed: false } }), 1);
-  assert.doesNotMatch(src("signup/SignupTeach.jsx"), /CHAT = |made up answer/);   // never a fake answer from Ava
-  assert.match(src("signup/SignupTeach.jsx"), /Try Ava after approval/);
+  assert.doesNotMatch(src("signup/SignupTeach.jsx"), /CHAT = |made up answer/);   // never a fake answer from the receptionist
+  assert.match(src("signup/SignupTeach.jsx"), /Try \{RECEPTIONIST\} after approval/);
 });
 
 test("small helpers: website, name, time zone, languages", () => {
@@ -147,7 +148,7 @@ test("no dashes or raw codes in the sign-up's screen words", () => {
 test("voice preview lines: the owner's order, the business's name, your own words at most 120 characters", async () => {
   const { PREVIEW_LINES, lineText, lineLabel, sampleRequest, cleanCustom, CUSTOM_MAX, CUSTOM_PER_DAY } = await import("../src/settings/voicePreview.js");
   assert.deepEqual(PREVIEW_LINES.map((l) => l.label), ["Answering calls", "Customer service", "Booking", "Sales", "Emergency", "After hours"]);
-  assert.equal(lineText("answer", "Example Pipe Pros"), "Thanks for calling Example Pipe Pros, this is Ava. How can I help you today?");
+  assert.equal(lineText("answer", "Example Pipe Pros"), `Thanks for calling Example Pipe Pros, this is ${RECEPTIONIST}. How can I help you today?`);
   assert.match(lineText("sales", ""), /interest in your business\./);
   assert.equal(lineLabel("custom"), "Write your own");
   assert.deepEqual(sampleRequest("sales", ""), { line: "sales" });
@@ -222,7 +223,7 @@ test("voice: a saved voice no longer offered is replaced and the owner is told",
   assert.match(s, /isn't offered any more, so we picked/);
 });
 
-test("Teach Ava: That's right waits for the save, a refused save stays unconfirmed, Continue waits for every save", () => {
+test("the Teach step: That's right waits for the save, a refused save stays unconfirmed, Continue waits for every save", () => {
   const s = src("signup/SignupTeach.jsx");
   assert.match(s, /const ok = await persist\(section, value\);\s*if \(!ok\) setValues/);
   assert.match(s, /await queue\.current\.idle\(\)/, "Continue waits for every queued save");
