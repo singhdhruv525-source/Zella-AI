@@ -64,7 +64,9 @@ const publish = (biz, patch) => sql(`select set_config('request.jwt.claims', '{"
        d as (select public.zella_save_agent_config_draft('${biz.agent}', (select b from base) || '${JSON.stringify(patch).replace(/'/g, "''")}'::jsonb) id)
   select (select id from d)::text || '|' || public.zella_validate_agent_config((select id from d))::text || '|' || public.zella_publish_agent_config((select id from d))::text; reset role;`).split("\n").pop();
 const versionOf = (biz) => sql(`select coalesce((select version || ':' || status || ':' || sync_status from agent_config_versions where business_id = '${biz.id}' and status = 'published' order by version desc limit 1), 'none')`);
-const fingerprint = async () => { const c = await startCall(B); return { hash: crypto.createHash("sha256").update(JSON.stringify(c.assistant)).digest("hex").slice(0, 16), c }; };
+// everything the assistant is told, but for the minute it is told in its TODAY line (sql/zella_ai_dates.sql): this run takes over a minute
+const withoutClock = (json) => { const out = json.replace(/(\\nTODAY\\n- It is .*?)\b\d{1,2}:\d{2}( ?[AP]M)?/g, "$1<time>"); if (out === json) throw new Error("no time in the TODAY line: look at sql/zella_ai_dates.sql"); return out; };
+const fingerprint = async () => { const c = await startCall(B); return { hash: crypto.createHash("sha256").update(withoutClock(JSON.stringify(c.assistant))).digest("hex").slice(0, 16), c }; };
 
 const evidence = []; let fails = 0;
 function record(scenario, biz, data) {
