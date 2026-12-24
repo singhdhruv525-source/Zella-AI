@@ -73,7 +73,8 @@ export function TaskDetails({ task, person, personFailed, story, step, tz, recep
   const badge = taskBadge(task, tz), open = task.status === "open", title = taskTitle(task.title), said = titleNumbers(task.title), name = person ? callerName(personName(person)) : null;
   const [part, setPart] = useState(""), [note, setNote] = useState(""), [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);   // a note not saved yet asks once before it is lost
-  const people = [{ value: "", label: "Nobody yet" }, ...(canAssignWork(workspace.role) ? assigneeChoices(roster.list, task.assigned_to) : [{ value: workspace.user_id, label: "Me" }])];
+  const gives = canAssignWork(workspace.role);   // staff never give work, nor take it (D-91): they see who has it
+  const people = [{ value: "", label: "Nobody yet" }, ...assigneeChoices(roster.list, task.assigned_to)];
   const run = async (work) => { setBusy(true); const saved = await work(); setBusy(false); return saved; };
   const change = async (changes) => { if (await run(() => onChange(task, changes))) setPart(""); };
   const close = () => { if (note.trim() && !leaving) setLeaving(true); else onClose(); };
@@ -103,9 +104,9 @@ export function TaskDetails({ task, person, personFailed, story, step, tz, recep
       {person && <button type="button" onClick={() => { onClose(); onOpenPerson(person.id); }} className="tw:flex tw:min-h-14 tw:w-full tw:cursor-pointer tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-md)] tw:border tw:border-border tw:bg-transparent tw:p-3 tw:text-left tw:text-foreground tw:outline-none tw:hover:bg-secondary/60 tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring"><Avatar className="tw:size-10" aria-hidden="true"><AvatarFallback>{initials(name)}</AvatarFallback></Avatar><span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:text-sm tw:font-semibold">{name}</span><span className="tw:block tw:text-sm tw:text-muted-foreground">{person.phone ? formatPhoneUs(person.phone) : person.email || "Open their profile"}</span></span><Icon name="chevron_right" size="sm" /></button>}
       {personFailed && <p role="alert" className="tw:m-0 tw:text-sm">Who this is about didn't load. Close it and try again.</p>}
       {person && (person.do_not_call || person.do_not_contact) && <p className="tw:m-0 tw:text-sm tw:font-medium tw:text-destructive">They asked not to be {person.do_not_contact ? "contacted" : "called"}.</p>}
-      {open && mayChange && <div className="tw:grid tw:grid-cols-2 tw:gap-2">{Part({ id: "day", icon: "event", children: "Change the day" })}{Part({ id: "who", icon: "person_add", children: "Give to someone" })}</div>}
+      {open && mayChange && <div className="tw:grid tw:grid-cols-2 tw:gap-2">{Part({ id: "day", icon: "event", children: "Change the day" })}{gives && Part({ id: "who", icon: "person_add", children: "Give to someone" })}</div>}
       {part === "day" && <DayForm tz={tz} busy={busy} onPick={(day) => change({ due_at: day })} />}
-      {part === "who" && <div role="group" aria-label="Give it to" className="tw:flex tw:flex-wrap tw:gap-2">{people.map((p) => <Button key={p.value} variant={(task.assigned_to ?? "") === p.value ? "default" : "outline"} aria-pressed={(task.assigned_to ?? "") === p.value} disabled={busy} onClick={() => change({ assigned_to: p.value || null })}>{p.label}</Button>)}</div>}
+      {part === "who" && gives && <div role="group" aria-label="Give it to" className="tw:flex tw:flex-wrap tw:gap-2">{people.map((p) => <Button key={p.value} variant={(task.assigned_to ?? "") === p.value ? "default" : "outline"} aria-pressed={(task.assigned_to ?? "") === p.value} disabled={busy} onClick={() => change({ assigned_to: p.value || null })}>{p.label}</Button>)}</div>}
       <section aria-label="The story so far" aria-busy={story.loading}>
         <h3 className="tw:m-0 tw:pb-3 tw:text-sm tw:font-semibold">The story so far</h3>
         <ol className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:p-0">

@@ -1,7 +1,8 @@
 # Suggested replies, and every text in its conversation (D-369, 23 Dec 2026)
 
 One file, `sql/zella_message_suggestions.sql`, with the owner's approval (NN-4), after `sql/zella_crm_messages.sql`. It sends nothing. Two things change
-at once when it is applied: customers' texts are filed as conversations for every business, and a number nobody knows becomes a new lead.
+at once when it is applied: customers' texts are filed as conversations for every business, and a number nobody knows becomes a new lead (one that looks like
+spam waits under Spam instead).
 
 1. Apply the file at read committed. It stops with `VERSION_MISMATCH`, changing nothing, if anything it replaces or calls has changed.
 2. Check (reads): `select value from platform_settings where key = 'text_suggestions_live'` is false;

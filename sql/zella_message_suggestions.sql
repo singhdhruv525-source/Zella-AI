@@ -4,7 +4,9 @@
 --   1. zella_ai_text_enqueue_trg, replaced: every inbound text except STOP, START and HELP goes into the customer's text
 --      conversation, whatever the plan. Before, only a business with AI texting on had that, so without it a customer's text was
 --      in the text log and the owner's notice but not in Messages. A number that isn't a customer yet becomes a new lead for
---      every business (D-314 did it with AI texting on), except one somebody blocked. The conversation is the receptionist's
+--      every business (D-314 did it with AI texting on), except one somebody blocked. One our spam check flags, or
+--      in a held number range (sms_range_holds), gets a conversation to check (spam 'review') and no customer: Not spam makes the
+--      lead, so junk never fills Leads. Whenever the number becomes a customer's, its conversations, texts and incidents are linked. The conversation is the receptionist's
 --      only where it really answers texts now; otherwise the team's. It never fails the text (platform alert, as before).
 --   2. When the receptionist ends a text without a reply (its row in ai_text_replies: skipped, dry run, dead letter), the
 --      conversation becomes the team's in the same transaction, so it is on To do. Not for spam or an opt out.
@@ -49,13 +51,15 @@ do $$ declare e record; v text; n_new integer; n_old integer := 0; n_here intege
     ('public.zella_spam_listed(uuid,text,text,text)', '2068e335666db07fc6043678b6dbfc56'),
     ('public.zella_payment_stop(uuid)', '36a01986d367e6cae1eb0b62d7be2f29'),
     ('public.zella_sms_stop_keyword(text)', 'f059fab185429dc542d3ac4df456113a'),
-    ('public.zella_can_contact(uuid,uuid,text,text)', 'afa07dc5f588757d45e9e7dfccae6f4b')
+    ('public.zella_can_contact(uuid,uuid,text,text)', 'afa07dc5f588757d45e9e7dfccae6f4b'),
+    ('public.zella_spam_assess(uuid,text,text,text,text,jsonb)', '26b3a0b8aef3b084e372c36bcc49a61d'),
+    ('public.zella_sms_range(text)', '460b52e9a7ce4ae7b2713070bd14b670')
   ) x(sig, want) loop
     if to_regprocedure(e.sig) is null or md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then raise exception 'VERSION_MISMATCH: % is not the version this file was written for', e.sig; end if;
   end loop;
   -- the functions it replaces: all as before (kept in the archive), or all this file's with their archive
   for e in select * from (values
-    ('public.zella_ai_text_enqueue_trg()', 'ec715072a61e3a20f4dc3c0157d7d583', '2952c97c6fc27e70f5d6f1e2afc01e64'),
+    ('public.zella_ai_text_enqueue_trg()', 'ec715072a61e3a20f4dc3c0157d7d583', '6765bc6af7c0bd545cea8af651380cf0'),
     ('public.zella_list_drafts(uuid)', '01943ec2c8812f93618ac459c872f356', 'cf533602b130849210e0a2af565c2a6a'),
     ('public.zella_decide_draft(uuid,boolean,text)', 'fbc5e5cb88180e385d982e66936af8b4', 'c9d5059c26f3e9f872527e5e8a8c76fb'),
     ('public.zella_ai_text_decide(uuid)', 'a01e9ea310c72c56a66576b30b51769d', '28bdd49b77030661072829ef6702387e'),
@@ -74,13 +78,17 @@ do $$ declare e record; v text; n_new integer; n_old integer := 0; n_here intege
   end loop;
   for e in select * from (values
     ('public.zella_text_keyword(uuid,text,text)', '339536487477bb2f1cf969243c147561'),
+    ('public.zella_text_looks_spam(uuid,text,text)', '8c98a8fa67e5fbd2e28d96d7ffadc8d2'),
+    ('public.zella_text_sender_lead(uuid)', '147a7c5f547d7896634b36ab60ad1845'),
+    ('public.zella_text_sender_link(uuid,uuid,text)', '98ef25e875f04292236a56c671efd082'),
+    ('public.zella_text_sender_known_trg()', '7feb6ab6cbe1d13d2caad127d621b54b'),
     ('public.zella_text_suggestion_end(uuid,text)', '0ed2d66b144dcacabd281635deab9df0'),
     ('public.zella_text_suggestion_block(uuid)', '1ca9976c8ab592fa5fa09f7179d80ac3'),
     ('public.zella_text_suggestion_ask(uuid)', '49e31a2542d6d734421a9afa95774b34'),
     ('public.zella_text_suggestion_sms_trg()', '284cf5991d3d8a40116ba64cca0cfd06'),
     ('public.zella_text_suggestion_reply_trg()', 'fc557cb373d311cb502495dae3902bfe'),
     ('public.zella_text_suggestion_message_trg()', 'fd22808a45950418aca72c98b5809792'),
-    ('public.zella_text_suggestion_conversation_trg()', '80f082884b14667a79f1ca1935066cf2'),
+    ('public.zella_text_suggestion_conversation_trg()', 'd01351a0f434b06fb0c52932bb11c44e'),
     ('public.zella_text_suggestion_opt_out_trg()', '1a23e7528d4fc43be5b6fd4fe16335d0'),
     ('public.zella_text_has_price_or_promotion(text)', 'c11d63d6a5b1bd2a4bc3eb64d8f70259'),
     ('public.zella_text_suggestion_failed(uuid,text)', '42806d150debab34cfbfd9891c1ef01e'),
@@ -97,7 +105,7 @@ do $$ declare e record; v text; n_new integer; n_old integer := 0; n_here intege
   -- the export list is one that other files extend too: only this file's own name in it is looked at
   select (length(d) - length(replace(d, '''store_lookup_guards'',', ''))) / length('''store_lookup_guards'',') into n_export from (select pg_get_functiondef(to_regprocedure('public.zella_export_left_out()')) d) x;
   if n_export is distinct from 1 then raise exception 'VERSION_MISMATCH: public.zella_export_left_out() is not a version this file was written for'; end if;
-  if not (n_old = 6 and n_here = 0) and not (n_old = 0 and n_here = 15) then raise exception 'VERSION_MISMATCH: this file is only partly applied'; end if;
+  if not (n_old = 6 and n_here = 0) and not (n_old = 0 and n_here = 19) then raise exception 'VERSION_MISMATCH: this file is only partly applied'; end if;
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -161,6 +169,9 @@ create unique index if not exists message_drafts_one_waiting_per_conversation on
 create index if not exists message_drafts_conversation_idx on public.message_drafts (business_id, conversation_id) where conversation_id is not null;
 create index if not exists message_drafts_inbound_idx on public.message_drafts (business_id, inbound_sms_id) where inbound_sms_id is not null;
 
+-- finds the texts of a number that has no customer
+create index if not exists sms_messages_unknown_sender_idx on public.sms_messages (business_id, (public.zella_digits(from_number))) where direction = 'inbound' and customer_id is null;
+
 insert into public.platform_settings (key, value) values ('text_suggestions_live', 'false'::jsonb), ('text_suggestions_daily_cap', '200'::jsonb) on conflict (key) do nothing;
 insert into public.live_switch_catalog (key, sort) values ('text_suggestions_live', 202) on conflict (key) do nothing;
 
@@ -177,9 +188,22 @@ language sql stable security definer set search_path = public as $$
     from (select upper(regexp_replace(trim(coalesce(p_body, '')), '[^A-Za-z]', '', 'g')) as w) x
 $$;
 
+-- a text from a number nobody knows that our spam check flags, by the check's own rule (zella_spam_record), or whose number range
+-- is held for pumping: nobody becomes a lead by it. A check that fails flags nothing
+create or replace function public.zella_text_looks_spam(p_business_id uuid, p_from text, p_body text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare a jsonb;
+begin
+  if exists (select 1 from public.sms_range_holds h where h.range_prefix = public.zella_sms_range(p_from) and h.status = 'held') then return true; end if;
+  a := public.zella_spam_assess(p_business_id, 'sms', p_from, null, p_body, '{}'::jsonb);
+  return coalesce(a ->> 'action' <> 'allowed' and (a ->> 'level' <> 'low' or a ->> 'action' = 'blocked'), false);
+exception when others then
+  raise warning 'spam look skipped for a new number: %', sqlerrm; return false;
+end $$;
+
 create or replace function public.zella_ai_text_enqueue_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_conv uuid; v_cust uuid := new.customer_id; v_on boolean; v_ai boolean; v_spam text;
+declare v_conv uuid := new.conversation_id; v_cust uuid := new.customer_id; v_on boolean; v_ai boolean; v_spam text;
 begin
   if new.direction is distinct from 'inbound' or public.zella_text_keyword(new.business_id, new.from_number, new.message_body) then return null; end if;
   begin
@@ -196,15 +220,26 @@ begin
        where c.business_id = new.business_id and public.zella_digits(c.phone) = public.zella_digits(new.from_number)
        order by (c.status = 'archived'), (select max(x.last_message_at) from public.conversations x where x.business_id = c.business_id and x.customer_id = c.id and x.channel = 'sms') desc nulls last, c.created_at, c.id limit 1;
       if v_cust is null then
-        -- a number somebody blocked never becomes a lead; the text itself is kept, and spam protection counts it
-        if public.zella_spam_listed(new.business_id, 'sms', new.from_number, null) ->> 'list' = 'block' then return null; end if;
-        -- a number that isn't a customer yet: saved as a new lead (owner, 16 Dec 2026, D-314; for every business since D-369)
-        insert into public.customers (business_id, phone, source, lead_stage)
-        values (new.business_id, public.zella_sms_e164(new.from_number), 'text_message', 'new') returning id into v_cust;
+        -- the conversation this number already writes in, while nobody has said it isn't spam. Locked and read again: somebody
+        -- pressing Not spam at this moment finishes first, and then it has its customer
+        select c.id into v_conv from public.sms_messages m join public.conversations c on c.id = m.conversation_id and c.business_id = m.business_id
+         where m.business_id = new.business_id and public.zella_digits(m.from_number) = public.zella_digits(new.from_number) and m.direction = 'inbound' and m.customer_id is null
+           and c.customer_id is null and c.channel = 'sms' order by c.last_message_at desc nulls last, c.id limit 1;
+        if v_conv is not null then
+          select c.customer_id into v_cust from public.conversations c where c.id = v_conv for update;
+        -- a number somebody blocked is never a lead and needs no checking; the text itself is kept, and spam protection counts it
+        elsif public.zella_spam_listed(new.business_id, 'sms', new.from_number, null) ->> 'list' = 'block' then return null;
+        elsif public.zella_text_looks_spam(new.business_id, new.from_number, new.message_body) then
+          -- junk never fills Leads: a conversation to check, with no customer. Not spam makes the lead (zella_text_sender_lead)
+          insert into public.conversations (business_id, channel, status, ai_handled, spam) values (new.business_id, 'sms', 'open', false, 'review') returning id into v_conv;
+        else
+          -- a number that isn't a customer yet: saved as a new lead (owner, 16 Dec 2026, D-314; for every business since D-369)
+          insert into public.customers (business_id, phone, source, lead_stage)
+          values (new.business_id, public.zella_sms_e164(new.from_number), 'text_message', 'new') returning id into v_cust;
+        end if;
       end if;
-      update public.sms_messages set customer_id = v_cust where id = new.id and business_id = new.business_id;
+      update public.sms_messages set customer_id = v_cust, conversation_id = coalesce(v_conv, conversation_id) where id = new.id and business_id = new.business_id;
     end if;
-    v_conv := new.conversation_id;
     if v_conv is null then
       -- one open conversation per customer and channel (the same lock as zella_message_send). One marked as spam stays the one
       -- its sender writes in, also when it is closed
@@ -238,6 +273,42 @@ begin
     end;
   end;
   return null;
+end $$;
+
+-- Not spam after all: the sender becomes a lead. zella_text_sender_known, below, links the conversation and its texts
+create or replace function public.zella_text_sender_lead(p_conversation_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_business uuid; v_from text; v_cust uuid;
+begin
+  select c.business_id, m.from_number into v_business, v_from from public.conversations c join public.sms_messages m on m.conversation_id = c.id and m.business_id = c.business_id and m.direction = 'inbound'
+   where c.id = p_conversation_id and c.customer_id is null order by m.created_at desc, m.id limit 1;
+  if public.zella_sms_e164(v_from) is null then return; end if;
+  select k.id into v_cust from public.customers k where k.business_id = v_business and public.zella_digits(k.phone) = public.zella_digits(v_from) order by (k.status = 'archived'), k.created_at, k.id limit 1;
+  if v_cust is null then insert into public.customers (business_id, phone, source, lead_stage) values (v_business, public.zella_sms_e164(v_from), 'text_message', 'new');
+  else perform public.zella_text_sender_link(v_business, v_cust, v_from); end if;
+end $$;
+-- the conversations, texts and spam incidents of a number that had no customer get theirs, so merges, exports and erasure of the
+-- customer hold them too (PRV-5). A conversation to check stays one to check
+create or replace function public.zella_text_sender_link(p_business_id uuid, p_customer_id uuid, p_phone text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_conv uuid;
+begin
+  for v_conv in select distinct c.id from public.sms_messages m join public.conversations c on c.id = m.conversation_id and c.business_id = m.business_id
+     where m.business_id = p_business_id and public.zella_digits(m.from_number) = public.zella_digits(p_phone) and m.direction = 'inbound' and m.customer_id is null
+       and c.customer_id is null and c.channel = 'sms' order by c.id loop
+    update public.conversations set customer_id = p_customer_id, updated_at = now() where id = v_conv and customer_id is null;
+    update public.sms_messages set customer_id = p_customer_id where conversation_id = v_conv and business_id = p_business_id and customer_id is null;
+    update public.spam_incidents set customer_id = p_customer_id where business_id = p_business_id and channel = 'sms' and sender = public.zella_digits(p_phone) and customer_id is null;
+  end loop;
+end $$;
+-- the number becomes known, however: Not spam, a call, a form, somebody types it in
+create or replace function public.zella_text_sender_known_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.zella_text_sender_link(new.business_id, new.id, new.phone);
+  return null;
+exception when others then
+  raise warning 'texts of a number not linked to its customer: %', sqlerrm; return null;   -- the customer is always saved
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -328,6 +399,7 @@ create or replace function public.zella_text_suggestion_conversation_trg() retur
 language plpgsql security definer set search_path = public as $$
 declare v_sms text;
 begin
+  if old.spam is not null and new.spam is null and new.customer_id is null and new.channel = 'sms' then perform public.zella_text_sender_lead(new.id); end if;
   if new.spam is not null or new.status = 'closed' or new.ai_handled then
     perform public.zella_text_suggestion_end(new.id, case when new.spam is not null then 'spam' when new.status = 'closed' then 'conversation_closed' else 'receptionist_answers' end);
   elsif new.waiting and not old.waiting then
@@ -487,6 +559,7 @@ do $$ declare v_id bigint; begin
   end if;
 end $$;
 
+create or replace trigger zella_text_sender_known after insert or update of phone on public.customers for each row when (new.phone is not null) execute function public.zella_text_sender_known_trg();
 create or replace trigger zella_text_suggestion after insert on public.sms_messages for each row when (new.direction = 'inbound') execute function public.zella_text_suggestion_sms_trg();
 create or replace trigger zella_text_suggestion after update of status on public.ai_text_replies for each row
   when (new.status is distinct from old.status and new.status in ('skipped', 'dry_run', 'handed_over', 'dead_letter', 'cancelled')) execute function public.zella_text_suggestion_reply_trg();
@@ -581,13 +654,17 @@ end $$;
 do $$ declare e record; begin
   for e in select * from (values
     ('public.zella_text_keyword(uuid,text,text)', '339536487477bb2f1cf969243c147561'),
+    ('public.zella_text_looks_spam(uuid,text,text)', '8c98a8fa67e5fbd2e28d96d7ffadc8d2'),
+    ('public.zella_text_sender_lead(uuid)', '147a7c5f547d7896634b36ab60ad1845'),
+    ('public.zella_text_sender_link(uuid,uuid,text)', '98ef25e875f04292236a56c671efd082'),
+    ('public.zella_text_sender_known_trg()', '7feb6ab6cbe1d13d2caad127d621b54b'),
     ('public.zella_text_suggestion_end(uuid,text)', '0ed2d66b144dcacabd281635deab9df0'),
     ('public.zella_text_suggestion_block(uuid)', '1ca9976c8ab592fa5fa09f7179d80ac3'),
     ('public.zella_text_suggestion_ask(uuid)', '49e31a2542d6d734421a9afa95774b34'),
     ('public.zella_text_suggestion_sms_trg()', '284cf5991d3d8a40116ba64cca0cfd06'),
     ('public.zella_text_suggestion_reply_trg()', 'fc557cb373d311cb502495dae3902bfe'),
     ('public.zella_text_suggestion_message_trg()', 'fd22808a45950418aca72c98b5809792'),
-    ('public.zella_text_suggestion_conversation_trg()', '80f082884b14667a79f1ca1935066cf2'),
+    ('public.zella_text_suggestion_conversation_trg()', 'd01351a0f434b06fb0c52932bb11c44e'),
     ('public.zella_text_suggestion_opt_out_trg()', '1a23e7528d4fc43be5b6fd4fe16335d0'),
     ('public.zella_text_has_price_or_promotion(text)', 'c11d63d6a5b1bd2a4bc3eb64d8f70259'),
     ('public.zella_text_suggestion_failed(uuid,text)', '42806d150debab34cfbfd9891c1ef01e'),
@@ -601,7 +678,7 @@ do $$ declare e record; begin
     if md5(pg_get_functiondef(to_regprocedure(e.sig))) <> e.want then raise exception 'VERSION_MISMATCH: % did not come out as this file''s version', e.sig; end if;
   end loop;
   for e in select * from (values
-    ('public.zella_ai_text_enqueue_trg()', '2952c97c6fc27e70f5d6f1e2afc01e64'),
+    ('public.zella_ai_text_enqueue_trg()', '6765bc6af7c0bd545cea8af651380cf0'),
     ('public.zella_list_drafts(uuid)', 'cf533602b130849210e0a2af565c2a6a'),
     ('public.zella_decide_draft(uuid,boolean,text)', 'c9d5059c26f3e9f872527e5e8a8c76fb'),
     ('public.zella_ai_text_decide(uuid)', '28bdd49b77030661072829ef6702387e'),
