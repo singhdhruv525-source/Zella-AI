@@ -1,3 +1,0 @@
-| File | What it does | Changes tables? |
-| --- | --- | --- |
-| `zella_calls_view_fast.sql` | **Built, not applied.** 23 Dec 2026: `calls_view` asks its access functions once for each business the person belongs to, not once for each call. Same rows, columns, hidden transcripts and recordings, grants, `security_invoker = false` and `security_barrier = true`. New `zella_recording_keep_from(business)`, the recording period as one moment, null for outsiders. On the test copy 20,027 calls with content took 11 to 17 ms, 8 to 9 s before. Exact rollback. Tests `tests/calls_view_fast/run.sh`: every row and value against the old view for 18 kinds of people, and attacks: 45 passed on PostgreSQL 16 and 17. | No: 1 view, 1 new function |

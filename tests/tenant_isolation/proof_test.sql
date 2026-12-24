@@ -338,6 +338,8 @@ insert into zti_f10_never values
 -- sql/zella_google_profile_sign_in.sql isn't applied yet: its column counts once the table is there (without it, it read as "gone")
 insert into zti_f10_never select 'google_profile_connections', 'sign_in_id', 'a random name for the sign in itself, not another row (sql/zella_google_profile_sign_in.sql)'
   where to_regclass('public.google_profile_connections') is not null;
+insert into zti_f10_never select 'staff_invitation_admin_reasons', 'audit_log_id', 'audit_logs is split by month, so its only unique key includes created_at and none can be on (business_id, id)'
+  where to_regclass('public.staff_invitation_admin_reasons') is not null;
 -- made by a file that is built, not applied: listed only where its table is, or the check for stale entries would name it
 insert into zti_f10_never select 'outbound_call_attempts', 'source_id', 'names a callback or a task, told by source' where to_regclass('public.outbound_call_attempts') is not null;
 do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; v_probed text[] := '{}'; v_stale text; begin

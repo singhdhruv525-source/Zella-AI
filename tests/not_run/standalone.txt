@@ -26,6 +26,7 @@ db ;; tests/email_system/documents.sh ;; its own older files on their own state
 db ;; tests/email_system/purge.sh ;; its own older files on their own state
 db ;; tests/email_system/switch_on.sh ;; its own older files on their own state
 db ;; tests/emergency_alert_email/after_caller_match.sh ;; the same file on a later base (D-258)
+db ;; tests/industry_crm_dashboard/function.sh ;; the real edge function under Deno
 db ;; tests/industry_data/function.sh ;; the real edge function under Deno
 db ;; tests/locations/rehearsal.sh ;; every locations file in order, then all back
 db ;; tests/orders/run_reservations.sh ;; sessions racing for one call

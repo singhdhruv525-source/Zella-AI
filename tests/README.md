@@ -57,6 +57,12 @@ and a business written as live goes the way a real one does: in setup, a default
 the rule stays on. The second part of a suite on `tests/lib/own_state.sh` has it by default. Leave it off (`0`) when the suite is about fallback
 numbers. A suite that makes the receptionist itself, or updates a business to live, gives its settings a number.
 
+A suite that found a gap on production now, while its fix waits in `docs/admin/deploy-order.d/`, names that file in `ZLIVE_PENDING`: `tests/lib/build_live.sh` applies it
+to the copy of production now, unless it is in `sql/MANIFEST`, and prints a NOTE. `ZLIVE_PENDING= tests/<suite>/run.sh` shows production as it is.
+Such a pass says nothing about production as it is, so it is never shown as one: the suite's last line reads `production now + pending <files>: passed`
+(`tests/lib/own_state.sh`), and `tests/run_all.sh` writes `green*` with the files in `results.tsv` and counts those suites apart. A suite that
+applies such a file itself calls `tests/lib/pending_note.sh <file>` after it.
+
 ## Never pipe into `grep -q`
 
 With `set -o pipefail`, `echo "$out" | grep -q x` can say no although `x` is there: grep stops at its first match, the writer is cut off, and the
