@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { personName } from "../BusinessUI";
 import { PageRow } from "../calls/parts";
-import { callHref, useMayContact } from "../crm/ContactLink";
+import { contactHref, useMayContact } from "../crm/ContactLink";
 import { taskTitle } from "../crm/taskTitle";
 import { SwipeRow } from "../navigation/PhoneNav";
 import { Step, Tick, Tile } from "./TaskBoard";
@@ -38,7 +38,7 @@ export function TaskRow({ t, person, step, tz, phone, receptionist, nameOf, canW
   const callable = isOpen && person?.phone && mayCall;
   return (
     <SwipeRow key={t.id} className="tw:relative" actions={[
-      callable && { key: "call", label: "Call back", icon: "phone_callback", tone: "call", href: callHref(person.phone) },
+      callable && { key: "call", label: "Call back", icon: "phone_callback", tone: "call", href: contactHref("call", person.phone) },
       writable && { key: "done", label: "Done", icon: "check", tone: "done", onClick: () => onDone(t) },
     ].filter(Boolean)}>{row}</SwipeRow>
   );

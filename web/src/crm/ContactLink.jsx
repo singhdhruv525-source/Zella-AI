@@ -21,7 +21,7 @@ export function ContactChoices({ businessId, refreshKey, children }) {
 export const useForgetChoices = () => (useContext(Choices) ?? NONE).forget ?? (() => {});
 
 // for a control that takes an address instead of a link; only beside useMayContact
-export const callHref = (number) => `${HREF.call}${number}`;
+export const contactHref = (channel, to) => `${HREF[channel]}${to}`;
 
 // "yes", "no" or "unknown": only a yes shows a way to reach them. id: the customer; number: one that isn't on their page, or nobody's.
 export function useMayContact(channel, { id, number } = {}) {

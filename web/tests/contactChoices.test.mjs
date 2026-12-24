@@ -67,8 +67,8 @@ test("something saved: every answer is asked again, and one on its way is droppe
 // ---------- One rule, everywhere ----------
 const files = (dir) => readdirSync(dir).flatMap((f) => { const p = `${dir}/${f}`; return statSync(p).isDirectory() ? files(p) : /\.jsx?$/.test(f) ? [p] : []; });
 const root = new URL("../src", import.meta.url).pathname;
-// ConversationPane asks the same function by itself (loadConsents, tests/messagesPage.test.mjs). The others aren't customers: the business's owner or support, Zella Voice's own address
-const OTHERS = ["navigation/AdminPhone.jsx", "navigation/Sidebar.jsx", "signup/SignupFrame.jsx", "crm/ContactLink.jsx", "messages/ConversationPane.jsx"];
+// not customers: the business's owner or support, Zella Voice's own address
+const OTHERS = ["navigation/AdminPhone.jsx", "navigation/Sidebar.jsx", "signup/SignupFrame.jsx", "crm/ContactLink.jsx"];
 test("every link that calls, texts or emails a customer asks first", () => {
   const found = files(root).filter((p) => !/\/(dev|admin|wizard)\//.test(p)).filter((p) => /[`"'](tel|sms|mailto):/.test(readFileSync(p, "utf8"))).map((p) => p.slice(root.length + 1));
   assert.deepEqual(found.filter((p) => !OTHERS.includes(p)), []);

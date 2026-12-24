@@ -75,10 +75,10 @@ test("nothing is written by opening the page, and a send only comes from a form 
 });
 
 test("contact buttons follow the opt outs, and wait until this person's preferences have loaded", () => {
-  // the staff member's own phone and mail app: nothing checks on the server, so the consent record must have loaded and hold no opt out
-  assert.match(pane, /const fresh = personStatus === "ok" && Boolean\(person\) && !person\.do_not_contact && !consent\.loading && !consent\.error && Boolean\(consent\.data\);/);
-  for (const [need, flag, channel, word, link] of [["phone", "call", "call", "Call", "tel"], ["phone", "sms", "sms", "Text", "sms"], ["email", "email", "email", "Email", "mailto"]])
-    assert.ok(pane.includes(`fresh && person.${need} && !person.do_not_${flag} && consent.data.${channel} !== "opted_out" && ["${channel === "email" ? "mail" : channel}", "${word}", \`${link}:\${person.${need}}\`]`), word);
+  // the team member's own phone and mail app: the one rule of ContactLink, and only for a fresh copy of the customer
+  assert.match(pane, /const fresh = personStatus === "ok" && Boolean\(person\), mayCall = useMayContact\("call", \{ id: person\?\.id \}\) === "yes", mayText = useMayContact\("sms", \{ id: person\?\.id \}\) === "yes", mayEmail = useMayContact\("email", \{ id: person\?\.id \}\) === "yes";/);
+  for (const [need, may, channel, word] of [["phone", "mayCall", "call", "Call"], ["phone", "mayText", "sms", "Text"], ["email", "mayEmail", "email", "Email"]])
+    assert.ok(pane.includes(`fresh && person.${need} && ${may} && ["${channel === "email" ? "mail" : channel}", "${word}", contactHref("${channel}", person.${need})]`), word);
   const consents = readFileSync(new URL("../src/messages/consents.js", import.meta.url), "utf8");   // one rule, the database's: no reading of the records here
   assert.match(consents, /rpc\("zella_contact_choices"[\s\S]*if \(error\) throw error;[\s\S]*throw new Error/);
   for (const f of ["ConversationPane.jsx", "NewMessage.jsx", "consents.js", "messageModel.js"]) assert.doesNotMatch(readFileSync(new URL(`../src/messages/${f}`, import.meta.url), "utf8"), /contact_consents/, f);

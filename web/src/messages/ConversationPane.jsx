@@ -15,6 +15,7 @@ import { NewTaskModal } from "../tasks/TaskPanel";
 import { whatHappened, whenWords, lengthWords } from "../calls/callWords";
 import { countOf, rowsOf } from "../home/useCard";
 import { formatPhoneUs } from "../lib/format";
+import { contactHref, useMayContact } from "../crm/ContactLink";
 import { replyBlock, threadFrom } from "../crm/inbox";
 import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
 import { supabase } from "../supabase";
@@ -189,13 +190,13 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
   // the end of the conversation is in view when it opens and when something is added
   useLayoutEffect(() => { const area = scrolls(scroller.current); if (area) area.scrollTop = area.scrollHeight; }, [lastId, suggestions.length, first.settled]);
 
-  // Contact buttons open the person's own phone or mail app, only where they have not opted out (NN-8), and only once their
-  // preferences and consent records have loaded: while they load or fail, an older copy may predate an opt out. No server checks these.
-  const fresh = personStatus === "ok" && Boolean(person) && !person.do_not_contact && !consent.loading && !consent.error && Boolean(consent.data);
+  // These open the team member's own phone or mail app, by the one rule every such link follows (ContactLink, NN-8), and only for the
+  // customer as they are now: while they load or fail, an older copy may hold an old number.
+  const fresh = personStatus === "ok" && Boolean(person), mayCall = useMayContact("call", { id: person?.id }) === "yes", mayText = useMayContact("sms", { id: person?.id }) === "yes", mayEmail = useMayContact("email", { id: person?.id }) === "yes";
   const contact = [
-    fresh && person.phone && !person.do_not_call && consent.data.call !== "opted_out" && ["call", "Call", `tel:${person.phone}`],
-    fresh && person.phone && !person.do_not_sms && consent.data.sms !== "opted_out" && ["sms", "Text", `sms:${person.phone}`],
-    fresh && person.email && !person.do_not_email && consent.data.email !== "opted_out" && ["mail", "Email", `mailto:${person.email}`],
+    fresh && person.phone && mayCall && ["call", "Call", contactHref("call", person.phone)],
+    fresh && person.phone && mayText && ["sms", "Text", contactHref("sms", person.phone)],
+    fresh && person.email && mayEmail && ["mail", "Email", contactHref("email", person.email)],
   ].filter(Boolean);
   // unread means a customer message newer than the last read, so Mark unread only works where the customer wrote
   const canUnread = canWrite && c.last_inbound_at && !isUnread(c);
