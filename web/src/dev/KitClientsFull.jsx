@@ -134,7 +134,7 @@ function Leads() {
         {PATH.map(([name, what, rows], i) => (
           <li key={name} className="tw:flex tw:min-w-0 tw:flex-col tw:gap-3">
             <div className={`tw:flex tw:min-h-18 tw:items-center tw:gap-3 tw:py-3 tw:ps-8 tw:pe-6 ${i === 0 ? "tw:bg-primary tw:text-primary-foreground" : i === 3 ? TINT.success : TINT.brand}`} style={{ clipPath: `polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%${i ? ", 16px 50%" : ""})` }}>
-              <span className="tw:text-2xl tw:font-bold tw:tabular-nums">{rows.length}</span><span className="tw:min-w-0"><h2 className="tw:m-0 tw:text-sm tw:font-semibold tw:text-inherit">{name}</h2><span className="tw:block tw:text-xs">{what}</span></span>
+              <span className="tw:text-2xl tw:font-bold tw:tabular-nums">{rows.length}</span><span className="tw:min-w-0"><h2 className={`tw:m-0 tw:text-sm tw:font-semibold ${i === 0 ? "tw:text-primary-foreground!" : ""}`}>{name}</h2><span className="tw:block tw:text-xs">{what}</span></span>
             </div>
             {rows.map(([who, tint, wants, wait, from, step]) => (
               <Card key={who} className="tw:gap-3 tw:p-4">
@@ -187,9 +187,8 @@ function One() {
           ))}
           <Button variant="outline" className={H}>Show older</Button>
         </Card>
-          <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2">
-          <Box title="Family and contacts" action="Add"><div className="tw:flex tw:items-center tw:gap-3"><Face name="Eva Example" tint="info" className="tw:size-9" /><p className="tw:m-0 tw:text-sm"><span className="tw:block tw:font-semibold">Eva Example, daughter</span><span className={SMALL}>Ana books for Eva</span></p></div></Box>
-          <Box title="Files and photos" action="Add"><div className="tw:grid tw:grid-cols-4 tw:gap-2">{["brand", "info", "warning", "success"].map((t, i) => <span key={t} role="img" aria-label={`Photo ${i + 1}`} className={`tw:grid tw:aspect-square tw:place-items-center tw:rounded-[var(--zella-radius-md)] ${TINT[t]}`}><Icon name="image" size="sm" /></span>)}</div></Box>
+          <div>
+          <Box title="Files and photos" action="Add"><div className="tw:grid tw:grid-cols-4 tw:gap-2">{["brand", "info", "warning", "success"].map((t, i) => <span key={t} role="img" aria-label={`Photo ${i + 1}`} className={`tw:grid tw:h-24 tw:place-items-center tw:rounded-[var(--zella-radius-md)] ${TINT[t]}`}><Icon name="image" size="sm" /></span>)}</div></Box>
           </div>
         </div>
         <div className="tw:flex tw:flex-col tw:gap-4">
@@ -197,6 +196,7 @@ function One() {
           <Box title="Color card" action="Open"><dl className="tw:m-0 tw:grid tw:grid-cols-[auto_1fr] tw:gap-x-4 tw:gap-y-2 tw:text-sm">{[["Formula", "7.3 with 20 volume"], ["Last patch test", "Nov 12, fine"], ["Photos", "4 pictures"]].map(([k, v]) => <div key={k} className="tw:contents"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:m-0">{v}</dd></div>)}</dl></Box>
           <Box title="Contact" action="Edit"><ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0 tw:text-sm">{[["call", formatPhoneUs("+15555550101")], ["mail", "ana@example.com"], ["location_on", "100 Example Street"], ["cake", "April 9"]].map(([i, t]) => <li key={t} className="tw:flex tw:items-center tw:gap-3"><Icon name={i} size="sm" />{t}</li>)}</ul>
             <fieldset className="tw:m-0 tw:flex tw:flex-col tw:border-0 tw:border-t tw:border-border tw:p-0 tw:pt-2"><legend className="tw:sr-only">How we may contact Ana</legend>{[["Calls", true], ["Texts", true], ["Emails", false]].map(([l, on]) => <label key={l} className="tw:flex tw:min-h-11 tw:items-center tw:justify-between tw:text-sm">{l}{on ? "" : ", asked us to stop"}<Switch checked={on} aria-label={`${l} allowed`} /></label>)}</fieldset></Box>
+          <Box title="Family and contacts" action="Add"><div className="tw:flex tw:items-center tw:gap-3"><Face name="Eva Example" tint="info" className="tw:size-9" /><p className="tw:m-0 tw:text-sm"><span className="tw:block tw:font-semibold">Eva Example, daughter</span><span className={SMALL}>Ana books for Eva</span></p></div></Box>
         </div>
       </div>
     </>
