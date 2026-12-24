@@ -5545,6 +5545,26 @@ Erasing a customer empties the title, details, notes and both links, and nothing
 Left out of the base because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
 
+**The Clients page's data (approved 24 Dec 2026; `sql/zella_clients.sql` and `sql/zella_client_files.sql`, built, not applied).** The rules are in one
+place, `zella_client_rows`, on the business's own days; every read goes through a function that checks the member and their second step.
+
+| Word | Rule |
+|---|---|
+| A visit | A day with a booking that happened: completed, or confirmed and over. Not a cancellation, no-show, request or hold. Two bookings on one day are one visit |
+| A client | Not archived, and no lead stage (added as a client, a walk-in), won, or has visited. Anyone else with a stage is a lead: new, talking (contacted), fit (qualified, quote sent), lost (unqualified too) |
+| New, regular, away, birthday | A client since this month; 3 or more visits in 12 months and not away; 2 or more visits, the last longer ago than 90 days and twice their usual gap, nothing booked or asked for; today or the 6 days after |
+
+| What | How | Who |
+|---|---|---|
+| The tiles, the list, one person's figures | `zella_clients_groups`, `zella_clients_list`, `zella_client_card` | any member; money only for staff and up, as `customer_charges` |
+| Their story, page by page | `zella_client_story`: visits, calls (as `calls_view`), messages (a conversation's day is one row), money, notes, files, finished tasks, call backs and follow ups, what changed | any member; money as above |
+| The leads' path | `zella_leads_board`; moving one stays `zella_set_lead_stage` | any member |
+| A note | `customer_notes`, only through `zella_client_note` and `zella_client_note_remove` | staff and up; staff remove their own |
+| A file on a person | `zella_begin_client_file`, then the same upload, check and removal as a record's file (`crm_record_files.customer_id`) | staff and up; a private one: manager and up, and who looks after them or added it |
+
+Notes and files follow a merge, go with an erasure, a deleted customer or business, and stop with a failed payment. Notes are in both exports; files are in the
+business's. The audit trail holds ids only.
+
 **Messages (REQ-CRM-06, REQ-CRM-14, REQ-CRM-15; D-353, D-367, D-369; approved and built 23 Dec 2026, not deployed).** One page
 (`web/src/messages/`) in the Calls layout: the title and its buttons, the choices as plain words with a line, the list on the left, the
 open conversation on the right (over the list on a phone). `ownTabs` in `navConfig.js`, so no `PageFamily` row.
