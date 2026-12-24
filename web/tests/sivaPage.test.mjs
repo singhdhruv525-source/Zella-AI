@@ -71,3 +71,10 @@ test("the voice is chosen in the carousel of Create Business and sign up (owner,
   assert.match(v, /languages=\{voice\.languages\}/, "the business's languages first");
   for (const size of [/\.zs-vc-arrow \{[^}]*width: 44px; height: 44px/, /\.zs-vc-play \{[^}]*width: 44px; height: 44px/]) assert.match(src("settings/settings.css"), size);
 });
+
+test("a business never sees the company behind a voice; the admin dashboard does (owner, 24 Dec 2026, D-382)", () => {
+  for (const f of ["siva/Voices.jsx", "signup/SignupSteps.jsx"]) { assert.match(src(f), /<VoiceSelect/, f); assert.doesNotMatch(src(f), /showProvider|voiceLabel|voiceSummary|unusedVoiceNote/, f); }
+  for (const f of ["settings/VoicePanel.jsx", "wizard/ReceptionistStep.jsx"]) assert.match(src(f), /<VoiceSelect showProvider /, f);
+  assert.match(src("settings/VoiceSelect.jsx"), /showProvider = false/, "off unless asked for");
+  assert.match(src("settings/VoiceSelect.jsx"), /\{showProvider && <span className=\{`zs-pill zs-vc-provider/);
+});

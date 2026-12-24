@@ -370,6 +370,7 @@ Not found (no record anywhere).
 | [D-378](#d-378) | 24 Dec 2026 | Decided (built, not deployed) | A Call, Text, Email or Message button that can't be used is greyed out and says why in a small popup above it; it never just disappears | `web/src/crm/ContactLink.jsx`; ARCHITECTURE §18.4b |
 | [D-379](#d-379) | 24 Dec 2026 | Decided (not built) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05 |
 | [D-380](#d-380) | 24 Dec 2026 | Decided (built, not deployed) | The Siva page is built like the other CRM pages: overview, call rules, knowledge base, versions | UX-3, AI-4 |
+| [D-382](#d-382) | 24 Dec 2026 | Decided (built, not deployed) | A business never sees the name of the company behind a voice; the admin dashboard does | PRV-8 |
 
 ## Each decision
 
@@ -3129,3 +3130,13 @@ gone; website chat has no switch, because the chat form collects leads and Siva 
 stay, on Call rules, because calls use them; the greeting, set by Zella Voice until now, is the owner's or an admin's to change.
 The voice is chosen in the voice carousel of Create Business and sign up (owner, 24 Dec 2026: "use voice crousel", as on 16 Dec), not in a list.
 _(24 Dec 2026; Decided; rules: UX-3, AI-4, ARC-11, TEN-9; mock-ups `/dev/mockups/siva-page`, `-rules`, `-knowledge`, `-versions`; built, not deployed)_
+
+### D-382
+
+**The voice company's name is shown in the admin dashboard only (owner, 24 Dec 2026: "Remove Cartesia name").** Voice cards on the Siva page and in sign
+up show the voice's name, language and gender. The admin dashboard keeps the company's name on its voice cards and on Providers, and the list of
+sub-processors keeps it (`PRV-8`). Search summaries of Cartesia's own site showed no rule asking for its name to be displayed; the terms themselves could
+not be opened from here. Its disclosure page says end users are told, before the conversation, that they talk to an AI and that the conversation is recorded
+and may be shared with Cartesia and its AI partners: whether the second part applies through Vapi is a question for counsel, with the recording wording.
+Nothing in the greeting changed.
+_(24 Dec 2026; Decided; rules: PRV-8; `web/src/settings/VoiceSelect.jsx`, `showProvider`; built, not deployed)_
