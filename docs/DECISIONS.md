@@ -2883,7 +2883,7 @@ _(23 Dec 2026; Decided; rules: NN-3, NN-8, COM-5, COM-12, AI-1, AI-4, AI-5, PRV-
 **Tasks is a day board (owner, 24 Dec 2026).** The first mock-up used the Calls and Messages layout; the owner: "youre using the same page like calls and
 message chnage thatmake something creative while using shadcn ui kit". The second, from the UI Kit's Kanban, To do and Project pages, was approved:
 "Approve Tasks board". One page for every industry: one task to do next, how the day goes, the tasks as columns by day, and an open task that slides
-in from the side. It replaces the tabs of 23 Dec (D-352); Follow through is opened from the board and keeps its address.
+in from the side. The built page, seen with made up data: "Tasks page is good" (24 Dec 2026). It replaces the tabs of 23 Dec (D-352); Follow through is opened from the board and keeps its address.
 _(24 Dec 2026; Decided; rules: UX-3, ARC-11, REQ-CRM-13; built, not deployed)_
 
 ## Needs a number or conflicts
