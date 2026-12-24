@@ -72,4 +72,10 @@ test("the shared save controls, open when the stop begins, can't save any more a
 test("a list saved as a whole is saved only over the one on screen, and the profile over what the database has now", () => {
   assert.match(src("settings/crm/ServicesTab.jsx"), /if \(!same\(\(await get\(ctx\.w\)\)\.services \?\? \[\], seen\)\)/); assert.match(src("settings/crm/HoursTab.jsx"), /if \(!same\(latest, form\.saved\)\)/); assert.match(src("settings/crm/settingsApi.js"), /p_fields: \{ \.\.\.now\.business, \.\.\.fields \}/);
 });
+test("a new website form is made once, with its websites: a refused or empty list makes none (review of #1013)", async () => {
+  const code = src("settings/crm/settingsApi.js"), body = code.slice(code.indexOf("export async function createForm")).replace("export ", ""), make = new Function("ask", "words", `${body}; return createForm;`)(null, (x) => new Error(x));
+  const run = async (answer) => { const sent = []; const call = async (fn, a) => { sent.push(fn); if (fn === "zella_clean_origins") { if (answer instanceof Error) throw answer; return answer; } assert.deepEqual(a.p_allowed_origins, answer); return "key"; }; await make("b", "Contact", ["https://a.test"], call).catch(() => sent.push("refused")); return sent; };
+  assert.deepEqual(await run(["https://a.test"]), ["zella_clean_origins", "zella_create_website_form"]); assert.deepEqual(await run(new Error("BAD_ORIGIN")), ["zella_clean_origins", "refused"]); assert.deepEqual(await run([]), ["zella_clean_origins", "refused"]);
+  assert.doesNotMatch(src("settings/crm/LeadsTab.jsx"), /zella_create_website_form|p_allowed_origins: \[\]/);
+});
 test("voice and AI vendors, keys and ids are never on the page", () => { for (const f of FILES) assert.doesNotMatch(src(`settings/crm/${f}`), /Cartesia|Vapi|Telnyx|public_key\}/, f); });

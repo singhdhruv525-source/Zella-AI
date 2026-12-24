@@ -16,7 +16,7 @@ import { formatCount } from "../../lib/format";
 import { supabase } from "../../supabase";
 import { snippet } from "../BusinessLeadPanels";
 import { Act, Box, Confirm, Facts, Flip, FormPanel, H, HEAD, Item, Links, Loaded, MUTED, Menu, Rows, Two, WIDE } from "./parts";
-import { ask, read, write } from "./settingsApi";
+import { ask, createForm, read, write } from "./settingsApi";
 import { LEAD_SOURCE, ROUTING, keyOf, qualifies, ruleThen, ruleWhen, sourceRows } from "./settingsModel";
 
 const SOURCES = ["phone", "website", "website_chat", "google", "facebook", "instagram", "referral", "walk_in"], FILL = ["var(--zella-info)", "var(--zella-success)", "var(--zella-warning)", "var(--zella-live)"];
@@ -63,10 +63,8 @@ function SitePanel({ ctx, form, onClose, onDone }) {
   const id = useId(), [f, setF] = useState({ name: form?.name ?? "", sites: (form?.allowed_origins ?? []).join("\n") }), list = f.sites.split(/[\s,]+/).filter(Boolean).map((x) => (/^https?:\/\//i.test(x) ? x : `https://${x}`));
   return <FormPanel id={id} title={form ? "Edit form" : "Add form"} verb={form ? "Save" : "Add form"} onClose={onClose} onDone={onDone} check={() => (!f.name.trim() ? "Enter a name." : !list.length ? "Enter at least one website." : null)}
     work={async () => {
-      let id2 = form?.id;
-      // the websites are checked by the save function, so a new form gets them in a second step
-      if (!id2) { const key = await ask("zella_create_website_form", { p_business_id: ctx.w.id, p_name: f.name.trim(), p_allowed_origins: [] }); id2 = (await ask("zella_website_forms", { p_business_id: ctx.w.id })).find((x) => x.public_key === key)?.id; }
-      await ask("zella_website_form_save", { p_form_id: id2, p_name: f.name.trim(), p_allowed_origins: list, p_enabled: form ? form.enabled : true }); return form ? "Changes saved." : "Form added.";
+      if (form) { await ask("zella_website_form_save", { p_form_id: form.id, p_name: f.name.trim(), p_allowed_origins: list, p_enabled: form.enabled }); return "Changes saved."; }
+      await createForm(ctx.w.id, f.name.trim(), list); return "Form added.";
     }}>
     <Field id={`${id}n`} label="Name"><Input id={`${id}n`} className={WIDE} maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
     <Field id={`${id}s`} label="Allowed websites" hint="One per line. Submissions from other websites are refused."><Textarea id={`${id}s`} rows={3} value={f.sites} onChange={(e) => setF({ ...f, sites: e.target.value })} /></Field></FormPanel>;

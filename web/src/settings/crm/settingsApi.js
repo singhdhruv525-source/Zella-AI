@@ -22,3 +22,9 @@ export async function saveProfile(w, fields, moved) { const now = await settings
 // a list that is saved as a whole: refused when it isn't the one on screen any more
 export const STALE = "Someone else changed this. The latest version is now shown, so make your change again.";
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// A new form is live at once, and one without websites takes submissions from any (review of #1013). So the server checks the websites first, which changes nothing, and the form is made with
+// them in one call: a website it refuses leaves no form behind.
+export async function createForm(businessId, name, websites, call = ask) {
+  const allowed = await call("zella_clean_origins", { p_origins: websites }); if (!allowed?.length) throw words("BAD_ORIGIN");
+  return call("zella_create_website_form", { p_business_id: businessId, p_name: name, p_allowed_origins: allowed });
+}
