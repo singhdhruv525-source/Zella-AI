@@ -13,6 +13,7 @@ import { bulkSummary, withUnchanged, loadPrefs, savePrefs, toggleAll, toggleColu
 import { useStopped } from "./paymentStopContext";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 import { canAssignWork, mayWorkOn } from "./crm/assignee";
+import { ContactLink } from "./crm/ContactLink";
 import { taskTitle } from "./crm/taskTitle";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
@@ -257,9 +258,9 @@ export function LeadsPage({ workspace, query, refreshKey, onNotice, onOpenPerson
                       {showCol("priority") && <td className="ba-wide">{p.priority && p.priority !== "normal" ? <Pill tone={PRIORITY_TONE[p.priority]}>{PRIORITY_LABEL[p.priority]}</Pill> : "Normal"}</td>}
                       <td className="col-actions">
                         {canCall
-                          ? <a className="ba-btn sm" href={`tel:${p.phone}`} onClick={(e) => e.stopPropagation()} aria-label={`Call ${name}`}><Icon name="call" size="sm" /><span className="ba-btn-label">Call</span></a>
+                          ? <ContactLink channel="call" id={p.id} to={p.phone} className="ba-btn sm" otherwise={<span className="ba-muted">Opted out</span>} onClick={(e) => e.stopPropagation()} aria-label={`Call ${name}`}><Icon name="call" size="sm" /><span className="ba-btn-label">Call</span></ContactLink>
                           : canEmail
-                            ? <a className="ba-btn sm" href={`mailto:${p.email}`} onClick={(e) => e.stopPropagation()} aria-label={`Email ${name}`}><Icon name="mail" size="sm" /><span className="ba-btn-label">Email</span></a>
+                            ? <ContactLink channel="email" id={p.id} to={p.email} className="ba-btn sm" otherwise={<span className="ba-muted">Opted out</span>} onClick={(e) => e.stopPropagation()} aria-label={`Email ${name}`}><Icon name="mail" size="sm" /><span className="ba-btn-label">Email</span></ContactLink>
                             : p.do_not_contact || p.do_not_call || p.do_not_email ? <span className="ba-muted">Opted out</span> : null}
                       </td>
                     </tr>
@@ -393,7 +394,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
           <Pill tone={stage === "won" ? "success" : stage === "lost" || stage === "unqualified" ? "danger" : "warning"}>{stage === "unqualified" ? "Not a fit" : col.label}</Pill>
           {isOverdue(person) && <span className="ba-flag danger"><Icon name="schedule" size="sm" />Follow up overdue</span>}
           {panelCanCall
-            ? <a className="ba-btn sm" href={`tel:${person.phone}`}><Icon name="call" size="sm" />{formatPhone(person.phone)}</a>
+            ? <ContactLink channel="call" id={person.id} to={person.phone} className="ba-btn sm" otherwise={<span className="ba-muted">{formatPhone(person.phone)}, opted out of calls</span>}><Icon name="call" size="sm" />{formatPhone(person.phone)}</ContactLink>
             : person.phone && <span className="ba-muted">{formatPhone(person.phone)}, opted out of calls</span>}
           <button type="button" className="ba-btn sm" onClick={() => onOpenProfile(person.id)}>Full profile</button>
         </div>

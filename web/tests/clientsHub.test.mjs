@@ -126,9 +126,9 @@ test("honest states: a failed refresh keeps the list and says so, a failed first
 
 test("a phone number never shows in a list, only on the person's own page", () => {
   // (ui.phone is the small screen) the one place a list may hold a number: a Call button's link. Anything else is refused, however it is written
-  const shows = (s) => /formatPhone|(?<!\bui)\.phone\b/.test(s.replace(/href=\{`tel:\$\{[pr]\.phone\}`\}/g, ""));
+  const shows = (s) => /formatPhone|(?<!\bui)\.phone\b/.test(s.replace(/<ContactLink channel="call" id=\{([pr])\.id\} to=\{\1\.phone\}/g, ""));
   for (const [name, s] of Object.entries({ hub, cards, path })) assert.equal(shows(s), false, name);
-  for (const bad of ["{p.phone}", "{`Call ${p.phone}`}", "title={`${r.phone}`}", "{p?.phone ?? null}", "aria-label={`tel:${p.phone}`}"]) assert.ok(shows(bad), bad);
+  for (const bad of ["{p.phone}", "{`Call ${p.phone}`}", "title={`${r.phone}`}", "{p?.phone ?? null}", "aria-label={`tel:${p.phone}`}", "href={`tel:${p.phone}`}", "<b to={p.phone}>"]) assert.ok(shows(bad), bad);
   assert.match(page, /formatPhoneUs\(p\.phone\)/);
 });
 

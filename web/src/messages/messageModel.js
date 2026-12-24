@@ -202,38 +202,6 @@ export async function sendDraft(key, send, { words = String, newId = () => crypt
   }
 }
 
-// ---------- Consent, as the database reads it (zella_consent_latest) ----------
-// a customer's own records, and those of their number and address (someone who opted out before they were a customer)
-export function consentRows(person) {
-  const digits = String(person.phone ?? "").replace(/\D/g, "").slice(-10), email = String(person.email ?? "").toLowerCase();
-  return [`customer_id.eq.${person.id}`, digits && `phone_digits.eq.${digits}`, email && `email_lower.eq."${email.replace(/[\\"]/g, "\\$&")}"`].filter(Boolean).join(",");
-}
-// The newest record of each channel; at the same moment the opt out. An opt in dated in the future, or after the merge that
-// brought it in, doesn't count; an opt out always does.
-export function latestConsents(rows, now = Date.now()) {
-  const at = (r) => Date.parse(r.recorded_at), out = (r) => r.status === "opted_out";
-  const counts = (r) => out(r) || (at(r) <= now && !(r.evidence?.merged_at && !(at(r) <= Date.parse(r.evidence.merged_at))));
-  const latest = {};
-  for (const r of (rows ?? []).filter(counts).sort((a, b) => at(b) - at(a) || out(b) - out(a))) latest[r.channel] ??= r.status;
-  return latest;
-}
-
-// { call, sms, email }: each channel read by itself, so many records of one never push out another's opt out. Throws when a read
-// fails, or was cut short before a record that counts: a caller never takes either for "no opt out".
-const CONSENTS = 50;
-export async function readConsents(client, businessId, person, now = Date.now()) {
-  if (!person) return null;
-  const reads = await Promise.all(["call", "sms", "email"].map(async (channel) => {
-    const { data, error } = await client.from("contact_consents").select("channel, status, recorded_at, evidence").eq("business_id", businessId).eq("purpose", "transactional")
-      .eq("channel", channel).or(consentRows(person)).order("recorded_at", { ascending: false }).order("status", { ascending: false }).limit(CONSENTS);
-    if (error) throw error;
-    const latest = latestConsents(data, now);
-    if (!latest[channel] && data?.length === CONSENTS) throw new Error("The consent records were cut short.");
-    return latest;
-  }));
-  return Object.assign({}, ...reads);
-}
-
 // ---------- Consent, in words ----------
 // flags: the customer's own switches; latest: the newest consent record for the channel, or null.
 export function consentWords(channel, person, latest) {

@@ -21,6 +21,7 @@ import { makeTerm } from "../businessWorkspace";
 import { formatDay, formatTime, todayInput, zonedDateTime } from "../businessTime";
 import { NARROW_PHONE_QUERY, escalationWords } from "../callCard.js";
 import { assigneeChoices, mayWorkOn } from "../crm/assignee";
+import { callHref, useMayContact } from "../crm/ContactLink";
 import { alertEmailWords } from "../emergencyEmailState";
 import { countOf, rowsOf } from "../home/useCard";
 import { formatPhoneUs } from "../lib/format";
@@ -202,7 +203,8 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
   const term = makeTerm(workspace), person = about.data?.person ?? null, name = callerName(personName(person));
   // until the caller's own wishes are known (or if they can't be read), no call is offered to someone on file
   // and in Spam not before the review says what the call is
-  const number = item && !(spamHere && !spam) && (!customer || about.data) ? mayCall(person, call ?? { direction: "inbound", from_number: theirs }) : null;
+  const wanted = item && !(spamHere && !spam) && (!customer || about.data) ? mayCall(person, call ?? { direction: "inbound", from_number: theirs }) : null;
+  const number = useMayContact("call", { id: wanted ? person?.id : undefined, number: wanted && wanted !== person?.phone ? wanted : undefined }) === "yes" ? wanted : null;
   const waiting = Boolean(call) && waitsForPerson(call), why = waiting ? escalationWords(call.escalation_reason) : null;
   const open = (done?.callbacks ?? []).filter((c) => !CB_CLOSED.includes(c.status)), next = open.find((c) => c.call_id === id || c.id === cbId) ?? open[0] ?? null;
   const mayNext = next && canWrite && mayWorkOn(workspace, next.assigned_to);
@@ -220,7 +222,7 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
   const calling = () => { if (mayNext && next.status !== "in_progress") supabase.rpc("zella_update_callback", { p_callback_id: next.id, p_status: "in_progress" }).then(refresh); };   // a try is counted once
 
   const todo = waiting || next || missed;
-  const callNow = (props) => <Button asChild {...props}><a href={`tel:${number}`} onClick={calling}><Icon name="call" size="sm" />{todo ? "Call now" : "Call back"}</a></Button>;
+  const callNow = (props) => <Button asChild {...props}><a href={callHref(number)} onClick={calling}><Icon name="call" size="sm" />{todo ? "Call now" : "Call back"}</a></Button>;
   const pin = Boolean(narrow && number && !deciding);
   const quick = !item || !canWrite ? [] : deciding ? [!isSpam && ["spam", "block", "Mark as spam", () => mark(true)]] : [
     waiting ? ["handled", "check", "Mark handled", handled] : mayNext ? ["cb", "check", "Mark handled", () => setDetail({ cb: next, finishing: true })]

@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_contact_choices.sql` | **Built, not applied.** 24 Dec 2026 (`NN-8`, `PRN-1`): who may be called, texted or emailed, answered once for the whole CRM. `zella_contact_choices` takes up to 200 customers and 50 numbers and says `opted_out`, `opted_in` or nothing recorded for each channel, from the customer's switches and `zella_consent_latest`, the same answer `zella_can_contact` gives sending. Every member may ask; another business's people get no answer. Exact rollback. Tests `tests/contact_choices/run.sh`: 30 passed on PostgreSQL 16 and 17. | No: one new function |

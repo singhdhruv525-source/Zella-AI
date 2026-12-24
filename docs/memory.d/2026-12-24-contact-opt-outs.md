@@ -1,0 +1,10 @@
+# 24 Dec 2026: one opt out rule for every Call, Text and Email link (NN-8)
+
+- These links open the team member's own phone or mail app, so nothing is checked when they are used. Each page read the customer's switches by
+  itself; Home and the Call button of Check ins read nothing, and only Messages read the consent record.
+- Now `web/src/crm/ContactLink.jsx` is the only way to make one. It asks `zella_contact_choices` and shows nothing until the database said yes; a
+  failed or missing answer is never a yes. A web test refuses any other `tel:`, `sms:` or `mailto:` link to a customer.
+- The web app needs the database file first: without it no such link shows.
+- **Lesson:** a rule copied into JavaScript needed three corrections in one day (the record, the 200 row limit, each channel by itself). Ask the
+  database for the answer, not for the rows.
+- Proved locally: the suite on PostgreSQL 16 and 17, web tests, and a browser with made up answers. Not run against staging or a real phone.

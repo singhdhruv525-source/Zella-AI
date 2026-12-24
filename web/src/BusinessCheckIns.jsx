@@ -3,6 +3,7 @@ import { ChipSelect } from "./ui/ChipSelect.jsx";
 import { ZellaLoader } from "./ui/ZellaLoader.jsx";
 import { supabase } from "./supabase";
 import { Field, Icon, Pill, personName } from "./BusinessUI";
+import { ContactLink } from "./crm/ContactLink";
 import { dayRange, formatTime } from "./businessTime";
 import { makeTerm } from "./businessWorkspace";
 import { APPT_LABEL, APPT_TONE, Empty, Notice, PageHead, explain, loadPeople, noShowNotice, orThrow, plural, useLoad } from "./BusinessShared";
@@ -112,8 +113,8 @@ const Card = ({ a, column, data, working, nowMs, onOpenPerson, tz, staffName, st
             </>
           )}
           {!stopped && column === "done" && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => act(a, "undo", "Reopened.")}>Reopen</button>}
-          {column !== "done" && person?.phone && <a className="ba-btn sm" href={`tel:${person.phone}`}><Icon name="call" size="sm" />Call</a>}
-          {column !== "done" && person?.phone && !person.do_not_sms && !person.do_not_contact && <a className="ba-btn sm" href={`sms:${person.phone}`}><Icon name="sms" size="sm" />Text</a>}
+          {column !== "done" && person?.phone && <ContactLink channel="call" id={person.id} to={person.phone} className="ba-btn sm"><Icon name="call" size="sm" />Call</ContactLink>}
+          {column !== "done" && person?.phone && <ContactLink channel="sms" id={person.id} to={person.phone} className="ba-btn sm"><Icon name="sms" size="sm" />Text</ContactLink>}
           {!stopped && column === "expected" && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => setMoving(a)}><Icon name="event_repeat" size="sm" />Reschedule</button>}
           {!stopped && column === "expected" && started && <button type="button" className="ba-btn sm danger-outline" disabled={busy} onClick={() => setReasonFor({ id: a.id, kind: "no_show" })}>No show</button>}
           {!stopped && (column === "expected" || column === "waiting") && <button type="button" className="ba-btn sm danger-outline" disabled={busy} onClick={() => setReasonFor({ id: a.id, kind: "cancelled" })}>Cancel</button>}

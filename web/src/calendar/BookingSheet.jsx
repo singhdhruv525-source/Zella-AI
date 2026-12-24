@@ -15,6 +15,7 @@ import { formatDay, formatTime, todayInput, zonedDateTime } from "../businessTim
 import { makeTerm } from "../businessWorkspace";
 import { whenWords } from "../calls/callWords";
 import { canCall, canWrite } from "../clients/clientModel";
+import { ContactLink } from "../crm/ContactLink";
 import { Ask } from "../clients/parts";
 import { formatPhoneUs } from "../lib/format";
 import { yourTime } from "../lib/time";
@@ -161,7 +162,7 @@ export function BookingSheet({ workspace, industry, b, staff, tables, stopped, o
           {held && <Notice tone="warning" icon="hourglass_top" title="Not confirmed">{row.hold_expires_at ? `On hold until ${formatTime(row.hold_expires_at, tz)}.` : "Awaiting confirmation."}</Notice>}
           {planned && movable && <Notice tone="info" icon="repeat" title="Planned">Created by a recurring schedule. The time is reserved. No message has been sent.</Notice>}
           {person && <div className="tw:grid tw:grid-cols-3 tw:gap-2">
-            {canCall(person) && <Button asChild variant="outline"><a href={`tel:${person.phone}`}><Icon name="call" size="sm" />Call</a></Button>}
+            {canCall(person) && <Button asChild variant="outline"><ContactLink channel="call" id={person.id} to={person.phone}><Icon name="call" size="sm" />Call</ContactLink></Button>}
             {can("inbox") && canEdit && canWrite(person) && <Button variant="outline" onClick={() => onWrite(person.id)}><Icon name="sms" size="sm" />Message</Button>}
             <Button variant="outline" onClick={() => onOpenPerson(person.id)}><Icon name="person" size="sm" />Profile</Button></div>}
           <dl className="tw:m-0 tw:grid tw:grid-cols-2 tw:gap-4">

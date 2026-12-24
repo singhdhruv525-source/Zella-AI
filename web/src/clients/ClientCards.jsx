@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { initials } from "../BusinessUI";
+import { ContactLink } from "../crm/ContactLink";
 import { TINT } from "../tasks/taskLook";
 import { aboutWords, canCall, canWrite, groupLine, groupsFor, monthEnds, monthsCount, nameOf, nextBadge, tintOf, upper } from "./clientModel";
 
@@ -46,7 +47,7 @@ export function ClientCards({ rows, tz, says, visits, messages, onOpen, onWrite,
             <div className="tw:flex tw:flex-wrap tw:gap-2">{visits && p.months && <StatusBadge tone={tone}>{next}</StatusBadge>}{p.do_not_contact && <StatusBadge tone="danger">Do not contact</StatusBadge>}<Tags p={p} /></div>
             <div className="tw:relative tw:z-10 tw:mt-auto tw:flex tw:min-h-14 tw:items-center tw:gap-2 tw:border-t tw:border-border tw:pt-3">
               <span className={`tw:flex-1 ${SMALL}`}>{says.staff && p.usual_staff?.name ? `Usual ${says.staff}: ${p.usual_staff.name.split(" ")[0]}` : ""}</span>
-              {canCall(p) && <Button asChild variant="outline" size="icon" aria-label={`Call ${name}`}><a href={`tel:${p.phone}`}><Icon name="call" size="sm" /></a></Button>}
+              {canCall(p) && <Button asChild variant="outline" size="icon" aria-label={`Call ${name}`}><ContactLink channel="call" id={p.id} to={p.phone}><Icon name="call" size="sm" /></ContactLink></Button>}
               {messages && canWrite(p) && <Button variant="outline" size="icon" aria-label={`Message ${name}`} onClick={() => onWrite(p.id)}><Icon name="sms" size="sm" /></Button>}
               {onBook && <Button variant="outline" size="icon" aria-label={`Book ${name}`} onClick={() => onBook(p)}><Icon name="event" size="sm" /></Button>}
             </div>

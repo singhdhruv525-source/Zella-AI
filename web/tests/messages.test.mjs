@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { messagesWaiting } from "../src/home/homeReads.js";
 import { notThereYet, readOldList } from "../src/messages/oldList.js";
 import { receptionistName } from "../src/receptionistName.js";
-import { goesAt, sentWords, answering, clearDraft, consentRows, consentWords, latestConsents, readConsents, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
+import { goesAt, sentWords, answering, clearDraft, consentWords, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
 
 const keys = (role, over = {}) => tabsFor({ role, ...over }).map((t) => t.key);
 
@@ -271,38 +271,4 @@ test("how many texts a message counts as", () => {
 
 test("their calls sit among the messages, in order", () => {
   assert.deepEqual(threadItems([{ id: "a", created_at: "2026-12-23T10:00:00Z" }], [], false, [{ id: "c", created_at: "2026-12-23T09:00:00Z" }]).map((x) => [x.id, Boolean(x.call)]), [["c", true], ["a", false]]);
-});
-
-test("the newest consent record of each channel, read as the database reads it", () => {
-  const now = Date.parse("2026-12-24T12:00:00Z"), row = (channel, status, recorded_at, more) => ({ channel, status, recorded_at, evidence: {}, ...more });
-  assert.deepEqual(latestConsents([], now), {});
-  assert.deepEqual(latestConsents([row("sms", "opted_in", "2026-12-20T10:00:00Z"), row("sms", "opted_out", "2026-12-01T10:00:00Z"), row("call", "opted_out", "2026-12-02T10:00:00Z")], now), { sms: "opted_in", call: "opted_out" });
-  const same = "2026-12-20T10:00:00Z";
-  for (const rows of [["opted_in", "opted_out"], ["opted_out", "opted_in"]]) assert.equal(latestConsents(rows.map((s) => row("email", s, same)), now).email, "opted_out", "an opt out first at the same moment");
-  assert.equal(latestConsents([row("sms", "opted_in", "2027-01-01T00:00:00Z"), row("sms", "opted_out", same)], now).sms, "opted_out", "an opt in dated in the future doesn't count yet");
-  assert.equal(latestConsents([row("sms", "opted_out", "2027-01-01T00:00:00Z"), row("sms", "opted_in", same)], now).sms, "opted_out", "an opt out counts whatever its date");
-  assert.equal(latestConsents([row("sms", "opted_in", "2026-12-22T00:00:00Z", { evidence: { merged_at: "2026-12-21T00:00:00Z" } }), row("sms", "opted_out", same)], now).sms, "opted_out", "an opt in a merge brought in, dated after it");
-});
-
-test("whose consent records: the customer's own, and their number's and address's", () => {
-  assert.equal(consentRows({ id: "c1", phone: "+1 (555) 555-0101", email: "Ana@Example.com" }), 'customer_id.eq.c1,phone_digits.eq.5555550101,email_lower.eq."ana@example.com"');
-  assert.equal(consentRows({ id: "c1", phone: "", email: null }), "customer_id.eq.c1");
-  assert.equal(consentRows({ id: "c1", email: 'a"b\\,c@example.com' }), 'customer_id.eq.c1,email_lower.eq."a\\"b\\\\,c@example.com"', "an address can't end the filter early");
-});
-
-test("each channel's consent is read by itself, so records of one never hide another's opt out; a read cut short is never a yes", async () => {
-  const row = (channel, status, day, more) => ({ channel, status, recorded_at: new Date(Date.UTC(2026, 0, day)).toISOString(), evidence: {}, ...more });
-  // the tables' own answer, made up: what was asked for, newest first, at most the limit
-  const client = (rows, error = null) => ({ from: () => { const eq = {}; let max = Infinity; const order = []; const b = {
-    select: () => b, or: () => b, eq: (k, v) => { eq[k] = v; return b; }, in: (k, v) => { eq[k] = v; return b; }, order: (k, o) => { order.push([k, o.ascending]); return b; }, limit: (n) => { max = n; return b; },
-    then: (ok, no) => Promise.resolve({ error, data: error ? null : rows.filter((r) => [eq.channel].flat().includes(r.channel)).sort((x, y) => { for (const [k] of order) { if (x[k] !== y[k]) return x[k] < y[k] ? 1 : -1; } return 0; }).slice(0, max) }).then(ok, no) }; return b; } });
-  const read = (rows, error) => readConsents(client(rows, error), "b1", { id: "c1", phone: "+15555550101" }, Date.UTC(2026, 11, 24));
-  const calls = Array.from({ length: 300 }, (_, i) => row("call", "opted_in", 10 + (i % 300)));
-  assert.deepEqual(await read([row("sms", "opted_out", 1), ...calls]), { call: "opted_in", sms: "opted_out" });
-  assert.deepEqual(await read([]), {});
-  assert.equal((await read([row("sms", "opted_in", 5), row("sms", "opted_out", 5)])).sms, "opted_out", "the same moment");
-  const later = Array.from({ length: 300 }, (_, i) => row("sms", "opted_in", 400 + i));   // all dated in the future: none counts, and older ones weren't read
-  await assert.rejects(read([row("sms", "opted_out", 1), ...later]), /cut short/);
-  await assert.rejects(read([], new Error("down")), /down/);
-  assert.equal(await readConsents(client([]), "b1", null), null);
 });

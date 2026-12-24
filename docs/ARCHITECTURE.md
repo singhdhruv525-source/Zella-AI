@@ -5550,6 +5550,10 @@ the table), and `?person=<id>` on the first for one person, opened from anywhere
   and says so.
 - **Before `sql/zella_clients.sql` is applied** the list shows without visits and groups, leads open as the table, and the story says it starts soon.
 
+**Calling, texting and emailing from the team's own device (NN-8; built 24 Dec 2026, not deployed).** Every such link in the CRM is a `ContactLink`
+(`web/src/crm/ContactLink.jsx`). It shows only once `zella_contact_choices` (`sql/zella_contact_choices.sql`) said this customer, or this number, may be
+reached that way: the switches, then the consent record, the same answer sending gets. No answer means no link.
+
 **Calendar (REQ-CRM-08; D-376, approved and built 24 Dec 2026, not deployed; `web/src/calendar/`).** One page for every industry, from the kit's
 event calendar. Address: `/app/calendar?view=day|week|month|list&day=&who=`. Resources, Recurring visits, Check ins and Waitlist stay its links on top
 (§18.4a.2) until each is rebuilt.

@@ -8,6 +8,7 @@ import { Icon } from "@/Icon";
 import { sourceLabel } from "../BusinessShared";
 import { TINT } from "../tasks/taskLook";
 import { Face } from "./ClientCards";
+import { ContactLink } from "../crm/ContactLink";
 import { PATH, leadStep, lostWords, nameOf, waitWords } from "./clientModel";
 
 const SMALL = "tw:text-xs tw:text-muted-foreground";
@@ -36,7 +37,7 @@ export function LeadsPath({ board, messages, onBook, canMove, onMove, onOpen, on
                 <div className="tw:flex tw:items-center tw:gap-3"><Face id={r.id} name={who} className="tw:size-9" /><div className="tw:min-w-0"><h3 className="tw:m-0 tw:text-sm"><button type="button" data-client={r.id} onClick={() => onOpen(r.id)} className="tw:cursor-pointer tw:bg-transparent tw:p-0 tw:text-left tw:font-semibold tw:break-words tw:text-foreground tw:outline-none tw:after:absolute tw:after:inset-0 tw:after:rounded-[var(--zella-radius-lg)] tw:focus-visible:after:ring-[3px] tw:focus-visible:after:ring-ring">{who}</button></h3><p className={`tw:m-0 ${SMALL}`}>{sourceLabel(r.source)}</p></div></div>
                 {r.wants && <p className="tw:m-0 tw:line-clamp-3 tw:text-sm tw:break-words">{r.wants}</p>}
                 <span className="tw:self-start"><StatusBadge tone={tone}>{wait}</StatusBadge></span>
-                {go && <span className="tw:relative tw:z-10">{go.do === "call" ? <Button asChild variant={i === 0 ? "default" : "outline"} className="tw:w-full"><a href={`tel:${r.phone}`}><Icon name={go.icon} size="sm" />{go.label}</a></Button> : <Button variant={i === 0 ? "default" : "outline"} className="tw:w-full" onClick={() => (go.do === "book" ? onBook(r) : onWrite(r))}><Icon name={go.icon} size="sm" />{go.label}</Button>}</span>}
+                {go && <span className="tw:relative tw:z-10">{go.do === "call" ? <Button asChild variant={i === 0 ? "default" : "outline"} className="tw:w-full"><ContactLink channel="call" id={r.id} to={r.phone}><Icon name={go.icon} size="sm" />{go.label}</ContactLink></Button> : <Button variant={i === 0 ? "default" : "outline"} className="tw:w-full" onClick={() => (go.do === "book" ? onBook(r) : onWrite(r))}><Icon name={go.icon} size="sm" />{go.label}</Button>}</span>}
               </Card>); })}
             {col.n > col.rows.length && <Button variant="outline" onClick={onList}>See all {col.n.toLocaleString("en-US")} in the list</Button>}
           </li>); })}

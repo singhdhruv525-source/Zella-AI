@@ -22,6 +22,7 @@ import { CallsSection } from "./calls/CallsHub";
 import { CALL_PAGES } from "./calls/callsHub";
 import { useCallsTodo } from "./calls/useCallsTodo";
 import { ClientsSection } from "./clients/ClientsHub";
+import { ContactChoices } from "./crm/ContactLink";
 import { CLIENT_PAGES, personHref } from "./clients/clientModel";
 import { TasksSection } from "./tasks/TasksHub";
 import { NewTaskModal } from "./tasks/TaskPanel";
@@ -534,6 +535,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
 
   return (
     <PaymentStopped.Provider value={stopped}>
+    <ContactChoices businessId={workspace.id} refreshKey={refreshKey}>
     <PhoneUi.Provider value={phoneUi}>
     <div className="ba-root" data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
       <AppShell
@@ -677,6 +679,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {(phone || toaster.toast) && <Toast toast={toaster.toast} onDismiss={toaster.dismiss} />}
     </div>
     </PhoneUi.Provider>
+    </ContactChoices>
     </PaymentStopped.Provider>
   );
 }

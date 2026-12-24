@@ -79,6 +79,9 @@ test("contact buttons follow the opt outs, and wait until this person's preferen
   assert.match(pane, /const fresh = personStatus === "ok" && Boolean\(person\) && !person\.do_not_contact && !consent\.loading && !consent\.error && Boolean\(consent\.data\);/);
   for (const [need, flag, channel, word, link] of [["phone", "call", "call", "Call", "tel"], ["phone", "sms", "sms", "Text", "sms"], ["email", "email", "email", "Email", "mailto"]])
     assert.ok(pane.includes(`fresh && person.${need} && !person.do_not_${flag} && consent.data.${channel} !== "opted_out" && ["${channel === "email" ? "mail" : channel}", "${word}", \`${link}:\${person.${need}}\`]`), word);
+  const consents = readFileSync(new URL("../src/messages/consents.js", import.meta.url), "utf8");   // one rule, the database's: no reading of the records here
+  assert.match(consents, /rpc\("zella_contact_choices"[\s\S]*if \(error\) throw error;[\s\S]*throw new Error/);
+  for (const f of ["ConversationPane.jsx", "NewMessage.jsx", "consents.js", "messageModel.js"]) assert.doesNotMatch(readFileSync(new URL(`../src/messages/${f}`, import.meta.url), "utf8"), /contact_consents/, f);
   assert.match(pane, /loadConsents\(workspace\.id, person\)[\s\S]{0,80}\[workspace\.id, person\]/, "read again with every fresh copy of the customer");
 });
 

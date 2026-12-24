@@ -23,6 +23,7 @@ import { formatDay, formatTime } from "../businessTime";
 import { makeTerm } from "../businessWorkspace";
 import { lengthWords, waitsForPerson, whenWords } from "../calls/callWords";
 import { assigneeChoices, canAssignWork, mayWorkOn } from "../crm/assignee";
+import { ContactLink, useForgetChoices } from "../crm/ContactLink";
 import { formatPhoneUs } from "../lib/format";
 import { humanize } from "../copy/labels";
 import { KIND_LABEL } from "../peopleLogic";
@@ -80,7 +81,7 @@ export function ClientPage({ id, workspace, base, can, types, says, visits, mess
     setBusy("");
   };
 
-  const refresh = () => { setBump((n) => n + 1); person.reload(); card.reload(); people.reload(); records.reload(); waits.reload(); first.reload(); onChanged?.(); };
+  const forget = useForgetChoices(), refresh = () => { forget(); setBump((n) => n + 1); person.reload(); card.reload(); people.reload(); records.reload(); waits.reload(); first.reload(); onChanged?.(); };
   const run = async (name, work, message) => {
     setBusy(name); setProblem("");
     const { error } = await work();
@@ -114,7 +115,7 @@ export function ClientPage({ id, workspace, base, can, types, says, visits, mess
           <Avatar className="tw:-mt-10 tw:size-24 tw:border-4 tw:border-card" aria-hidden="true"><AvatarFallback className="tw:bg-primary tw:text-2xl tw:text-primary-foreground">{name === "No name yet" ? <Icon name="person" /> : initials(name)}</AvatarFallback></Avatar>
           <div className="tw:min-w-0 tw:flex-1 tw:basis-56 tw:pt-3"><h1 ref={top} tabIndex={-1} className="tw:m-0 tw:text-2xl tw:font-bold tw:break-words tw:outline-none! tw:shadow-none!">{name}</h1><p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground">{[p.company_name !== name && p.company_name, isLead ? `Lead: ${step === "lost" ? "lost" : PATH.find(([k]) => k === step)[1].toLowerCase()}` : one].filter(Boolean).join(", ")}{(p.tags ?? []).map((t) => <Badge key={t} variant="outline">{t}</Badge>)}</p></div>
           <div className="tw:flex tw:flex-wrap tw:gap-2">
-            {canCall(p) && <Button asChild><a href={`tel:${p.phone}`}><Icon name="call" size="sm" />Call</a></Button>}
+            {canCall(p) && <Button asChild><ContactLink channel="call" id={p.id} to={p.phone}><Icon name="call" size="sm" />Call</ContactLink></Button>}
             {messages && canEdit && canWrite(p) && <Button variant="outline" onClick={() => onWrite(id)}><Icon name="sms" size="sm" />Message</Button>}
             {onBook && <Button variant="outline" onClick={() => onBook(p)}><Icon name="event" size="sm" />Book</Button>}
             {canEdit && <Button variant="outline" onClick={() => onTask({ id, name })}><Icon name="add_task" size="sm" />Add task</Button>}
