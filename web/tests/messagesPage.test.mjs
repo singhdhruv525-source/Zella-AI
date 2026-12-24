@@ -75,10 +75,11 @@ test("nothing is written by opening the page, and a send only comes from a form 
 });
 
 test("contact buttons follow the opt outs, and wait until this person's preferences have loaded", () => {
-  assert.match(pane, /const fresh = personStatus === "ok" && Boolean\(person\) && !person\.do_not_contact;/);
-  assert.match(pane, /fresh && person\.phone && !person\.do_not_call && \["call", "Call", `tel:\$\{person\.phone\}`\]/);
-  assert.match(pane, /fresh && person\.phone && !person\.do_not_sms && \["sms", "Text", `sms:\$\{person\.phone\}`\]/);
-  assert.match(pane, /fresh && person\.email && !person\.do_not_email && \["mail", "Email", `mailto:\$\{person\.email\}`\]/);
+  // the staff member's own phone and mail app: nothing checks on the server, so the consent record must have loaded and hold no opt out
+  assert.match(pane, /const fresh = personStatus === "ok" && Boolean\(person\) && !person\.do_not_contact && !consent\.loading && !consent\.error && Boolean\(consent\.data\);/);
+  for (const [need, flag, channel, word, link] of [["phone", "call", "call", "Call", "tel"], ["phone", "sms", "sms", "Text", "sms"], ["email", "email", "email", "Email", "mailto"]])
+    assert.ok(pane.includes(`fresh && person.${need} && !person.do_not_${flag} && consent.data.${channel} !== "opted_out" && ["${channel === "email" ? "mail" : channel}", "${word}", \`${link}:\${person.${need}}\`]`), word);
+  assert.match(pane, /loadConsents\(workspace\.id, person\)[\s\S]{0,80}\[workspace\.id, person\]/, "read again with every fresh copy of the customer");
 });
 
 test("opening marks it read once, says so when that fails, and a late answer only refreshes the list", () => {
