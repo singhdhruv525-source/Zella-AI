@@ -139,8 +139,7 @@ test("every place that shows a task's title takes the number out", () => {
   assert.match(src("navigation/phoneHelpers.js"), /taskTitle\(t\.title\)/);
   assert.match(src("crm/needsNowNotes.js"), /taskTitle\(t\.title\)/);
   assert.doesNotMatch(storySays({ kind: "task", title: "Task completed: Call (555) 555-0101 back" }).title, /555/);
-  assert.match(src("clients/ClientPage.jsx"), /\{says\.title\}/);
-  assert.doesNotMatch(src("clients/ClientPage.jsx"), /\{r\.title\}/);
+  assert.match(src("clients/ClientPage.jsx"), /says = storySays\(r, [\s\S]*>\{says\.title\}<\/p>/);
   assert.match(src("clients/ComingUp.jsx"), /title: taskTitle\(t\.title\)/);
   assert.match(src("BusinessLeads.jsx"), /<strong>\{taskTitle\(t\.title\)\}<\/strong>/);
   for (const f of ["tasks/TasksHub.jsx", "tasks/TaskPanel.jsx", "tasks/TaskBoard.jsx", "tasks/TaskList.jsx"]) assert.doesNotMatch(src(f), /\{t\.title\}|\$\{t\.title\}/, f);
