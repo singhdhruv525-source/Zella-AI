@@ -1211,6 +1211,52 @@ const staffTexts = wf('Zella Voice - Staff Texts', [
   'Rate limited': { main: [[link('Send later')], [link('Update message')]] },
 });
 
+// Message Sender: the texts and emails a person types in Messages, and the AI's own texts (sql/zella_typed_sends.sql). They wait as rows of
+// their conversation; the database hands out what is due, checks each one last right before its provider, and writes what came of it. Texts
+// go through Telnyx, emails through the same Resend and mailbox boxes as the other email workflows. Every send box ships with no credential.
+const messageSender = (() => {
+  const FINISH = 'Finish message';
+  const boxes = mailboxNodes({}).map((n) => (n.name === 'Read start' ? code('Read start', n.position, 'typed-start.js') : n));
+  return wf('Zella Voice - Message Sender', [
+    runTrigger('message-sender'),
+    rpcNode('Claim messages', [240, 200], 'zella_typed_claim', '={{ JSON.stringify({ p_limit: 10 }) }}'),
+    oneAtATime([360, 200]),
+    code('Plan', [480, 200], 'typed-plan.js'),
+    ifBool('Is a message', [720, 200], '={{ !!$json.claim }}'),
+    rpcNode('Last check', [960, 100], 'zella_typed_begin', '={{ JSON.stringify($json.claim) }}', { full: true }),
+    code('After log', [1200, 100], 'typed-read.js'),   // the name the shared mailbox steps read
+    ifBool('Send for real', [1440, 100], '={{ !$json.finish }}'),
+    ifBool('Is a text', [1680, 0], "={{ $json.channel === 'sms' }}"),
+    { ...node('Send via Telnyx', 'n8n-nodes-base.httpRequest', 4.2, [1920, 300], {
+      method: 'POST', url: 'https://api.telnyx.com/v2/messages', authentication: 'none',
+      sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.telnyx) }}',
+      options: { response: { response: { fullResponse: true, neverError: true, responseFormat: 'json' } } },
+    }), onError: 'continueErrorOutput' },
+    code('After text', [2160, 300], 'typed-text-after.js'),
+    ...boxes,
+    resendNode([2640, 340]),
+    code('After send', [3480, 0], 'typed-email-after.js'),
+    // its claim makes a repeat harmless, and a result that isn't written would leave the message unknown
+    { ...rpcNode(FINISH, [3720, 200], 'zella_typed_finish', '={{ JSON.stringify($json.finish) }}', { full: true }), retryOnFail: true, maxTries: 3, waitBetweenTries: 2000 },
+  ], {
+    'Run now': { main: [[link('Claim messages')]] },
+    'Claim messages': { main: [[link(LOOP)]] },
+    ...loopTo('Plan'),
+    'Plan': { main: [[link('Is a message')]] },
+    'Is a message': { main: [[link('Last check')], [link(LOOP)]] },
+    'Last check': { main: [[link('After log')]] },
+    'After log': { main: [[link('Send for real')]] },
+    ...mailboxConnections({ k: 'Send via Resend', finishName: FINISH }),
+    'Send for real': { main: [[link('Is a text')], [link(FINISH)]] },
+    'Is a text': { main: [[link('Send via Telnyx')], [link('Is mailbox')]] },
+    'Send via Telnyx': { main: [[link('After text')], [link('After text')]] },
+    'After text': { main: [[link(FINISH)]] },
+    'Send via Resend': { main: [[link('After send')], [link('After send')]] },
+    'After send': { main: [[link(FINISH)]] },
+    [FINISH]: { main: [[link(LOOP)]] },
+  }, NO_SAVED_RUNS);
+})();
+
 // Spam Response: follow-up for spam incidents the database already detected, scored, saved and (for calls) screened.
 // Routes each one by severity, checks repeat offenders, asks the AI only about ambiguous texts/emails the business
 // allowed it for, and hands the result back to zella_spam_finish_work, which re-checks everything and applies only
@@ -1520,6 +1566,7 @@ writeFileSync(join(out, 'zella-meta-sender.json'), JSON.stringify(metaSender, nu
 writeFileSync(join(out, 'zella-meta-health.json'), JSON.stringify(metaHealth, null, 2) + '\n');
 writeFileSync(join(out, 'zella-failure-alert.json'), JSON.stringify(failureAlert, null, 2) + '\n');
 writeFileSync(join(out, 'zella-admin-alerts.json'), JSON.stringify(adminAlerts, null, 2) + '\n');
+writeFileSync(join(out, 'zella-message-sender.json'), JSON.stringify(messageSender, null, 2) + '\n');
 writeFileSync(join(out, 'zella-staff-texts.json'), JSON.stringify(staffTexts, null, 2) + '\n');
 writeFileSync(join(out, 'zella-website-crawler.json'), JSON.stringify(websiteCrawler, null, 2) + '\n');
 writeFileSync(join(out, 'zella-inbound-email.json'), JSON.stringify(inboundEmail, null, 2) + '\n');
@@ -1529,4 +1576,4 @@ writeFileSync(join(out, 'zella-email-events.json'), JSON.stringify(emailEvents, 
 writeFileSync(join(out, 'zella-calendar-sync.json'), JSON.stringify(calendarSync, null, 2) + '\n');
 writeFileSync(join(out, 'zella-connection-tests.json'), JSON.stringify(connectionTests, null, 2) + '\n');
 writeFileSync(join(out, 'zella-call-results.json'), JSON.stringify(callResults, null, 2) + '\n');
-console.log('Built', [gateway, router, smsSender, followupSender, emailSender, followupEmails, ownerEmails, outboundCalls, callResults, knowledge, assistantTools, voiceRules, inboundEmail, metaWebhook, metaLeads, metaSender, metaHealth, aiBooking, emailEvents, calendarSync, connectionTests, websiteCrawler, staffTexts, adminAlerts, spamResponse, brainTools, callReconcile, reviewReplies].map((w) => w.name + ' (' + w.nodes.length + ')').join(', '));
+console.log('Built', [gateway, router, smsSender, followupSender, emailSender, followupEmails, ownerEmails, outboundCalls, callResults, knowledge, assistantTools, voiceRules, inboundEmail, metaWebhook, metaLeads, metaSender, metaHealth, aiBooking, emailEvents, calendarSync, connectionTests, websiteCrawler, staffTexts, messageSender, adminAlerts, spamResponse, brainTools, callReconcile, reviewReplies].map((w) => w.name + ' (' + w.nodes.length + ')').join(', '));

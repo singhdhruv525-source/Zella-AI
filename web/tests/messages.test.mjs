@@ -71,6 +71,8 @@ test("what became of a message is read from the text or email it became, never g
   assert.equal(say("queued", {}, { live: true }), "Waiting to be sent");
   assert.equal(say("queued", {}, { live: false }), "Not sent: not live yet");
   assert.equal(say("dry_run"), "Not sent: not live yet");
+  assert.equal(say("queued", { metadata: { send_unknown: true } }, { live: true }), "Delivery not confirmed");
+  for (const code of ["not_sent_in_time", "allowance_used", "no_own_number", "texting_registration_not_approved", "message_only"]) assert.doesNotMatch(say("failed", { metadata: { error: code } }), /_|contact Zella Voice$/, code);
   assert.match(say("failed", { metadata: { error: "Telnyx returned 400 (code 40300)." } }), /^Not sent\. This person opted out of texts/);
   assert.doesNotMatch(say("failed", { metadata: { error: "raw: 555-0101 rejected" } }), /555/);
   assert.equal(deliveryOf(mine, { log: [row("failed", { created_at: "2026-12-23T10:00:01+00:00" })] }).text, "Waiting to be sent", "another message's failure is not this one's");

@@ -134,6 +134,7 @@ export function deliveryOf(m, { log = [], since = null, live = null, tz, now = n
   if (!row) return m.metadata?.delivery === "queued" ? waiting() : null;
   if (row.status === "delivered") return { text: "Delivered", tone: "" };
   if (row.status === "sent") return { text: "Sent", tone: "" };
+  if (row.status === "queued" && row.metadata?.send_unknown) return { text: "Delivery not confirmed", tone: "warning" };
   if (row.status === "queued") return waiting();
   if (row.status === "dry_run") return { text: "Not sent: not live yet", tone: "warning" };
   if (row.status === "blocked") return { text: "Not sent: this person can't be contacted this way", tone: "danger" };
@@ -149,6 +150,7 @@ const SEND_WORDS = {
   OPTED_OUT: "This person asked not to be contacted this way. Nothing was sent.",
   NO_RECIPIENT: "There's no phone number or email address to send this to. Nothing was sent.",
   MESSAGE_TOO_LONG: "This text is too long. Shorten it to 1,600 characters or fewer.",
+  TEXTING_PAUSED: "Texting is paused for your business. Nothing was sent. Contact Zella Voice.",
   NO_ALLOWED_TIME: "The business's contact hours never fall in this person's daytime, so this text can't be scheduled. Call or email them instead.",
   CHANNEL_NOT_SUPPORTED: "Replies aren't available for this kind of conversation.",
 };
@@ -156,7 +158,7 @@ export const sendWords = (error, explain) => SEND_WORDS[Object.keys(SEND_WORDS).
 
 // After a try that got no answer, only these say for certain that the earlier one didn't go either: the server looks for it
 // first (a lost role or session, checked before that, says nothing about it).
-export const provesNotSent = (error) => ["OPTED_OUT", "MESSAGE_TOO_LONG", "NOT_RECORDED", "NO_ALLOWED_TIME"].some((k) => String(error?.message ?? "").includes(k));
+export const provesNotSent = (error) => ["OPTED_OUT", "MESSAGE_TOO_LONG", "NOT_RECORDED", "NO_ALLOWED_TIME", "TEXTING_PAUSED"].some((k) => String(error?.message ?? "").includes(k));
 
 // Half typed messages, kept while the CRM is open: leaving a conversation, a tab or the page never loses one, nor one that
 // is still being sent. In this browser tab's memory only, by person and business, so nobody else is ever shown them.

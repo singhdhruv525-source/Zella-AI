@@ -16,7 +16,7 @@ import { supabase } from "../supabase";
 import { ownWords, sendOutcome } from "./messageModel";
 import { receptionistName } from "../receptionistName";
 
-const KINDS = [["tasks", "task", "Follow up"], ["reminders", "reminder", "Appointment reminder"], ["social", "social", "Social message"]];
+const KINDS = [["tasks", "task", "Follow up"], ["reminders", "reminder", "Appointment reminder"], ["social", "social", "Social message"], ["messages", "message", "Message"]];
 const refused = (error) => (/NOT_RETRYABLE/.test(error?.message ?? "") ? "This one can't be sent again. It was already sent again, or its appointment has passed." : explain(error));
 
 const missing = (error) => ["PGRST202", "42883"].includes(error?.code);
@@ -56,9 +56,11 @@ export function useFailed(workspace, refreshKey, onNotice, on = true) {
     else setProblem(result === "unsure" ? "We didn't get an answer. If it's gone from this list, it worked." : refused(out.value.error));
     reload();   // the list says what is still waiting; the server does each only once
   }
-  const again = (r) => act(r, "again", "sent", () => supabase.rpc("zella_retry_failed", { p_business_id: workspace.id, p_kind: r.kind, p_id: r.id }), "Queued to send again. It goes out on the next sending run.");
+  // a typed text or email, or the AI's own text (sql/zella_typed_sends.sql)
+  const decide = (r, sent) => supabase.rpc("zella_typed_decide", { p_business_id: workspace.id, p_id: r.id, p_sent: sent });
+  const again = (r) => act(r, "again", "sent", () => (r.kind === "message" ? decide(r, false) : supabase.rpc("zella_retry_failed", { p_business_id: workspace.id, p_kind: r.kind, p_id: r.id })), "Queued to send again. It goes out on the next sending run.");
   // a social reply nobody answered for (sql/zella_send_unknown.sql): someone looks in the business's own inbox and says
-  const markSent = (r) => act(r, "sent", "again", () => supabase.rpc("zella_social_mark_sent", { p_business_id: workspace.id, p_id: r.id }), "Marked as sent. It won't be sent again.");
+  const markSent = (r) => act(r, "sent", "again", () => (r.kind === "message" ? decide(r, true) : supabase.rpc("zella_social_mark_sent", { p_business_id: workspace.id, p_id: r.id })), "Marked as sent. It won't be sent again.");
 
   return { loaded: Boolean(data), rows, error, reload, problem, stopped, client, asking, setAsking, again, markSent, busy, working, why: (r) => say(failedReason(r)) };
 }
@@ -70,7 +72,7 @@ export function AskAgain({ failed: { asking, setAsking, again, client } }) {
       <AlertDialogContent className="zv">
         <AlertDialogHeader>
           <AlertDialogTitle>Send this message again?</AlertDialogTitle>
-          <AlertDialogDescription>It may have been sent already, and then the {client} gets it twice. Look at the conversation in your own inbox first. If it's there, choose It was sent instead.</AlertDialogDescription>
+          <AlertDialogDescription>{asking?.kind === "message" ? <>It may have been sent already, and then the {client} receives it twice. If the {client} has replied to it, choose It was sent instead.</> : <>It may have been sent already, and then the {client} gets it twice. Look at the conversation in your own inbox first. If it's there, choose It was sent instead.</>}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -95,7 +97,7 @@ export function SendingFailed({ workspace, refreshKey, onNotice }) {
   if (!loaded) return <StateView state={error ? "error" : "loading"} title="This list didn't load" detail={error ? `${error} Nothing was sent.` : undefined} onRetry={reload} />;
   return (
     <>
-      <p className="tw:m-0 tw:border-b tw:border-border tw:p-4 tw:text-sm tw:text-muted-foreground">Follow ups, appointment reminders and social messages that couldn't be sent in the last 7 days. Fix the cause first (for example, reconnect the account), then send again.</p>
+      <p className="tw:m-0 tw:border-b tw:border-border tw:p-4 tw:text-sm tw:text-muted-foreground">Messages, follow ups and appointment reminders that couldn't be sent in the last 7 days. Fix the cause first (for example, reconnect the account), then send again.</p>
       {(problem || error || stopped) && <div className="tw:flex tw:flex-col tw:gap-3 tw:p-4 tw:pb-0">
         {problem && <Notice role="alert" tone="warning" icon="error">{problem}</Notice>}
         {error && <Notice tone="warning" icon="history" action={<Button variant="outline" size="sm" onClick={reload}>Try again</Button>}>Couldn't refresh this list just now. It may be out of date.</Notice>}
