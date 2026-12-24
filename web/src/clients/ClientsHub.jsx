@@ -24,7 +24,7 @@ import { supabase } from "../supabase";
 import { ClientCards, ClientTable, Groups } from "./ClientCards";
 import { ClientPage } from "./ClientPage";
 import { LeadsPath } from "./LeadsPath";
-import { GROUPS, clientWords, leadsSentence, listIn, notYet, openTalk, personHref, personIn } from "./clientModel";
+import { GROUPS, clientWords, leadsSentence, listIn, notYet, openTalk, personIn } from "./clientModel";
 
 const PAGE = 24, MENU = "tw:min-h-[var(--zella-tap-min)]", ALL = "*";
 const SORTS = [["added:desc", "Newest first"], ["name:asc", "Name, A to Z"], ["last_visit:desc", "Last"], ["next_visit:asc", "Next"]];
@@ -33,8 +33,8 @@ const HOW = [["cards", "Cards", "grid_view"], ["list", "List", "format_list_bull
 const oldList = (a, limit, after) => supabase.rpc("zella_clients_page", { p_business_id: a.p_business_id, p_query: a.p_query, p_source: a.p_source && `s:${a.p_source}`, p_sort: a.p_sort === "name" ? "name" : "added", p_dir: a.p_sort === "name" ? a.p_dir : "desc", p_limit: limit, p_after: after });
 
 // search, onSearch: the shell's own words, so the app's search opens this page with them. onBook: null when this person can't book here.
-export function ClientsSection({ page, workspace, industry, base, can, types, search: words, onSearch, refreshKey, onNotice, onChanged, onBook, onAddLead, onTask }) {
-  const place = usePlace(), person = personIn(place.search), leads = page === "leads", table = leads && listIn(place.search);
+export function ClientsSection({ page, workspace, industry, base, can, types, search: words, onSearch, refreshKey, onNotice, onChanged, onOpenPerson, onBook, onAddLead, onTask }) {
+  const place = usePlace(), person = page === "customers" ? personIn(place.search) : null, leads = page === "leads", table = leads && listIn(place.search);
   const tz = workspace.timezone, term = makeTerm(workspace), one = term("customer"), many = term("customers"), says = clientWords(term, industry);
   const stopped = useStopped(), ui = usePhoneUi();
   const canEdit = workspace.role !== "viewer" && !stopped, visits = can("calendar"), messages = can("inbox");
@@ -53,11 +53,11 @@ export function ClientsSection({ page, workspace, industry, base, can, types, se
   const again = () => { reload(); groups.reload(); board.reload(); onChanged?.(); };
 
   // ---------- Opening someone, and coming back to them ----------
-  const open = (id) => { came.current = { id, from: place.path + place.search }; navigate(personHref(base, id)); };
+  const open = (id) => { const from = place.path + place.search; if (onOpenPerson(id)) came.current = { id, from }; };
   const back = () => (came.current ? window.history.back() : navigate(`${base}/customers`));
   useEffect(() => { if (!person && came.current) { const { id } = came.current; came.current = null; setTimeout(() => box.current?.querySelector(`[data-client="${id}"]`)?.focus(), 0); } }, [person]);
   const write = (id) => navigate(`${base}/inbox?to=${id}`);
-  if (person) return <ClientPage key={`${workspace.id}:${person}`} id={person} workspace={workspace} base={base} can={can} types={types} says={says} visits={visits} messages={messages} canEdit={canEdit} refreshKey={refreshKey} onBack={back} onOpen={(id) => navigate(personHref(base, id))} onNotice={onNotice} onChanged={again} onBook={onBook} onTask={onTask} onWrite={write} />;
+  if (person) return <ClientPage key={`${workspace.id}:${person}`} id={person} workspace={workspace} base={base} can={can} types={types} says={says} visits={visits} messages={messages} canEdit={canEdit} refreshKey={refreshKey} onBack={back} onOpen={onOpenPerson} onNotice={onNotice} onChanged={again} onBook={onBook} onTask={onTask} onWrite={write} />;
 
   async function move(r, stage, name) {
     const { error } = await supabase.rpc("zella_set_lead_stage", { p_customer_id: r.id, p_stage: stage });
