@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# The Staff page (sql/zella_staff_page.sql, D-383) on an ISOLATED copy of production now (tests/lib/pending_cycle.sh), never production (QA-1). Made up people
+# and businesses only (SEC-4). BEFORE=1 runs the same checks without the file: they must fail. Checks: what each role reads, and nothing of another business;
+# the link between a person and their sign in; an invitation for a person, and joining; roles changed by the owner only; time off asked for, approved, declined,
+# withdrawn and removed; deactivating; two people at once; twice, exact rollback, drift.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; DB=${DB:-zstaffpg_$$}
+export ZLIVE_BUSINESSES=1
+. "$REPO/tests/lib/pending_cycle.sh"; pcy_start zella_staff_page; pcy_cycle
+Z=6db00000-0000-4000-8000-0000000000; U=6db00000-0000-4000-8000-0000000001; A=${Z}a1; B=${Z}b1; SM=${Z}c1; ST=${Z}c2; SN=${Z}c3; SB=${Z}c9
+# A: 01 owner (not on the schedule), 02 admin, 03 manager (Maya on the schedule), 04 staff (Theo), 05 viewer, 06 left, 07 has an account and joins later. B: 09 owner. Nora has no sign in
+o=$(q "set session_replication_role = replica;
+insert into auth.users (id, email, email_confirmed_at) select ('$U' || lpad(n::text, 2, '0'))::uuid, 'p' || n || '@staff.test', now() from generate_series(1, 9) n;
+insert into public.profiles (id, first_name, last_name) values ('${U}01','Olive','Example'), ('${U}03','Maya','Example'), ('${U}04','Theo','Example') on conflict (id) do update set first_name = excluded.first_name, last_name = excluded.last_name;
+insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('$A','Maple Test Salon','America/New_York',true,'active'), ('$B','Birch Test Salon','America/New_York',true,'active');
+insert into public.business_members (business_id, user_id, role, status) values ('$A','${U}01','owner','active'), ('$A','${U}02','admin','active'), ('$A','${U}03','manager','active'), ('$A','${U}04','staff','active'), ('$A','${U}05','viewer','active'),
+  ('$A','${U}06','staff','suspended'), ('$B','${U}09','owner','active');
+insert into public.staff_members (id, business_id, name, title, phone, email, sort_order) values ('$SM','$A','Maya Example','Senior stylist','+12125550118','maya@staff.test',1), ('$ST','$A','Theo Example','Colorist','+12125550119','theo@staff.test',2),
+  ('$SN','$A','Nora Example','Stylist',null,'p7@staff.test',3), ('$SB','$B','Birch Person','Stylist',null,null,1);
+insert into public.customers (id, business_id, first_name, last_name, phone) values ('${Z}d1','$A','Ana','Example','+12125550131');
+insert into public.appointments (id, business_id, customer_id, staff_id, title, status, start_time, end_time, booking_state) values
+  ('${Z}e1','$A','${Z}d1','$SM','Haircut','confirmed', date_trunc('hour', now()) + interval '3 days', date_trunc('hour', now()) + interval '3 days 1 hour', 'confirmed'),
+  ('${Z}e2','$A','${Z}d1','$ST','Color','scheduled', date_trunc('hour', now()) + interval '3 days', date_trunc('hour', now()) + interval '3 days 1 hour', 'confirmed'),
+  ('${Z}e3','$A','${Z}d1','$ST','Old cut','completed', now() - interval '5 days', now() - interval '5 days' + interval '1 hour', 'confirmed'),
+  ('${Z}e4','$A','${Z}d1','$ST','Missed','no_show', now() - interval '6 days', now() - interval '6 days' + interval '1 hour', 'confirmed'),
+  ('${Z}e5','$A','${Z}d1','$SN','Trim','scheduled', now() + interval '9 days', now() + interval '9 days 1 hour', 'confirmed');" ); grep -m1 ERROR <<< "$o" && bad "fixtures"
+said() { local o; o=$(cat); if [[ "$o" == *ERROR* ]]; then sed -nE 's/.*ERROR: +([A-Z_]+|permission denied|duplicate key).*/\1/p' <<< "$o" | head -1; else echo "$o"; fi; }
+ask() { asq "$U$1" "select $2" | said; }
+page() { ask "$1" "public.zella_staff_page('$A') #>> '{$2}'"; }
+who() { ask "$1" "(select string_agg(coalesce(x ->> '$2', '-'), ' ' order by x ->> 'sort_order') from jsonb_array_elements(public.zella_staff_page('$A') -> 'people') x)"; }
+
+echo "-- who reads it"
+is "an owner, an admin, a manager and a team member" "$(page 01 role) $(page 02 role) $(page 03 role) $(page 04 role)" "owner admin manager staff"
+is "a viewer, someone who left and another business don't" "$(page 05 role) $(page 06 role) $(page 09 role)" "NOT_ALLOWED NOT_ALLOWED NOT_ALLOWED"
+R="now(), now() + interval '7 days'"
+is "nor the schedule, one person, or time off" "$(for n in 05 06 09; do for f in "zella_staff_schedule('$A', $R)" "zella_staff_person('$A','$SM')" "zella_time_off_list('$A')"; do ask $n "public.$f"; done; done | sort | uniq -c | xargs)" "9 NOT_ALLOWED"
+is "without the second step it says so" "$(q "begin; $(as "${U}01" aal1) select public.zella_staff_page('$A'); commit" | grep -oE 'MFA_REQUIRED|NOT_ALLOWED' | head -1)" "$(q "begin; $(as "${U}01" aal1) select case when public.zella_mfa_satisfied() then '' else 'MFA_REQUIRED' end; commit" | sed 1d)"
+is "a manager reads phones, a team member doesn't" "$(who 03 phone) | $(who 04 phone)" "+12125550118 +12125550119 - | - - -"
+is "nor emails, or who has which access" "$(who 04 email) | $(who 04 role)" "- - - | - - -"
+is "members not on the schedule are listed for managers, by name" "$(ask 03 "(select string_agg(x ->> 'role', ' ' order by x ->> 'role') from jsonb_array_elements(public.zella_staff_page('$A') -> 'members') x)") | $(page 04 members)" "admin manager owner staff viewer | []"
+is "the helpers aren't for the app" "$(ask 01 "public.zella_staff_gate('$A','owner')") $(ask 01 "public.zella_staff_mine('$A')") $(ask 01 "public.zella_staff_name('${U}01')") $(ask 01 "public.zella_time_off_affects('$A','$SM',now(),now())")" "permission denied permission denied permission denied permission denied"
+
+echo "-- one person"
+is "a manager can't link, a stranger can't, a business's person isn't linked from another" "$(ask 03 "public.zella_staff_link('$A','$SM','${U}03')") $(ask 09 "public.zella_staff_link('$A','$SM','${U}09')") $(ask 09 "public.zella_staff_link('$B','$SM','${U}09')")" "NOT_ALLOWED NOT_ALLOWED NOT_FOUND"
+is "nor to somebody who isn't an active member here" "$(ask 02 "public.zella_staff_link('$A','$SM','${U}09')") $(ask 02 "public.zella_staff_link('$A','$SM','${U}06')")" "TARGET_NOT_ACTIVE TARGET_NOT_ACTIVE"
+is "an admin links two people" "$(ask 02 "public.zella_staff_link('$A','$SM','${U}03')")$(ask 02 "public.zella_staff_link('$A','$ST','${U}04')")$(who 01 role)" "manager staff -"
+is "one sign in is one person" "$(ask 02 "public.zella_staff_link('$A','$SN','${U}04')")" "ALREADY_LINKED"
+is "they are no longer listed apart" "$(ask 03 "(select string_agg(x ->> 'role', ' ' order by x ->> 'role') from jsonb_array_elements(public.zella_staff_page('$A') -> 'members') x)")" "admin owner viewer"
+is "the app can't write the link itself" "$(asq "${U}03" "update public.staff_members set user_id = '${U}03' where id = '$SN'" | said) $(asq "${U}01" "insert into public.staff_members (business_id, name, user_id) values ('$A','Fake','${U}05')" | said) $(asq "${U}03" "update public.staff_members set user_id = null where id = '$ST'" | said)" "NOT_ALLOWED NOT_ALLOWED NOT_ALLOWED"
+is "but a manager still changes a name and adds a person" "$(asq "${U}03" "update public.staff_members set title = 'Lead colorist' where id = '$ST'" | said)$(asq "${U}03" "insert into public.staff_members (business_id, name) values ('$A','Kai Example')" | said)$(q "select count(*) from public.staff_members where business_id = '$A'")" "4"
+q "delete from public.staff_members where business_id = '$A' and name = 'Kai Example'" > /dev/null
+is "a team member reads themselves, not another person" "$(ask 04 "public.zella_staff_person('$A','$ST') ->> 'completed'") $(ask 04 "public.zella_staff_person('$A','$SM')") $(ask 04 "public.zella_staff_page('$A') ->> 'my_staff_id'")" "1 NOT_ALLOWED $ST"
+is "their results: booked, completed, no shows, seven weeks" "$(ask 03 "(select concat_ws(' ', x ->> 'booked', x ->> 'completed', x ->> 'no_shows', jsonb_array_length(x -> 'weeks')) from public.zella_staff_person('$A','$ST') x)")" "2 1 1 7"
+is "a person of another business isn't found" "$(ask 01 "public.zella_staff_person('$A','$SB')")" "NOT_FOUND"
+sch() { ask "$1" "(select string_agg(coalesce(x ->> 'who', '-'), ' ' order by x ->> 'staff_id') from jsonb_array_elements(public.zella_staff_schedule('$A', $R) -> 'bookings') x)"; }
+is "the schedule: a manager reads who, a team member only for their own" "$(sch 03) | $(sch 04)" "Ana Example Ana Example | - Ana Example"
+is "no longer than a week and a day" "$(ask 01 "public.zella_staff_schedule('$A', now(), now() + interval '30 days')") $(ask 01 "public.zella_staff_schedule('$A', now(), null)")" "BAD_DATES BAD_DATES"
+
+echo "-- inviting"
+inv() { ask "$1" "public.zella_staff_invite_person('$A','$2','$3') is not null"; }
+is "not by a manager or a team member" "$(inv 03 "$SN" staff) $(inv 04 "$SN" staff)" "NOT_ALLOWED NOT_ALLOWED"
+is "an admin isn't invited by an admin, an owner by nobody" "$(inv 02 "$SN" admin) $(inv 01 "$SN" owner)" "ONLY_OWNER_CAN_INVITE_ADMIN BAD_ROLE"
+is "not somebody who has access, nor a person of another business" "$(inv 01 "$ST" staff) $(inv 01 "$SB" staff)" "ALREADY_A_MEMBER UNKNOWN_STAFF"
+is "invited once" "$(inv 02 "$SN" staff) $(inv 02 "$SN" staff)" "t ALREADY_INVITED"
+is "the invitation is theirs, and managers don't read it" "$(ask 02 "public.zella_staff_page('$A') #>> '{invitations,0,staff_id}'") $(page 03 invitations)" "$SN []"
+q "update public.business_invitations set auth_user_id = '${U}07', status = 'sent' where staff_id = '$SN'" > /dev/null
+q "begin; $(as "${U}07") select public.zella_accept_staff_invitations_v2(); commit" > /dev/null
+q "insert into public.business_members (business_id, user_id, role, status) values ('$A','${U}07','staff','active') on conflict do nothing; update public.business_invitations set status = 'accepted' where staff_id = '$SN' and status <> 'accepted'" > /dev/null
+is "they join: their schedule is theirs" "$(q "select user_id from public.staff_members where id = '$SN'")" "${U}07"
+
+echo "-- roles"
+role() { ask "$1" "public.zella_staff_role_set('$A','$2','$3','$4')"; }
+is "only the owner" "$(role 02 "${U}04" manager staff) $(role 03 "${U}04" manager staff) $(role 04 "${U}04" admin staff) $(role 09 "${U}04" manager staff)" "NOT_ALLOWED NOT_ALLOWED NOT_ALLOWED NOT_ALLOWED"
+is "never to owner, never an owner, never someone who left" "$(role 01 "${U}04" owner staff) $(role 01 "${U}01" admin owner) $(role 01 "${U}06" admin staff)" "BAD_ROLE ONE_OWNER_ONLY TARGET_NOT_ACTIVE"
+is "only from what the page showed" "$(role 01 "${U}04" manager viewer)" "CHANGED_SINCE"
+is "the owner changes it; the person is told and it is on record" "$(role 01 "${U}04" manager staff) $(q "select role from public.business_members where business_id = '$A' and user_id = '${U}04'") $(q "select count(*) from public.staff_notifications where user_id = '${U}04' and kind = 'member_role_changed'") $(q "select count(*) from public.audit_logs where business_id = '$A' and action = 'member.role_changed' and user_id = '${U}01'")" "manager manager 1 1"
+is "back to staff" "$(role 01 "${U}04" staff manager)" "staff"
+
+echo "-- time off"
+D=$(q "select ((now() at time zone 'America/New_York')::date + 20)")
+day() { echo "(('$D'::date + $1)::timestamp at time zone 'America/New_York')"; }
+off() { ask "$1" "public.zella_request_time_off('$A','$2',$(day "$3"),$(day "$4"),'Family visit') is not null"; }
+is "a team member asks for themselves only; a viewer and a stranger can't" "$(off 04 "$SM" 0 1) $(off 05 "$SM" 0 1) $(off 09 "$SM" 0 1) $(off 04 "$ST" 0 3)" "NOT_ALLOWED NOT_ALLOWED NOT_ALLOWED t"
+is "those who decide are told, one by one, never the team, and never the reason" "$(q "select count(*) || ' ' || count(*) filter (where user_id is null or user_id in ('${U}04','${U}05','${U}07')) || ' ' || count(*) filter (where body like '%Family%') from public.staff_notifications where business_id = '$A' and kind = 'time_off_request'")" "3 0 0"
+is "it waits, nothing is blocked, the owner is told" "$(page 03 time_off_waiting) $(q "select count(*) from public.blocked_times where staff_id = '$ST'") $(q "select count(*) from public.staff_notifications where business_id = '$A' and kind = 'time_off_request' and user_id = '${U}01'")" "1 0 1"
+is "not the same days twice" "$(off 04 "$ST" 2 5)" "TIME_OFF_OVERLAPS"
+is "another person's request isn't a team member's to read" "$(q "delete from public.time_off_requests where staff_id = '$SN'")$(ask 07 "jsonb_array_length(public.zella_time_off_list('$A') -> 'requests')") $(ask 04 "jsonb_array_length(public.zella_time_off_list('$A') -> 'requests')")" "0 1"
+RQ=$(q "select id from public.time_off_requests where staff_id = '$ST'")
+is "a team member doesn't approve" "$(ask 04 "public.zella_decide_time_off('$RQ', true)") $(ask 09 "public.zella_decide_time_off('$RQ', true)")" "NOT_ALLOWED NOT_ALLOWED"
+is "a manager approves, once" "$(ask 03 "public.zella_decide_time_off('$RQ', true)") $(ask 03 "public.zella_decide_time_off('$RQ', false)")" "approved ALREADY_DECIDED"
+is "whole days are whole days, and the person is told the right last day" "$(q "select all_day from public.blocked_times where staff_id = '$ST'") $(q "select body from public.staff_notifications where user_id = '${U}04' and kind = 'time_off_decision'")" "t Theo Example: $(q "select to_char('$D'::date, 'Mon FMDD') || ' to ' || to_char('$D'::date + 2, 'Mon FMDD')")"
+is "the reason is for managers and the person" "$(ask 07 "public.zella_time_off_list('$A') #>> '{approved,0,reason}'")|$(ask 03 "public.zella_time_off_list('$A') #>> '{approved,0,reason}'")" "|Family visit"
+is "a manager's own entry is approved at once, and the person told" "$(off 03 "$SN" 0 1) $(q "select status from public.time_off_requests where staff_id = '$SN'") $(q "select count(*) from public.staff_notifications where user_id = '${U}07' and title = 'Time off added'")" "t approved 1"
+is "how many appointments it moves is said before" "$(q "select public.zella_time_off_affects('$A','$SM', now(), now() + interval '5 days')")" "1"
+BL=$(q "select id from public.blocked_times where staff_id = '$SN'")
+is "removed by a manager only, and never another business's" "$(ask 04 "public.zella_time_off_remove('$A','$BL')") $(ask 09 "public.zella_time_off_remove('$B','$BL')") $(ask 03 "public.zella_time_off_remove('$A','$BL')") $(q "select count(*) from public.blocked_times where id = '$BL'") $(q "select status from public.time_off_requests where staff_id = '$SN'")" "NOT_ALLOWED NOT_FOUND removed 0 cancelled"
+off 07 "$SN" 30 31 > /dev/null; RN=$(q "select id from public.time_off_requests where staff_id = '$SN' and status = 'pending'")
+is "a waiting request is withdrawn by the person, not by another team member" "$(ask 04 "public.zella_time_off_remove('$A','$RN')") $(ask 07 "public.zella_time_off_remove('$A','$RN')")" "NOT_ALLOWED withdrawn"
+q "insert into public.blocked_times (business_id, title, start_time, end_time, staff_id, source) values ('$A','Lunch', now() + interval '1 day', now() + interval '25 hours', '$SM', null)" > /dev/null; LU=$(q "select id from public.blocked_times where title = 'Lunch' and business_id = '$A'")
+is "an hour blocked in the calendar isn't time off" "$(ask 03 "(select count(*) from jsonb_array_elements(public.zella_time_off_list('$A') -> 'approved') x where x ->> 'id' = '$LU')") $(ask 03 "public.zella_time_off_remove('$A','$LU')")" "0 NOT_FOUND"
+# two people at once: one session holds the person's row, both ask for the same days
+for i in 1 2; do "${PD[@]}" -c "begin; $(as "${U}03") select public.zella_request_time_off('$A','$SM',$(day 40),$(day 42),null); select pg_sleep(0.7); commit" > "/tmp/zstaff_$$_$i" 2>&1 & done; wait
+is "two managers at once: one entry" "$(cat /tmp/zstaff_$$_* | grep -c TIME_OFF_OVERLAPS) $(q "select count(*) from public.blocked_times where staff_id = '$SM' and source = 'time_off'")" "1 1"; rm -f /tmp/zstaff_$$_*
+
+echo "-- leaving"
+gone() { ask "$1" "public.zella_staff_deactivate('$A','$2',$3,$4)"; }
+is "a manager deactivates, but doesn't take access away; nobody removes themselves" "$(gone 04 "$SM" false null) $(gone 03 "$ST" true null) $(ask 02 "public.zella_staff_link('$A','$SM','${U}02')")$(gone 02 "$SM" true null)" "NOT_ALLOWED NOT_ALLOWED NOT_YOURSELF"
+is "with their access: their appointments are counted and go to Tasks" "$(gone 01 "$SN" true "'${U}03'") $(q "select is_active from public.staff_members where id = '$SN'") $(q "select status from public.business_members where business_id = '$A' and user_id = '${U}07'") $(q "select count(*) from public.crm_tasks where business_id = '$A' and title like 'Reschedule%'")" "1 f suspended $(q "select count(*) from public.appointments where business_id = '$A' and conflict_note is not null")"
+is "once" "$(gone 01 "$SN" false null)" "ALREADY_INACTIVE"
+is "a team member no longer sees them, a manager does, without access" "$(ask 04 "(select count(*) from jsonb_array_elements(public.zella_staff_page('$A') -> 'people') x where x ->> 'id' = '$SN')") $(ask 03 "(select concat_ws(' ', x ->> 'is_active', x ->> 'role') from jsonb_array_elements(public.zella_staff_page('$A') -> 'people') x where x ->> 'id' = '$SN')")" "0 false"
+o=$(q "delete from public.business_members where business_id = '$A' and user_id = '${U}04'"); is "a member who goes leaves the schedule in place" "$(grep -c ERROR <<< "$o") $(q "select (user_id is null)::text from public.staff_members where id = '$ST'")" "0 true"
+o=$(q "delete from public.businesses where id = '$B'"); is "a business with people still deletes" "$(grep -m1 ERROR <<< "$o")$(q "select count(*) from public.staff_members where id = '$SB'")" "0"
+pcy_drift "create or replace function public.zella_staff_mine(p_business_id uuid) returns uuid language sql stable security definer set search_path = public as 'select null::uuid'"
+pcy_end

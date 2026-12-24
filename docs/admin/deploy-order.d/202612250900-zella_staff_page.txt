@@ -1,0 +1,3 @@
+# The Staff page (D-383): a person on the schedule and their sign in are one person, time off is asked for and approved, and the owner changes roles.
+# Before the web app that shows the page. Uses production's functions only, so in any order with the other files.
+sql: sql/zella_staff_page.sql
