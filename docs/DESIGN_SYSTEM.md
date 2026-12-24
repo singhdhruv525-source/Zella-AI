@@ -20,7 +20,7 @@ own templates and keep their own colours. Never write a colour anywhere else.
 
 | Role | Token | Value | Use |
 | --- | --- | --- | --- |
-| Paper | `--zella-bg` | `#FAFAF7` | The page behind cards |
+| Paper | `--zella-bg` | `#FFFFFF` | The page behind cards: white, as the cards are (D-386); a card is set apart by its line and shadow |
 | White | `--zella-card`, `--zella-sidebar` | `#FFFFFF` | Cards, sidebar, dialogs |
 | Mist | `--zella-subtle`, `--zella-alt` | `#F1F2F4`, `#F7F8F9` | Quiet fills, table heads, icon squares |
 | Midnight | `--zella-primary`, `--zella-text` | `#0B0F1A` | The main action, text, the leading chart series |

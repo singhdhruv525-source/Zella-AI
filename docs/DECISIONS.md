@@ -374,6 +374,7 @@ Not found (no record anywhere).
 | [D-383](#d-383) | 24 Dec 2026 | Decided (built, not deployed) | The Staff page is the UI Kit's Users list, and one person is the kit's Profile page | REQ-CRM-23 |
 | [D-384](#d-384) | 24 Dec 2026 | Decided (built, not applied) | An opt out holds for every record in the business with the same number or address, in sending too | `sql/zella_shared_opt_outs.sql`; ARCHITECTURE §18.4b |
 | [D-385](#d-385) | 24 Dec 2026 | Decided (built, not deployed) | Settings has eight tabs across the top, no second sidebar, with what a setting does beside it | `web/src/settings/crm/`; ARCHITECTURE §18.4b |
+| [D-386](#d-386) | 25 Dec 2026 | Decided (built, not deployed) | The page behind the cards is white, not cream | `web/src/styles/tokens.css` `--zella-bg`; DESIGN_SYSTEM colours |
 
 ## Each decision
 
@@ -3188,3 +3189,10 @@ the UI Kit's settings cards, with what a setting does beside it (the public prof
 invoices are on Billing (D-379, built 25 Dec 2026); their older pages still open by their addresses; team and access are on Staff (D-383), voice and call rules on the receptionist's page (D-380), profile,
 password, appearance and help in the menu under the picture. Pages that only said "not available yet" are gone. Every old address still opens.
 _(24 Dec 2026; Decided; rules: UX-1, UX-3, UX-11; mock-ups `/dev/mockups/settings-business`, `-hours`, `-services`, `-phone`, `-customers`, `-integrations`, `-notifications`, `-security`; built, not deployed)_
+
+### D-386
+
+**The page is white (owner, 25 Dec 2026).** Seeing the built Billing page: "Make the dashbord also white its cream rn". The page behind the cards (`--zella-bg`) goes from
+cream `#FAFAF7` to white `#FFFFFF`. It is one token, so the CRM, the admin dashboard and the sign in and sign up pages all change; the dark look is not touched. A card is still
+set apart by its line and its shadow.
+_(25 Dec 2026; Decided; rules: UX-16 to UX-19; `web/tests/kitLook.test.mjs`; built, not deployed)_
