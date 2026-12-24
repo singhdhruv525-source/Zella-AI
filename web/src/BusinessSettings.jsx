@@ -11,6 +11,7 @@ import { makeTerm } from "./businessWorkspace";
 import { moduleName } from "./industryModules";
 import { DATA_RIGHTS_ROLES, DataRightsList } from "./BusinessDataRights";
 import { emergencyFact } from "./emergencyPolicy.js";
+import { receptionistName } from "./receptionistName.js";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 import { HoursSection } from "./BusinessHours";
 import { AccessPage, ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
@@ -19,14 +20,12 @@ import TextingRegistrationCard from "./settings/TextingRegistrationCard";
 import SupportAccessPanel from "./settings/SupportAccessPanel";
 import { TeamPage } from "./BusinessTeam";
 import DeleteAccount from "./settings/DeleteAccount";
-import { KnowledgePage } from "./BusinessKnowledge";
 import { RecordSettingsPage } from "./BusinessRecords";
 import { IntegrationsPage, LeadSourcesPage, ReportsPage } from "./BusinessMore";
 import { AutomationsPage } from "./BusinessControls";
 import { TableSetup } from "./BusinessTables";
-import { ReceptionistEditor } from "./BusinessReceptionist";
+import { BookingRules } from "./siva/BookingRules";
 import { LanguagePanel } from "./settings/LanguagePanel";
-import { VoicePanel } from "./settings/VoicePanel";
 import { CrossSellPanel } from "./settings/CrossSellPanel";
 import { MessagesPage } from "./messages/MessagesPage";
 import { SendingFailed } from "./messages/SendingFailed";
@@ -367,14 +366,9 @@ function ReceptionistOverview({ w }) {
   );
 }
 
-function ReceptionistEdit({ w, onNotice }) {
-  const state = useAgent(w);
-  return (
-    <LoadState state={state}>{(d) => (d.agent
-      ? <><ReceptionistEditor workspace={w} agent={d.agent} onNotice={onNotice} stacked />
-        <VoicePanel businessId={w.id} /></>
-      : <Empty title="No AI receptionist yet" />)}</LoadState>
-  );
+// how the receptionist sounds and answers is changed on its own page (D-380), so there is one place for it
+function OnItsPage({ w, onGo, title, detail, to = "receptionist" }) {
+  return <LinkRows rows={[{ title, detail, label: `Open ${receptionistName(w)}`, onClick: () => onGo(to) }]} />;
 }
 
 function ConfigFacts({ w, onGo, pick }) {
@@ -389,7 +383,7 @@ function ConfigFacts({ w, onGo, pick }) {
           <Card title="Current settings" sub="What the AI receptionist does right now (the live version).">
             <Facts rows={pick(rules, d.config ?? {}, emergencyPolicy)} />
           </Card>
-          <LinkRows rows={[{ title: roleIn(w, MANAGE) ? "Change these" : "See all of them", detail: "Voice and personality: instructions, after hours, hand over and emergencies", onClick: () => onGo("settings/receptionist/voice") }]} />
+          <LinkRows rows={[{ title: roleIn(w, MANAGE) ? "Change these" : "See all of them", detail: "Transfers, after hours and what it must never say or do", onClick: () => onGo("receptionist?tab=rules") }]} />
         </>
       );
     }}</LoadState>
@@ -402,20 +396,11 @@ const callHandling = (r) => [["After hours", { take_message: "Takes a message an
 const escalation = (r, emergencyPolicy) => [["Emergencies", emergencyFact(r, emergencyPolicy)],
   ["Fallback number", r.fallback_number ?? "Not set"], ["Failed transfer", "Takes a message and creates a callback; never says it connected you"], ["Nobody available", "Creates a callback for the team"]];
 
-function Booking({ w, onGo }) {
-  const state = useAgent(w);
-  return (
-    <LoadState state={state}>{(d) => (
-      <>
-        <Card title="Booking by phone" sub="The AI receptionist only offers times the calendar shows as free and never says booked until the calendar confirms.">
-          <Facts rows={[["Can book", (d.config?.capabilities ?? []).includes?.("book_appointments") ? "Yes" : "Set by your setup"],
-            ["Rules", d.config?.appointment_rules ? JSON.stringify(d.config.appointment_rules).slice(0, 200) : "Your opening hours, team hours and blocked times"]]} />
-        </Card>
-        <LinkRows rows={[{ title: "Hours and holidays", detail: "Business profile", onClick: () => onGo("settings/profile/hours") }, { title: "Team availability", detail: "Team and access", onClick: () => onGo("settings/team/availability") }]} />
-        <Needs title="Minimum notice, buffers and appointment types aren't editable yet." have="Booking uses your hours, each person's working hours and blocked times, and prevents double booking." />
-      </>
-    )}</LoadState>
-  );
+function Booking({ w, onGo, onNotice }) {
+  return (<>
+    {roleIn(w, LEAD) ? <BookingRules businessId={w.id} onNotice={onNotice} /> : <Banner tone="warn">Only an owner, admin or manager can see the booking rules.</Banner>}
+    <LinkRows rows={[{ title: "Hours and holidays", detail: "Business profile", onClick: () => onGo("settings/profile/hours") }, { title: "Team availability", detail: "Team and access", onClick: () => onGo("settings/team/availability") }]} />
+  </>);
 }
 
 function AiTesting({ w }) {
@@ -1015,16 +1000,16 @@ function registry(w) {
     ] },
     { key: "receptionist", label: "AI receptionist", icon: "record_voice_over", items: [
       page("overview", "AI receptionist overview", () => <ReceptionistOverview w={w} />, "status phone version"),
-      page("voice", "Voice and personality", (c) => only(lead, <ReceptionistEdit w={w} onNotice={c.onNotice} />), "greeting tone personality instructions voice language"),
+      page("voice", "Voice and personality", (c) => only(lead, <OnItsPage w={w} onGo={c.onGo} title="Voice, greeting and tone" detail="How your AI receptionist sounds to callers" />), "greeting tone personality instructions voice language"),
       page("languages", "Languages", (c) => <LanguagePanel w={w} onGo={c.onGo} />, "language spanish hindi french multilingual greeting support"),
       page("services", "Services", () => <ServicesPanel w={w} />, "services prices duration length menu treatments book"),
-      page("knowledge", "Business knowledge", (c) => <KnowledgePage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "faq policies questions answers"),
+      page("knowledge", "Business knowledge", (c) => <OnItsPage w={w} onGo={c.onGo} to="knowledge" title="Knowledge base" detail="Unanswered questions and approved answers" />, "faq policies questions answers"),
       page("website", "Website knowledge sources", () => <WebsiteSources w={w} />, "website crawl sitemap pages read approve"),
       page("calls", "Call handling", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r) => callHandling(r)} />, "after hours transfer message callback missed"),
       page("escalation", "Escalation and fallback", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r, _config, policy) => escalation(r, policy)} />, "emergency human handoff voicemail fallback"),
-      page("booking", "Appointment booking", (c) => <Booking w={w} onGo={c.onGo} />, "book schedule notice duration"),
+      page("booking", "Appointment booking", (c) => <Booking w={w} onGo={c.onGo} onNotice={c.onNotice} />, "book schedule notice duration"),
       page("testing", "AI testing", () => <AiTesting w={w} />, "test scenarios validation"),
-      page("versions", "Version history", (c) => only(lead, <ReceptionistEdit w={w} onNotice={c.onNotice} />), "versions restore"),
+      page("versions", "Version history", (c) => only(lead, <OnItsPage w={w} onGo={c.onGo} to="receptionist?tab=versions" title="Versions" detail="What was published, by whom, and Restore" />), "versions restore"),
     ] },
     { key: "phone", label: "Phone system", icon: "call", items: [
       page("numbers", "Phone numbers", () => <PhoneNumbers w={w} />, "number provider routing"),

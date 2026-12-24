@@ -89,10 +89,9 @@ export const NAV_ITEMS = [
     { id: "dispatch", label: "Dispatch", icon: "local_shipping", page: "dispatch", capability: "dispatch", capabilityRequired: true },
   ] },
 
-  { id: "ava", group: "ai", label: (term, receptionist) => receptionist, icon: "record_voice_over", pages: [
-    { id: "receptionist", label: "Voice and setup", icon: "settings_voice", page: "receptionist", module: AI, roles: LEAD_ROLES },
+  { id: "ava", group: "ai", label: (term, receptionist) => receptionist, icon: "record_voice_over", ownTabs: true, pages: [
+    { id: "receptionist", label: (term, receptionist) => receptionist, icon: "record_voice_over", page: "receptionist", module: AI, roles: LEAD_ROLES },
     { id: "knowledge", label: "Knowledge base", icon: "menu_book", page: "knowledge", module: AI },
-    { id: "call-rules", label: "Call handling rules", icon: "alt_route", settings: "receptionist/calls", module: AI, roles: LEAD_ROLES },
   ] },
   { id: "automations", group: "ai", label: "Automations", icon: "bolt", pages: [
     { id: "automations", label: "Automations", icon: "bolt", page: "automations", module: "automations", roles: LEAD_ROLES },

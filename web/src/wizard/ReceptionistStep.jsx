@@ -62,7 +62,7 @@ function VoiceField({ value, onChange, voice, businessId }) {
   const note = unusedVoiceNote(chosen, data.provider);
   return (
     <Field label="Voice" labelId={labelId} hint={note ?? (chosen ? `${voiceLabel(chosen)}. Every approved voice, on every plan. The owner can change it later in Settings.` : "Every approved voice, on every plan. Press play to hear a sample. Voices in the chosen language come first. The owner can change it later.")}>
-      <VoiceSelect value={value.voiceId} onChange={(e) => onChange({ ...value, voiceId: e.target.value })} choices={choices}
+      <VoiceSelect showProvider value={value.voiceId} onChange={(e) => onChange({ ...value, voiceId: e.target.value })} choices={choices}
         languages={languagesOf(value.language)} defaultName={defaultName} defaultId={data.default_voice_id} labelledBy={labelId} businessId={businessId} />
     </Field>
   );
