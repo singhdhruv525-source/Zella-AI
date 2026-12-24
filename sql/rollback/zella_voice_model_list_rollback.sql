@@ -14,7 +14,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare
   sig constant text := 'public.zella_assistant_config(uuid)';
-  v_mine constant text := '6e2b144629b2d5b9adae64d2f0700e98';
+  v_mine constant text := '2762d5fcc3bf27ede5652f1e71171d46';
   a record; v_have text;
 begin
   if to_regclass('public.zella_function_archive') is null then return; end if;

@@ -17,6 +17,9 @@
 #                   apply 400 files again. Whoever set it drops them: tests/lib/build_live.sh --drop-states <prefix>
 #   ZLIVE_BUSINESSES=1: <db> itself, never a template, gets tests/lib/live_businesses.sql, so a test's businesses go live as a
 #                   real one does, with a fallback number (tests/lib/own_state.sh sets it for its part on production now)
+#   ZLIVE_PENDING="<name> ..." (a suite that found a gap on production now, while its fix waits in docs/admin/deploy-order.d): each named
+#                   file that isn't in sql/MANIFEST yet is applied to the finished copy of production now, never to the template or a past
+#                   state, and named on stderr, so nobody reads the result as production's own. Applied and in the manifest: nothing to do.
 #   ZLIVE_PLANT=<file.sql> (a planted fault, tests/lib/plant.sh): run on the finished copy of production now, never on
 #                   the template or a past state, to show that a suite's checks on production now can fail.
 set -uo pipefail
@@ -41,6 +44,7 @@ if [ "${1:-}" = --drop-states ]; then   # only databases with this prefix, a num
 fi
 DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
+[[ "${ZLIVE_PENDING:-}" =~ ^[[:space:]]*(zella_[a-z0-9_]+([[:space:]]+|$))*$ ]] || { echo "build_live: ZLIVE_PENDING takes names of files in sql/ (zella_ and small letters, digits, _), not '$ZLIVE_PENDING'" >&2; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" template || exit 1   # it may build a template in place
 #   ZPG_COLLATION=icu:<locale> (sql/baseline/restore.sh; default C) builds with that default collation, as production
 #   sorts text; its default template is then zlive_icu_<locale>, and the collation is part of the template's fingerprint.
@@ -194,6 +198,11 @@ fi
 drop "$DB"
 out=$("${P[@]}" -d postgres -c "create database \"$DB\" template $TPL" 2>&1) || { echo "build_live: copy failed: $(why "$out" $?)" >&2; exit 1; }
 zrec "$DB" || exit 1
+for n in ${ZLIVE_PENDING:-}; do
+  awk -v n="$n" '$1 == n { found = 1 } END { exit !found }' "$REPO/sql/MANIFEST" && continue
+  out=$("${P[@]}" -d "$DB" -f "$REPO/sql/$n.sql" 2>&1) || { echo "build_live: the pending $n did not apply: $(why "$out" $?)" >&2; exit 1; }
+  "$REPO/tests/lib/pending_note.sh" "$n" >&2
+done
 live_businesses || exit 1
 if [ -n "${ZLIVE_PLANT:-}" ]; then
   out=$("${P[@]}" -d "$DB" -f "$ZLIVE_PLANT" 2>&1) || { echo "build_live: the planted fault did not apply: $(why "$out" $?)" >&2; exit 1; }

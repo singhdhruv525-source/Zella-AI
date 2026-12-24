@@ -17,7 +17,7 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 MIG="$REPO/sql/zella_voice_model_list.sql"; RB="$REPO/sql/rollback/zella_voice_model_list_rollback.sql"
-LIVE=36ba71051bc6382c08e782d0a9754e20; MINE=6e2b144629b2d5b9adae64d2f0700e98
+LIVE=6d603e06934a166a52d2d3be94b254ea; MINE=2762d5fcc3bf27ede5652f1e71171d46
 cfg() { q "select md5(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure))"; }
 apply() { "${P[@]}" -d "$DB" -f "$1" 2>&1; }
 set_setting() { q "insert into platform_settings (key, value) values ('$1', '$2'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null; }
