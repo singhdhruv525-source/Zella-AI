@@ -3425,7 +3425,7 @@ flowchart TD
 | REQ-MC-10 | **Immediate missed-call text** (default on, where messaging consent and preferences allow): "Hi, this is {{business_name}}. Sorry we missed your call. We can help you shortly. How can we assist?" (editable, REQ-MSG-06). Once per missed-call follow-up. |
 | REQ-MC-11 | **Before the first callback**, the system verifies: the call was genuinely missed; any voicemail the caller left hasn't already resolved the request; no staff member has already returned the call; the caller is eligible (consent, suppression, spam). |
 | REQ-MC-12 | **Withheld or anonymous number:** no automated callback and no attempt to identify the caller. Staff get a notification or task: "Anonymous caller missed at {time}". |
-| REQ-MC-13 | **Spam before every callback:** high-risk spam is blocked or handled by the spam policy. Medium-risk or uncertain calls get **no automatic callback** and go to a staff review queue. A spam classification can never start outbound contact. |
+| REQ-MC-13 | **Spam before every callback:** high-risk spam is blocked or handled by the spam policy. Medium-risk or uncertain calls get **no automatic callback** and go to a staff review queue. A spam classification can never start outbound contact. Built, pending: `sql/zella_spam_hold.sql` (§18.4b). |
 | REQ-MC-14 | When both attempts fail: callback status "needs a person", a staff task, and the full attempt history on the timeline. |
 
 ---
@@ -5483,8 +5483,19 @@ sidebar. Under 1024 px the list comes first and a call opens over it. What is op
 - **The steps on an open call** are only what is saved: who answered, whether passing it on worked, the message taken, the tries.
 - Lists never show a phone number. A call is offered only once the person's own wishes (do not call, do not contact) are known.
 - **Spam** is the review queue of Spam protection, calls only, for an owner, Admin or manager. Mark as spam and Not spam go through
-  `zella_call_mark_spam` (pending): audited; marking cancels the call's open callbacks and the number's automatic ones, and blocks
-  nobody; Not spam starts no contact (REQ-MC-13). Until it is applied Mark as spam is hidden, and Not spam uses `zella_spam_review`.
+  `zella_call_mark_spam` (pending): audited; marking cancels the call's open callbacks and the same person's shared missed call one, and
+  blocks nobody; Not spam starts no contact (REQ-MC-13). Until it is applied Mark as spam is hidden, and Not spam uses `zella_spam_review`.
+- **A flagged call waits for a person** (REQ-MC-13; `sql/zella_spam_hold.sql`, pending). Held: automatic contact the flagged call caused.
+  That is the call's own callback, the missed call callback the same person's calls from that number share, and, for a lead a phone call
+  made, its callback and its welcome, follow up and win back messages. What another customer on the same phone asked for is never held
+  (D-235). It is enforced when the callback or message is made, when it is claimed, and just before dialing.
+  - The callback stays open in To do, automatic calling off, with a note why. The text after failed tries and the lead messages are skipped.
+  - A callback a person on the team asks for works as before, by Zella Voice too, unless the call it is for is confirmed or blocked spam.
+  - Only Not spam ends it: Resolved or Under review don't. A person's latest Not spam covers what was flagged before it; a later flag holds again.
+  - Not spam starts nothing. The held callback stays with the team, automatic calling off: they call, or schedule one. The caller's next missed
+    call is handled as usual.
+- **Who may read a call is asked once for each business** (`calls_view`, `sql/zella_calls_view_fast.sql`, pending), by the same functions, not
+  once for each call. The view stays `security_barrier` and not `security_invoker`. A new access rule must be asked the same way.
 
 | Shown | From |
 |---|---|
