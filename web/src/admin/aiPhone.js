@@ -243,7 +243,7 @@ export function receptionistChips(agents) {
 const GROUPS = [
   ["Calls and AI", ["calls_live", "call_intel_live", "knowledge_ai_live", "voice_samples_live", "vapi_deletion_live", "call_reconcile_live"]],
   ["Phone", ["number_orders_enabled", "setup_test_calls_live", "provider_checks_live"]],
-  ["Texts and email", ["sms_live", "email_live", "reviews_live", "review_ai_live", "spam_workflow_live", "spam_ai_live"]],
+  ["Texts and email", ["sms_live", "email_live", "reviews_live", "review_ai_live", "text_suggestions_live", "spam_workflow_live", "spam_ai_live"]],
 ];
 const SWITCH_HELP = {
   setup_test_calls_live: "Test calls to a business's own number during setup. Every call is logged.",

@@ -169,9 +169,9 @@ test("the CRM team page refuses a Canadian phone before saving, as the wizard do
   assert.equal(staffPhoneProblem("+442071234567", "+442071234567"), "", "an unchanged saved non US phone is kept");
   assert.notEqual(staffPhoneProblem("+442071234567"), "", "a new non US phone is refused");
   assert.notEqual(staffPhoneProblem("?512 55"), "", "a half typed number is refused");
-  const crm = src("BusinessTeam.jsx");
-  assert.match(crm, /import \{[^}]*\bstaffPhoneProblem\b[^}]*\} from "\.\/wizard\/teamStep\.js"/);
-  assert.match(crm, /const phoneProblem = staffPhoneProblem\(form\.phone, member\?\.phone \?\? ""\);\s*if \(phoneProblem\) return setError\(`Phone: \$\{phoneProblem\}`\);/);
+  const crm = src("staff/Panels.jsx");
+  assert.match(crm, /import \{[^}]*\bstaffPhoneProblem\b[^}]*\} from "\.\.\/wizard\/teamStep\.js"/);
+  assert.match(crm, /phone === null \|\| \(!kept && staffPhoneProblem\(phone, person\?\.phone \?\? ""\)\) \? "Enter a US phone number\."/);
   assert.doesNotMatch(crm, /validatePhone/, "the any country check is gone from the team page");
 });
 

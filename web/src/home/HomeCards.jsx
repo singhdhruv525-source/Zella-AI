@@ -38,28 +38,32 @@ async function namesOf(ids) {
 
 // ---------- Page title row ----------
 const shortDay = (date, year) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
-export const rangeWords = ({ from, to }, today) => (from === to ? (from === today ? `Today, ${shortDay(from)}` : shortDay(from, true)) : `${shortDay(from, from.slice(0, 4) !== to.slice(0, 4))} to ${shortDay(to, true)}`);
+export const rangeWords = (range, today) => (range ? daysWords(range, today) : "All dates");
+const daysWords = ({ from, to }, today) => (from === to ? (from === today ? `Today, ${shortDay(from)}` : shortDay(from, true)) : `${shortDay(from, from.slice(0, 4) !== to.slice(0, 4))} to ${shortDay(to, true)}`);
 const toDate = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };   // the picker draws plain calendar days
 const toStr = (d) => todayInput(deviceZone(), d);
 
 // The days Home shows: a preset, or any days picked in the calendar (one day is a single tap, then Apply).
-export function DateRangePicker({ range, today, onChange, wide }) {
+// all: also "All dates", a null range (Calls and Messages).
+export function DateRangePicker({ range, today, onChange, wide, all }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(undefined);
+  const words = range ? rangeWords(range, today) : "All dates";
   const choose = (next) => { onChange(next); setOpen(false); };
   return (
     <Popover open={open} onOpenChange={(o) => { setOpen(o); setDraft(undefined); }}>
-      <PopoverTrigger asChild><Button variant="outline" aria-label={`Days shown: ${rangeWords(range, today)}. Change`}><Icon name="calendar_today" size="sm" />{rangeWords(range, today)}</Button></PopoverTrigger>
+      <PopoverTrigger asChild><Button variant="outline" aria-label={`Days shown: ${words}. Change`}><Icon name="calendar_today" size="sm" />{words}</Button></PopoverTrigger>
       <PopoverContent align={wide ? "end" : "start"} className="zv tw:max-h-[80dvh] tw:w-auto tw:overflow-y-auto tw:p-0">
         <div className="tw:flex tw:flex-col tw:sm:flex-row">
           <div className="tw:flex tw:flex-row tw:flex-wrap tw:gap-1 tw:border-b tw:border-border tw:p-2 tw:sm:flex-col tw:sm:border-e tw:sm:border-b-0">
-            {RANGES.map(([key, label]) => { const r = presetRange(key, today); const on = r.from === range.from && r.to === range.to; return <Button key={key} variant={on ? "secondary" : "ghost"} aria-pressed={on} className="tw:justify-start" onClick={() => choose(r)}>{label}</Button>; })}
+            {all && <Button variant={range ? "ghost" : "secondary"} aria-pressed={!range} className="tw:justify-start" onClick={() => choose(null)}>All dates</Button>}
+            {RANGES.map(([key, label]) => { const r = presetRange(key, today); const on = r.from === range?.from && r.to === range?.to; return <Button key={key} variant={on ? "secondary" : "ghost"} aria-pressed={on} className="tw:justify-start" onClick={() => choose(r)}>{label}</Button>; })}
           </div>
           <div>
-            <Calendar mode="range" numberOfMonths={wide ? 2 : 1} defaultMonth={toDate(wide ? addDays(`${range.to.slice(0, 8)}01`, -1) : range.to)} selected={draft ?? { from: toDate(range.from), to: toDate(range.to) }}
+            <Calendar mode="range" numberOfMonths={wide ? 2 : 1} defaultMonth={toDate(wide ? addDays(`${(range?.to ?? today).slice(0, 8)}01`, -1) : range?.to ?? today)} selected={draft ?? (range ? { from: toDate(range.from), to: toDate(range.to) } : undefined)}
               onSelect={(_, day) => setDraft((d) => (d?.from && !d.to && day >= d.from ? { from: d.from, to: day } : { from: day, to: undefined }))} />
             <div className="tw:flex tw:justify-end tw:border-t tw:border-border tw:p-2">
-              <Button disabled={!draft?.from} onClick={() => choose({ from: toStr(draft.from), to: toStr(draft.to ?? draft.from) })}>{draft?.from ? `Show ${rangeWords({ from: toStr(draft.from), to: toStr(draft.to ?? draft.from) }, today)}` : "Pick a day or days"}</Button>
+              <Button disabled={!draft?.from} onClick={() => choose({ from: toStr(draft.from), to: toStr(draft.to ?? draft.from) })}>{draft?.from ? `Show ${rangeWords({ from: toStr(draft.from), to: toStr(draft.to ?? draft.from) }, today)}` : "Choose a day or days"}</Button>
             </div>
           </div>
         </div>
@@ -130,7 +134,7 @@ function HomeCard({ title, description, action, children, className = "", natura
 const Stale = ({ show, retry }) => (show ? <p role="status" className="tw:mb-2 tw:text-xs tw:text-muted-foreground">Couldn't refresh just now; showing the last answer. <button type="button" className="tw:font-medium tw:text-primary tw:underline" onClick={retry}>Try again</button></p> : null);
 
 const SHOWN = 6;
-// Calls and messages a person should handle, in one list. The callers waiting, overdue tasks and spam come from the same
+// Calls and messages that need a person, in one list. The callers waiting, overdue tasks and spam come from the same
 // reads as the notification bell (signals), so the two always agree; the rest is read here, each source on its own.
 export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, refresh, can, onGo }) {
   const id = workspace.id;
@@ -138,7 +142,7 @@ export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, r
     const week = iso(new Date(Date.now() - 7 * 864e5));
     const parts = await Promise.allSettled([
       rowsOf(callbacksOverdue(supabase.from("callbacks").select("id, customer_id, reason, summary, due_at"), id, CB_CLOSED).order("due_at").limit(SHOWN)),
-      rowsOf(messagesWaiting(supabase.from("conversations").select("id, channel, subject, customer_id, handover_at"), id).order("handover_at").limit(SHOWN)),
+      rowsOf(messagesWaiting(supabase.from("conversations").select("id, channel, subject, customer_id, handover_at, last_inbound_at"), id).order("last_inbound_at").limit(SHOWN)),
       rowsOf(supabase.from("calls_view").select("id, customer_id, created_at, metadata").eq("business_id", id).eq("status", "missed").gte("created_at", week).order("created_at", { ascending: false }).limit(50)),
     ]);
     if (parts.every((p) => p.status === "rejected")) throw parts[0].reason;
@@ -151,7 +155,7 @@ export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, r
   const partial = data?.partial || signals.unavailable || status === "failed";
   const waitingFor = status === "loading" || signals.loading;
   return (
-    <HomeCard title="Needs attention" description="Calls and messages a person should handle" action={urgent > 0 ? <StatusBadge tone="danger">{`${urgent} urgent`}</StatusBadge> : null}>
+    <HomeCard title="Needs attention" description="Calls and messages that need a person" action={urgent > 0 ? <StatusBadge tone="danger">{`${urgent} urgent`}</StatusBadge> : null}>
       <Stale show={status === "stale"} retry={retry} />
       {partial && (rows.length || status !== "failed") ? <p role="status" className="tw:mb-2 tw:text-sm tw:text-muted-foreground">Some of this couldn't be checked just now. <button type="button" className="tw:font-medium tw:text-primary tw:underline" onClick={() => { retry(); signals.refresh?.(); }}>Try again</button></p> : null}
       {rows.length ? (
@@ -168,7 +172,7 @@ export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, r
         </ul>
       ) : status === "failed" ? <StateView state="error" title="Couldn't load what needs attention" onRetry={() => { retry(); signals.refresh?.(); }} />
         : waitingFor ? <StateView state="loading" />
-          : partial ? null : <StateView state="empty" title="Nothing needs you right now" detail={`Callers who ask for a person and messages ${receptionist} hands over show up here.`} />}
+          : partial ? null : <StateView state="empty" title="No items need attention" detail={`Callers who ask for a person and messages ${receptionist} hands over appear here.`} />}
       {rows.length ? <Button variant="outline" className="tw:mt-4 tw:w-full" onClick={() => onGo("attention")}>Open Needs attention</Button> : null}
     </HomeCard>
   );
@@ -204,7 +208,7 @@ export function AvaCard({ workspace, agent, name, phone, usage, stopped, refresh
   const usedOf = (u) => (u?.configured ? `${fmt(u.used)} of ${fmt(u.included)}` : "Starts with your first billing period");
   const row = ([k, v]) => <div key={k} className="tw:flex tw:min-h-10 tw:items-center tw:justify-between tw:gap-3 tw:py-2"><dt className="tw:text-muted-foreground">{k}</dt><dd className="tw:text-right tw:font-medium tw:tabular-nums">{v ?? "–"}</dd></div>;
   return (
-    <HomeCard natural title={`${name}, your receptionist`} description={agent.note || (phone ? `${agent.live ? "Answering on" : "Your number is"} ${phone}` : "No Zella Voice number connected yet")} action={<StatusBadge tone={agent.tone || "neutral"}>{agent.label}</StatusBadge>}>
+    <HomeCard natural title={`${name}, your receptionist`} description={agent.note || (phone ? `${agent.live ? "Answering on" : "Your number"} ${phone}` : "No Zella Voice number connected yet")} action={<StatusBadge tone={agent.tone || "neutral"}>{agent.label}</StatusBadge>}>
       {used !== null ? (
         <div className="tw:mb-2">
           <div className="tw:mb-2 tw:flex tw:justify-between tw:text-sm"><span>Minutes this period</span><span className="tw:tabular-nums">{fmt(minutes.used)} of {fmt(minutes.included)}</span></div>
@@ -286,7 +290,7 @@ export function ActivityCard({ workspace, refresh, receptionist, note }) {
         return { key: `call-${c.id}`, icon, text, at: c.created_at };
       }),
       ...convos.map((c) => ({ key: `message-${c.id}`, icon: c.channel === "email" ? "mail" : "sms", text: `${receptionist} replied by ${c.channel === "email" ? "email" : "text"} to ${nameOr(who(c.customer_id), "a contact")}`, at: c.last_message_at })),
-      ...people.map((p) => ({ key: `person-${p.id}`, icon: "person_add", text: `New lead: ${nameOr(personName(p), "someone without a name yet")}`, at: p.created_at })),
+      ...people.map((p) => ({ key: `person-${p.id}`, icon: "person_add", text: `New lead: ${nameOr(personName(p), "unnamed lead")}`, at: p.created_at })),
     ].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, SHOWN);
     return { rows, partial: parts.some((p) => p.status === "rejected") };
   }, `activity|${id}`, refresh);

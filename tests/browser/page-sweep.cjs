@@ -87,6 +87,15 @@ async function settingsLinks(p, prefix) {
   return [...new Set(await p.$$eval(`.zs-tree a[href^="${prefix}"]`, (els) => els.map((e) => e.getAttribute("href"))))];
 }
 
+// the CRM's Settings has no menu of its pages (D-385): every address of its registry, read from the source, that the role may open
+async function crmSettings(role) {
+  const src = require("node:fs").readFileSync(path.join(__dirname, "../../web/src/BusinessSettings.jsx"), "utf8");
+  const { settingsFor } = await import(path.join(__dirname, "../../web/src/settings/settingsAccess.js"));
+  const all = [...src.matchAll(/\{ key: "([a-z]+)", label: "[^"]+", icon: "[a-z_]+", items: \[\n([\s\S]*?)\n    \] \}/g)]
+    .map(([, key, body]) => ({ key, items: [...body.matchAll(/^      page\("([a-z-]+)"/gm)].map(([, k]) => ({ key: k })) }));
+  return settingsFor(role, all).flatMap((c) => c.items.map((i) => `/app/settings/${c.key}/${i.key}`));
+}
+
 async function crm(b, report) {
   const nav = await import(path.join(__dirname, "../../web/src/navigation/navConfig.js"));
   // each menu item holds its pages (navConfig.js); a page's own gates are on the page
@@ -103,9 +112,7 @@ async function crm(b, report) {
         report.push({ app: "crm", role, mode, page: item.page, allowed, ...r, roleLeak: !allowed && !r.unavailable });
       }
       if (role === "owner" || role === "viewer" || (role === "staff" && mode === "empty")) {
-        // the tree is read on a settings page that needs no data, so one page failing can't hide the others
-        await visit(p, errors, "/app/settings/me/appearance");
-        for (const href of await settingsLinks(p, "/app/settings/")) {
+        for (const href of await crmSettings(role)) {
           const r = await visit(p, errors, href);
           report.push({ app: "crm", role, mode, page: href.replace("/app/", ""), ...r });
         }

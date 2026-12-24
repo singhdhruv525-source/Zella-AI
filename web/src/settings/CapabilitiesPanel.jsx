@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, LoadState, Pill, Table, Toggle, useAsync } from "./SettingsKit";
-import { CALL_ACCESS_UNKNOWN, callAccessState } from "./callAccess";
 
 // Settings > Industry and workflows > What your business does. The kinds of work this business does (zella_capabilities):
 // the industry decides what's supported and what starts on; owners and admins switch the optional ones. Turning one
@@ -81,51 +80,5 @@ export function CapabilitiesPanel({ w, onReload }) {
         </>
       );
     }}</LoadState>
-  );
-}
-
-// Settings > Phone system > Call recording and privacy: who may read transcripts and recordings.
-export function CallContentAccess({ w }) {
-  const [attempt, setAttempt] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const state = useAsync(async () => {
-    const [{ data: b, error: e1 }, { data: sensitive, error: e2 }] = await Promise.all([
-      supabase.from("businesses").select("setup_data").eq("id", w.id).maybeSingle(),
-      supabase.rpc("zella_sensitive_industry", { p_business_id: w.id }),
-    ]);
-    if (e1) throw new Error(e1.message);
-    return { staff: Boolean(b?.setup_data?.privacy?.staff_read_call_content), sensitive: e2 ? null : Boolean(sensitive) };
-  }, [w.id, attempt]);
-  const canManage = ["owner", "admin"].includes(w.role);
-
-  async function change(next) {
-    setBusy(true); setError("");
-    const { error: e } = await supabase.rpc("zella_set_call_content_access", { p_business_id: w.id, p_staff: next });
-    setBusy(false);
-    if (e) { setError(friendlyError(e.message)); return; }
-    setAttempt((n) => n + 1);
-  }
-
-  return (
-    <LoadState state={state}>{(s) => (
-      <Card title="Who can read transcripts and play recordings" sub="Owners, admins and managers always can. Viewers never can.">
-        <Banner tone="error">{error}</Banner>
-        {callAccessState(s.sensitive) === "unknown" ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }} role="status">
-            <span className="zs-muted">{CALL_ACCESS_UNKNOWN}</span>
-            <button type="button" className="zs-btn sm" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
-          </div>
-        ) : s.sensitive ? (
-          <p className="zs-muted">Calls in your industry often include health, legal, financial or children's details, so staff can't be given access.</p>
-        ) : (
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <Toggle on={s.staff} label="Staff can read transcripts and play recordings" disabled={!canManage || busy} onChange={change} />
-            <span>Staff can read transcripts and play recordings</span>
-          </div>
-        )}
-        {!canManage && s.sensitive === false && <p className="zs-muted" style={{ marginTop: 10 }}>Only owners and admins can change this.</p>}
-      </Card>
-    )}</LoadState>
   );
 }

@@ -64,7 +64,7 @@ test("a failed follow up says why, like a failed reminder or social message", ()
 });
 
 test("both owner screens use them", () => {
-  const page = read("../src/BusinessAccess.jsx");
+  const page = read("../src/messages/SendingFailed.jsx");
   assert.match(page, /\{r\.label\}\{byChannel\(r\.channel\)\}/);
   assert.match(page, /failedReason\(r\)/);
   assert.doesNotMatch(page, /words\(r\.outcome \|\| r\.error/);

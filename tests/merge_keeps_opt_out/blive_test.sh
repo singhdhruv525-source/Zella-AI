@@ -39,7 +39,8 @@ coproc HOLD { exec "${PQ[@]}"; }
 hold() { local got=""; echo "select pg_advisory_unlock_all(); select pg_try_advisory_lock(hashtextextended('zella_test_db:' || '$1', 0));" >&"${HOLD[1]}"
   read -r -t 10 got <&"${HOLD[0]}"; read -r -t 10 got <&"${HOLD[0]}"; [ "$got" = t ]; }
 release() { local got=""; echo "select pg_advisory_unlock_all(); select 'x';" >&"${HOLD[1]}"; read -r -t 10 got <&"${HOLD[0]}"; read -r -t 10 got <&"${HOLD[0]}"; }
-run() { out=$(ZTEST_DB=$N ZPG_TEMPLATE=$TPL timeout 300 bash "$REPO/$1" 2>&1); rc=$?; }
+# (one base, so one run of the suite: without ZBASE it goes on to its next part, under other names)
+run() { out=$(ZBASE=past ZTEST_DB=$N ZPG_TEMPLATE=$TPL timeout 300 bash "$REPO/$1" 2>&1); rc=$?; }
 
 for s in tests/merge_keeps_opt_out/run.sh tests/consent_tie_opt_out/run.sh; do
   for n in "$N" "${N}_cw" "$TPL"; do

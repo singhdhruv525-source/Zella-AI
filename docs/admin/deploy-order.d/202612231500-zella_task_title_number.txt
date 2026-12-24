@@ -1,0 +1,2 @@
+# A task's title never holds a phone number. One trigger on crm_tasks; independent of the other pending files.
+sql: sql/zella_task_title_number.sql

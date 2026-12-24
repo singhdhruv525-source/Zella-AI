@@ -87,7 +87,8 @@ test("filter chips: Cartesia only, so the picker shows no provider filter", () =
 test("card words: traits, announcement, which voices have samples", () => {
   assert.equal(voiceTraits(CHOICES[2]), "English, Female");
   assert.equal(voiceTraits(CHOICES[0]), "");
-  assert.equal(selectedAnnouncement(CHOICES[2]), "Katie, Cartesia, English, female, selected");
+  assert.equal(selectedAnnouncement(CHOICES[2]), "Katie, English, Female, selected");
+  assert.equal(selectedAnnouncement(CHOICES[2], null, true), "Katie, Cartesia, English, female, selected", "the admin dashboard");
   assert.equal(selectedAnnouncement(null, "Katie"), "Zella Voice default, Katie, selected");
   assert.equal(canSample(CHOICES[2]), true); assert.equal(canSample(CHOICES[0]), false);
   assert.equal(canSample({ id: "cgSgspJ2msm6clMCkdW9", provider: "11labs" }), false);   // ElevenLabs: no samples (D-335)

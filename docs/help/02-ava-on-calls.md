@@ -1,5 +1,5 @@
 <!-- slug: ava-on-calls; topic: ava; audience: everyone; source: PRODUCT.md §7.1 and §7.2 -->
-# What Ava does on a call
+# What {receptionist} does on a call
 
 - **Answers every call** with the business's greeting and tells callers she is an AI receptionist.
 - **Answers questions** only from what the business taught her. If she doesn't know, she says so, takes a message, and
@@ -14,7 +14,7 @@
   transfer becomes a callback.
 - **Never takes card or bank details.** A caller who starts to give them is stopped politely and offered a secure way.
 - **Screens spam** before anything else happens.
-- Ava can answer in English or Spanish, in one of the approved voices (Katie is the default).
+- {receptionist} can answer in English or Spanish, in one of the approved voices (Katie is the default).
 
-The owner controls the greeting, the voice, when to transfer or take a message, things Ava must never say, after
+The owner controls the greeting, the voice, when to transfer or take a message, things {receptionist} must never say, after
 hours behaviour and what she knows, in Settings, AI receptionist.

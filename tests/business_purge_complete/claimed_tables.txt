@@ -20,6 +20,7 @@ knowledge_items | The worker only reads; the result has no row to go to
 meta_events | The worker only reads the lead from Meta; without the event nothing is saved
 review_sources | The worker only reads the reviews from Google; without the business nothing is saved
 website_pages | The worker only reads the business's website; the page has no row to go to
+text_suggestion_jobs | The worker only asks the AI; its report needs the row and only saves a suggestion, so nothing is sent
 spam_incidents | The worker only asks the AI and saves the report; it needs the row
 support_chats | The worker only asks the AI; the answer has no chat to go to
 signup_provision_jobs | The number search only reads; buying one is in number_orders

@@ -91,16 +91,16 @@ test("Needs attention: urgent first, plain words, no phone number, and only page
   assert.equal(nameOr("555 0142", "x"), "x");
 });
 
-test("the menu's counts ask for this business only, with the Callbacks page's and the Inbox's own rules", () => {
+test("the menu's counts ask for this business only, an hour late for a callback and the Inbox's own rule", () => {
   const calls = [];
   const q = new Proxy({}, { get: (_, fn) => (...a) => { calls.push([fn, ...a]); return q; } });
   callbacksOverdue(q, "biz", ["completed", "cancelled"], Date.parse("2026-12-22T15:00:00Z"));
   assert.deepEqual(calls, [["eq", "business_id", "biz"], ["not", "status", "in", "(completed,cancelled,needs_review,escalated)"], ["lt", "due_at", "2026-12-22T14:00:00.000Z"]]);
   calls.length = 0;
   messagesWaiting(q, "biz");
-  assert.deepEqual(calls, [["eq", "business_id", "biz"], ["eq", "ai_handled", false], ["not", "handover_at", "is", null], ["neq", "status", "closed"]]);
-  assert.match(read("BusinessCallbacks.jsx"), /return now - due > HOUR \? "overdue" : "now";/, "the page's own rule is still one hour");
-  assert.match(read("BusinessInbox.jsx"), /!item\.convo\.ai_handled && Boolean\(item\.convo\.handover_at\) && item\.convo\.status !== "closed"/);
+  assert.deepEqual(calls, [["eq", "business_id", "biz"], ["eq", "waiting", true]]);
+  assert.match(read("calls/todo.js"), /ms > 3600000 \? "danger" : "warning"/, "To do turns a late callback red after the same hour");
+  // the To do list asks for the same column (sql/zella_crm_messages.sql, tests/crm_messages/run.sh)
 });
 
 test("answered without help is only said when there were calls", () => {

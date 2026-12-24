@@ -10,6 +10,7 @@
 # ZT_STATE=before: the state sql/zella_extra_number_capacity.sql met, with that file's own apply and rollback cycle.
 # ZT_BEFORE=1 (with ZT_STATE=before) runs the same checks without the two files (the failing run before the change, for TDD).
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 STATE=${ZT_STATE:-now}; S1=zella_stripe_schedule_phases
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zxrules_live}
 # the state sql/zella_extra_number_capacity.sql meets (tests/lib/state_before.sh): production just before it, now that

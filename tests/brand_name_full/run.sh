@@ -38,9 +38,9 @@ WELCOME="begin; insert into public.businesses (id, name, onboarding_status) valu
   select right(body, 50) from public.staff_notifications where business_id = 'b1290000-0000-0000-0000-000000000001' and kind = 'business_welcome'; rollback;"
 if zown_now; then   # later files have replaced several of these functions: none may bring the bare name back
   # the two this file left are fixed by sql/zella_review_brand_name.sql, taken along until it is applied (sql/MANIFEST)
-  if ! grep -qxF zella_review_brand_name "$REPO/sql/MANIFEST"; then
+  if ! grep -qE "^zella_review_brand_name( |\$)" "$REPO/sql/MANIFEST"; then
     "${A[@]}" -d "$DB" -f "$REPO/sql/zella_review_brand_name.sql" > /dev/null || bad "sql/zella_review_brand_name.sql"
-    echo "NOTE with sql/zella_review_brand_name.sql, built and not applied yet"; fi
+    "$REPO/tests/lib/pending_note.sh" zella_review_brand_name; fi
   [ "$(q "$BARE")" = "" ] && ok "no function says \"Zella\" alone on production now" || bad "bare on production now: $(q "$BARE")"
   [ "$(q "$WELCOME" | tail -1)" = " or messages, open Zella Voice and go to Settings." ] && ok "a business going live is told \"open Zella Voice and go to Settings.\"" || bad "welcome now: $(q "$WELCOME")"
 fi

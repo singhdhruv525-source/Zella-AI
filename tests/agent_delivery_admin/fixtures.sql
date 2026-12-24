@@ -18,10 +18,14 @@ select ('f1000000-0000-0000-0000-00000000000' || n)::uuid, 'Test Deliveries ' ||
   from generate_series(1, 3) n;
 insert into public.business_members (business_id, user_id, role, status)
   values ('f1000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-0000000000c4', 'owner', 'active') on conflict do nothing;
+begin;   -- in one step: a live business is never without a receptionist with a fallback number
 delete from public.ai_agents where business_id::text like 'f1000000%';
 insert into public.ai_agents (id, business_id, name, agent_type, status, is_default)
 select ('f9000000-0000-0000-0000-00000000000' || n)::uuid, ('f1000000-0000-0000-0000-00000000000' || n)::uuid, 'Receptionist', 'receptionist', 'active', true
   from generate_series(1, 3) n;
+insert into public.ai_agent_configs (agent_id, business_id, escalation_rules)
+select id, business_id, '{"fallback_number": "+12125550186"}' from public.ai_agents where business_id::text like 'f1000000%';
+commit;
 insert into public.agent_config_versions (id, business_id, agent_id, version, config, status, sync_status, sync_error, published_at) values
   ('f8000000-0000-0000-0000-000000000001', 'f1000000-0000-0000-0000-000000000001', 'f9000000-0000-0000-0000-000000000001', 1, '{}', 'superseded', 'live', null, now() - interval '20 days'),
   ('f8000000-0000-0000-0000-000000000002', 'f1000000-0000-0000-0000-000000000001', 'f9000000-0000-0000-0000-000000000001', 2, '{}', 'published', 'failed', 'Test sync error', now() - interval '2 days');

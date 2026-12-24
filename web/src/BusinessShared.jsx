@@ -117,7 +117,7 @@ export function orThrow(result) {
 export async function loadPeople(ids) {
   const unique = [...new Set(ids.filter(Boolean))];
   if (!unique.length) return {};
-  const rows = orThrow(await supabase.from("customers").select("id, first_name, last_name, company_name, phone, email, address, do_not_contact, do_not_call, do_not_sms, do_not_email").in("id", unique));
+  const rows = orThrow(await supabase.from("customers").select("id, first_name, last_name, company_name, phone, email, address, created_at, do_not_contact, do_not_call, do_not_sms, do_not_email").in("id", unique));
   return Object.fromEntries(rows.map((p) => [p.id, p]));
 }
 
@@ -145,7 +145,8 @@ export function transcriptLines(transcript) {
   if (!transcript) return [];
   if (typeof transcript === "string") return transcript.split("\n").map((t) => t.trim()).filter(Boolean).map((text) => ({ who: "", text }));
   if (Array.isArray(transcript)) {
-    return transcript.map((m) => ({ who: m.role ?? m.speaker ?? "", text: m.text ?? m.content ?? m.message ?? "" })).filter((m) => m.text);
+    // at: seconds from the start, only when the transcript was saved with them
+    return transcript.map((m) => ({ who: m.role ?? m.speaker ?? "", text: m.text ?? m.content ?? m.message ?? "", ...(Number.isFinite(m.secondsFromStart) ? { at: m.secondsFromStart } : {}) })).filter((m) => m.text);
   }
   return [{ who: "", text: JSON.stringify(transcript) }];
 }
@@ -154,9 +155,15 @@ export function transcriptLines(transcript) {
 const NEEDS_UPDATE = "This isn't switched on for your workspace yet. Ask the Zella Voice team.";
 // Short codes raised by the database functions, in plain words.
 const CODES = {
+  CALL_IN_PROGRESS: "This call is still going on. Try again when it has ended.",
+  NOT_INBOUND: "Only a call someone made to you can be marked as spam.",
   NOT_ALLOWED: "You don't have permission to do that in this workspace.",
   NOT_SIGNED_IN: "Your session has ended. Please sign in again.",
   REASON_REQUIRED: "Pick a reason first.",
+  TASK_CLOSED: "This task is already finished. Open it again to change it.",
+  TOO_MANY: "That's as many as fit here. Nothing was added.",
+  ALREADY_OPEN: "There is already an open task of this kind for this person. Nothing was changed.",
+  CUSTOMER_ERASED: "This person was deleted at their request, so nothing about them can be changed.",
   BAD_INPUT: "Something in the form isn't valid. Check it and try again.",
   CAP_ABOVE_PLAN: "That's above your monthly spend cap. Raise your spend cap in Billing and subscription first. Nothing changed.",
   APPROVAL_REQUIRED: "A second owner or admin must approve this first. A request has been sent to them.",
@@ -257,18 +264,18 @@ export function findConflict({ staff, blocks, start, end, staffId, timeZone, res
   // a room, chair or bay the booking uses that is blocked then (in the past it only warns: past visits never clash)
   const uses = new Set(resourceIds ?? []);
   const resourceBlock = uses.size ? (blocks ?? []).find((b) => b.resource_id && uses.has(b.resource_id) && new Date(b.start_time) < end && new Date(b.end_time) > start) : null;
-  if (resourceBlock) return `That room, chair or bay is blocked then (${resourceBlock.title}).`;
+  if (resourceBlock) return `This room or equipment is unavailable at this time (${resourceBlock.title}).`;
   const overlap = (blocks ?? []).find((b) =>
     blockCovers(b, staffId) && new Date(b.start_time) < end && new Date(b.end_time) > start);
   if (overlap) {
     const who = overlap.staff_id ? (staff ?? []).find((m) => m.id === overlap.staff_id)?.name ?? "This team member" : "The business";
-    return `${who} is unavailable then (${overlap.title}).`;
+    return `${who} is unavailable at this time (${overlap.title}).`;
   }
   const member = (staff ?? []).find((m) => m.id === staffId);
   if (member) {
     for (const probe of [start, new Date(end.getTime() - 60000)]) {
       const a = availabilityAt(member, [], probe, timeZone);
-      if (a.state !== "available") return `${member.name}: ${a.label.toLowerCase()}.`;
+      if (a.state !== "available") return a.state === "break" ? `${member.name} is on a break at this time.` : `This time is outside ${member.name}'s working hours.`;
     }
   }
   return null;
@@ -325,7 +332,7 @@ export function explain(error) {
   if (text.includes("PARTY_SIZE_REQUIRED")) return "Enter how many people the reservation is for: it decides which table they get.";
   if (/SLOT_TAKEN/.test(text) && /no table for|those tables/.test(String(error?.details ?? ""))) return "No table that seats this party is free then. Pick another time, or add them to the waitlist.";
   if (/\bFULL\b/.test(text)) return "That's full. There's no waitlist for it.";
-  if ((m = text.match(/CAPABILITY_OFF:(\w+)/))) return "Your business has this switched off. An owner or admin can turn it on in Settings, Industry and workflows, What your business does.";
+  if ((m = text.match(/CAPABILITY_OFF:(\w+)/))) return "Your business has this switched off. An owner or admin can turn it on in Settings, Business capabilities.";
   if (text.includes("STATUS_IN_USE")) return "Some records still use a status you removed. Move them first, or keep the status.";
   if ((m = text.match(/FIELD_REMOVED:([^\n]+)/))) return `"${m[1].trim()}" can't be removed because it may hold information. Hide it from the table instead.`;
   if ((m = text.match(/FIELD_LOCKED:([^\n]+)/))) return `The type of "${m[1].trim()}" can't change once it exists.`;

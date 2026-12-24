@@ -7,6 +7,7 @@
 # later change; the read only pre-apply check. No model name is written here: an accepted value is read from the
 # function's own list at run time, as tests/model_defaults/run.sh does.
 set -uo pipefail
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZVML_DB:-zvoice_model_list}
@@ -16,7 +17,7 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 MIG="$REPO/sql/zella_voice_model_list.sql"; RB="$REPO/sql/rollback/zella_voice_model_list_rollback.sql"
-LIVE=36ba71051bc6382c08e782d0a9754e20; MINE=6e2b144629b2d5b9adae64d2f0700e98
+LIVE=6d603e06934a166a52d2d3be94b254ea; MINE=2762d5fcc3bf27ede5652f1e71171d46
 cfg() { q "select md5(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure))"; }
 apply() { "${P[@]}" -d "$DB" -f "$1" 2>&1; }
 set_setting() { q "insert into platform_settings (key, value) values ('$1', '$2'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null; }

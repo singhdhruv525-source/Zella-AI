@@ -1,0 +1,1438 @@
+{
+  "name": "Zella Voice - Message Sender",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "zella/run/message-sender",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "2af00e23-c480-4a77-8fdd-da60673b2836",
+      "name": "Run now",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "26d598c3-42e3-4510-871e-6e79e7e74c88",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Zella gateway secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_typed_claim",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_limit: 10 }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "66ab2ca2-3608-4e9b-8995-2c0db816cf66",
+      "name": "Claim messages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        200
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "bf4cffd3-cf3e-47b4-8e97-8f27c6bc84b3",
+      "name": "One at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        360,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Message Sender: one claimed message. Its claim goes with every call about it, so a late or repeated one changes nothing.\nconst uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst j = $json || {};\nif (!['sms', 'email'].includes(j.channel) || !uuid.test(String(j.message_id)) || !uuid.test(String(j.business_id)) || typeof j.claim_token !== 'string' || !j.claim_token) return { json: { claim: null } };\nreturn { json: { claim: { p_channel: j.channel, p_message_id: j.message_id, p_business_id: j.business_id, p_claim_token: j.claim_token } } };\n"
+      },
+      "id": "ae2f98a0-99fe-4855-8311-26233e9c1364",
+      "name": "Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "426ec153-722c-4950-8909-bf746f914e26",
+              "leftValue": "={{ !!$json.claim }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "360c1626-993f-4440-8a46-73fce0318385",
+      "name": "Is a message",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        720,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_typed_begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.claim) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "f4b50527-b090-4114-8d48-b1d7650703fc",
+      "name": "Last check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        100
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Message Sender: read the database's last check (zella_typed_begin) on one typed text or email, or one text of the\n// AI's own. \"send\" comes with everything to send; \"done\" means the database already wrote why not, or when it goes.\nconst plan = $('Plan').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst end = (p_result, more = {}) => ({ json: { finish: { ...plan.claim, p_result, ...more } } });\n// no answer: nothing was asked of a provider, so it is tried again\nif (!(status >= 200 && status < 300)) return end('retry', { p_error: 'The database call zella_typed_begin' + (status ? ' returned ' + status : ' gave no answer') + '.', p_minutes: 5 });\nif (b.state !== 'send') return end('settled');\n\nif (b.channel === 'sms') {\n  const phone = /^\\+[1-9][0-9]{7,14}$/;\n  if (!phone.test(String(b.to || '')) || !phone.test(String(b.from || '')) || typeof b.text !== 'string' || !b.text.trim()) return end('refused', { p_error: 'cannot_build_request' });\n  return { json: { finish: null, channel: 'sms', message_id: plan.claim.p_message_id, telnyx: { from: b.from, to: b.to, text: b.text, type: 'SMS' } } };\n}\nif (!b.from || !b.to || typeof b.text !== 'string' || !b.text.trim()) return end('refused', { p_error: 'cannot_build_request' });\nconst one = (s) => String(s || '').replace(/[\\s\"<>]+/g, ' ').trim();\nif (b.transport === 'gmail' || b.transport === 'outlook') {\n  return { json: { finish: null, channel: 'email', message_id: plan.claim.p_message_id, transport: b.transport,\n    mail: { from: b.from, from_name: one(b.from_name), to: b.to, reply_to: b.reply_to, subject: b.subject, text: b.text, html: b.html } } };\n}\nconst name = one(b.from_name);\nconst resend = { from: name ? name + ' <' + b.from + '>' : b.from, to: [b.to], subject: b.subject, text: b.text, html: b.html };\nif (b.reply_to) resend.reply_to = b.reply_to;\nreturn { json: { finish: null, channel: 'email', message_id: plan.claim.p_message_id, transport: 'resend', resend } };\n"
+      },
+      "id": "3389b79f-e885-4824-82a9-7506f5e23600",
+      "name": "After log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "9a6fb444-ad46-4d77-8bdf-59a4c941492a",
+              "leftValue": "={{ !$json.finish }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8091680e-13a6-4652-8624-110992f2ce96",
+      "name": "Send for real",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "9f727a5b-979b-4d20-836d-f88c71842bc4",
+              "leftValue": "={{ $json.channel === 'sms' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "faedd73d-d2f2-44a3-8403-f8d31e49c5bf",
+      "name": "Is a text",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telnyx.com/v2/messages",
+        "authentication": "none",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.telnyx) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "b362e786-2557-4eb6-8f5e-a08d993c65f1",
+      "name": "Send via Telnyx",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Message Sender: what Telnyx's answer to one text means. Only its status and its error code are kept.\n// Zella Voice - what Telnyx's answer to one text means, read once for reminders, follow-ups and staff texts (inlined into\n// their After send steps, ARC-7). Only its status and its error code are kept, never its text.\n// hold: no clear answer, so the text may have gone out (ARC-4): no HTTP status at all (missing, null, '' or 0: a timeout or a\n// network failure; Send via Telnyx hands its error here), or anything but a definite refusal: accepted with no message id, a\n// redirect, a 408, a 5xx with or without a Telnyx code (10007 \"Unexpected error\": Telnyx may have taken it, and a text has no\n// key to ask with again; https://developers.telnyx.com/docs/development/api-fundamentals/api-errors). Only a 4xx other than\n// 408 is a refusal. It is held in the database with one alert, never marked failed and never sent again by itself. Its\n// message gets no update: it stays as logged.\n// blocked: Telnyx error 40300, \"Blocked due to STOP message\": the person opted out. The message is kept as blocked, never\n// failed, so nothing tries it again, and the database records the opt out (zella_update_outbound_sms,\n// sql/zella_sms_stop_words.sql; NN-8). https://developers.telnyx.com/docs/messaging/messages/advanced-opt-in-out\nfunction telnyxResult(answer) {\n  const status = Number(answer.statusCode);\n  const b = answer.body && typeof answer.body === 'object' ? answer.body : {};\n  const codes = (Array.isArray(b.errors) ? b.errors : []).map((e) => (e && e.code ? String(e.code).slice(0, 20) : '')).filter(Boolean);\n  const externalId = b.data && b.data.id ? String(b.data.id) : null;\n  const ok = status >= 200 && status < 300 && !!externalId;\n  const answered = Number.isFinite(status) && status >= 100;\n  const blocked = !ok && codes.includes('40300');\n  const refused = blocked || (status >= 400 && status < 500 && status !== 408);\n  const hold = ok || refused ? null : !answered ? 'No answer from the provider (timed out); the text may have been sent.'\n    : 'No clear answer from the provider (' + status + '); the text may have been sent.';\n  const error = ok ? null : blocked ? 'Not sent: this person opted out of texts (Telnyx code 40300).'\n    : status === 429 ? 'Rate limited (429).' : 'Telnyx returned ' + status + (codes[0] ? ' (code ' + codes[0] + ')' : '') + '.';\n  return { status, ok, hold, blocked, error, update: { p_status: ok ? 'sent' : blocked ? 'blocked' : 'failed', p_external_id: externalId, p_error: error } };\n}\nconst claim = $('Plan').item.json.claim;\nconst t = telnyxResult($json);\nconst end = (p_result, more) => ({ json: { finish: { ...claim, p_result, ...more } } });\nif (t.ok) return end('sent', { p_external_id: t.update.p_external_id });\nif (t.hold) return end('unknown', { p_error: t.hold });   // it may have gone: never sent again by itself (ARC-4)\nif (t.blocked) return end('blocked', { p_error: t.error });\nif (t.status === 429) return end('retry', { p_error: t.error, p_minutes: 5 });   // a rate limit took nothing\nreturn end('refused', { p_error: t.error });\n"
+      },
+      "id": "af902a76-587a-4418-814a-39900421542d",
+      "name": "After text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "6defe9da-a7d2-48b6-83c9-52ed69adb8ee",
+              "leftValue": "={{ $json.transport === 'gmail' || $json.transport === 'outlook' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a726c4ec-961f-4cc5-87f2-7e5e3032eee0",
+      "name": "Is mailbox",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2280,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_email_send_begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_message_id: $json.message_id, p_request: $json.resend }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "3df031d3-c407-4f65-8a53-bea01374af2e",
+      "name": "Start send",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2300,
+        60
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Message Sender: read what zella_email_send_begin froze: the email and its key come from the database, so every try of\n// one email is the same email under the same key (ARC-4).\nconst claim = $('Plan').item.json.claim;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nconst end = (p_result, p_error, p_minutes) => ({ json: { finish: { ...claim, p_result, ...(p_error ? { p_error } : {}), ...(p_minutes ? { p_minutes } : {}) } } });\nif (!(status >= 200 && status < 300)) return end('again', 'The database call zella_email_send_begin' + (status ? ' returned ' + status : ' gave no answer') + '.', 5);\nif (b.state === 'send' && typeof b.key === 'string' && b.key && b.request && typeof b.request === 'object') {\n  return { json: { finish: null, again: b.again === true, key: b.key, resend: b.request } };\n}\nif (b.state === 'hold') return end('unknown', String(b.reason || '').slice(0, 300));\nreturn end('settled');   // answered meanwhile, or the person opted out: the database wrote it\n"
+      },
+      "id": "41a62089-a1bd-4254-8db2-b0cbdbfbd2c1",
+      "name": "Read start",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2320,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "49e9228a-fe29-44f7-84ce-e059a3fe4fb6",
+              "leftValue": "={{ !$json.finish }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4dbf505d-f08d-4205-82cd-a036fc95ab62",
+      "name": "May send",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_business_email_mailbox_credentials",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_message_id: $json.message_id }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "f100442e-cf21-46b1-860d-2b1704e66cc6",
+      "name": "Get mailbox key",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        -400
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - the business's own mailbox: after the database handed out the mailbox's sign in for this one email\n// (zella_business_email_mailbox_credentials), get ready to ask the provider for a short lived access token.\n// The refresh token passes through this run only; these workflows keep no execution data.\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\n// opted out or cancelled since it was logged (sql/zella_opt_out_at_send.sql): no sign in is handed out and nothing is sent\nconst REFUSED = ['opted_out', 'cancelled', 'customer_missing'];\nif (status >= 200 && status < 300 && b.ok === false && REFUSED.includes(b.reason)) {\n  return { json: { mailbox_fail: 'blocked', blocked: b.reason, provider: prev.transport, token_form: null } };\n}\nif (!(status >= 200 && status < 300) || b.ok !== true || typeof b.refresh_token !== 'string' || !b.refresh_token || b.provider !== prev.transport) {\n  return { json: { mailbox_fail: 'not_connected', provider: prev.transport, token_form: null } };\n}\nreturn { json: { mailbox_fail: null, provider: b.provider, token_form: { refresh_token: b.refresh_token } } };\n"
+      },
+      "id": "821e2f8b-1cd2-4037-8c02-07bdeca97505",
+      "name": "Plan mailbox",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2520,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "80ba570f-7eb2-4307-8142-1c36d67103b8",
+              "leftValue": "={{ !$json.mailbox_fail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "855b9ae9-bbbd-432f-887d-2173ac135904",
+      "name": "Mailbox key ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "89a44a05-e6f1-4a4e-8607-a0711b4d43f1",
+              "leftValue": "={{ $json.provider === 'outlook' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "63558945-64a2-4432-8fdd-7368ab0f45fd",
+      "name": "Mailbox is Outlook",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2760,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://oauth2.googleapis.com/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "refresh_token"
+            },
+            {
+              "name": "refresh_token",
+              "value": "={{ $('Plan mailbox').item.json.token_form.refresh_token }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "77f5cc57-b816-42c4-8bab-1c4ec9ea2d47",
+      "name": "Get Google mail token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        -340
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Google mail client"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "refresh_token"
+            },
+            {
+              "name": "refresh_token",
+              "value": "={{ $('Plan mailbox').item.json.token_form.refresh_token }}"
+            },
+            {
+              "name": "scope",
+              "value": "offline_access Mail.Send"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "eaa685ce-db6e-4838-8c36-bcd0bacde2df",
+      "name": "Get Microsoft mail token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        -460
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Microsoft mail client"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - did the mail or calendar provider hand out a new sign in (refresh token)? Microsoft does on every use, and\n// each lives 90 days, so the new one is kept (zella_oauth_token_rotated, sql/zella_oauth_token_rotation.sql): the database\n// swaps it in only while it still holds the one we sent. Google normally sends none; if it does, it is kept too. A copy of\n// a booking refused for its sign in marks the calendar as needing to be connected again. The tokens pass through this run\n// only; these workflows keep no execution data.\nconst plan = $('Plan mailbox').item.json;\nconst sent = plan.token_form && typeof plan.token_form.refresh_token === 'string' ? plan.token_form.refresh_token : null;\nconst id = $('After log').item.json.message_id;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nlet save = null;\nif (sent && id && status >= 200 && status < 300 && typeof b.access_token === 'string' && typeof b.refresh_token === 'string' && b.refresh_token && b.refresh_token !== sent) {\n  save = { rpc: 'zella_oauth_token_rotated', body: { p_kind: 'mail', p_id: id, p_sent: sent, p_new: b.refresh_token } };\n} else if ('mail' === 'calendar_queue' && sent && id && b.error === 'invalid_grant') {\n  save = { rpc: 'zella_oauth_sign_in_refused', body: { p_kind: 'mail', p_id: id, p_sent: sent } };\n}\nreturn { json: { save } };\n"
+      },
+      "id": "7577a951-1eba-492d-8944-fe63e33e406d",
+      "name": "New mail token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        -700
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "eb3ed352-2c2b-4692-8213-dc899819a82f",
+              "leftValue": "={{ !!$json.save }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5c2283e6-aed3-4166-8b54-1e38a4c0bb2a",
+      "name": "Keep mail token",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        -700
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/' + $json.save.rpc }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.save.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "05b6ebd8-f1b1-4410-8871-5dfc764b8655",
+      "name": "Save mail token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3280,
+        -700
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - was the new sign in kept? If not, the earlier one still works for now and the next run brings another, so\n// the connection goes on; an alert says so, with no token and no provider text (SEC-14).\nconst status = Number($json.statusCode);\nconst answer = typeof $json.body === 'string' ? $json.body : '';\nif (status >= 200 && status < 300 && /^[a-z_]{1,30}$/.test(answer) && answer !== 'bad_token') return { json: { alert: null } };\nreturn { json: { alert: {\n  p_kind: 'oauth_token_not_saved', p_severity: 'urgent', p_title: \"A connection's renewed sign in couldn't be saved\",\n  p_detail: 'A business mailbox: the provider renewed the sign in, but saving it failed (' + (answer === 'bad_token' ? 'not readable' : Number.isFinite(status) && status >= 100 ? status : 'no answer') + '). The connection still works for now. If this keeps happening it will stop within 90 days.',\n  p_dedupe_key: 'oauth_token_not_saved:mail',\n} } };\n"
+      },
+      "id": "2bb59e7d-ed67-4033-81f8-cf2697df6c8c",
+      "name": "Check mail token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3480,
+        -700
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "261a6246-aeea-4135-8801-3cee1bd9d314",
+              "leftValue": "={{ !!$json.alert }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "16267f68-6955-4c6b-869c-c65ff680e271",
+      "name": "mail token not kept",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3680,
+        -700
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_platform_alert",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.alert) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "f4b6d8b5-db86-4400-88be-6745f8fbe44b",
+      "name": "Raise mail token alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3880,
+        -700
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - the business's own mailbox: with the access token, build the one send request. Gmail takes the whole\n// email (RFC 5322, base64url, users.messages.send); Microsoft Graph takes a message (sendMail; it sends from the signed\n// in account). Header values are made safe: no line breaks, a name that isn't plain ASCII is encoded.\nconst prev = $('After log').item.json;\nconst plan = $('Plan mailbox').item.json;\nconst status = Number($json.statusCode);\nconst t = $json.body && typeof $json.body === 'object' ? $json.body : {};\nif (!(status >= 200 && status < 300) || typeof t.access_token !== 'string' || !t.access_token) {\n  return { json: { mailbox_fail: t.error === 'invalid_grant' ? 'sign_in' : 'token_failed' } };\n}\nconst m = prev.mail || {};\nconst one = (s) => String(s == null ? '' : s).replace(/[\\r\\n]+/g, ' ').trim();\nconst addr = (s) => { const a = one(s).toLowerCase(); return /^[^@\\s,;<>\"]+@[^@\\s,;<>\"]+\\.[^@\\s,;<>\"]+$/.test(a) ? a : null; };\nconst to = addr(m.to), from = addr(m.from), replyTo = addr(m.reply_to);\nif (!to || !from) return { json: { mailbox_fail: 'token_failed' } };\n\nif (plan.provider === 'outlook') {\n  const message = { subject: one(m.subject).slice(0, 300), body: { contentType: 'HTML', content: String(m.html || '') }, toRecipients: [{ emailAddress: { address: to } }] };\n  if (replyTo) message.replyTo = [{ emailAddress: { address: replyTo } }];\n  return { json: { mailbox_fail: null, access_token: t.access_token, request: { url: 'https://graph.microsoft.com/v1.0/me/sendMail', body: { message, saveToSentItems: true } } } };\n}\n\nconst b64 = (s) => Buffer.from(String(s), 'utf8').toString('base64');\nconst word = (s) => (/^[\\x20-\\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + b64(s) + '?=');\nconst wrap = (s) => s.replace(/.{1,76}/g, '$&\\r\\n');\nconst name = one(m.from_name).replace(/[\"<>\\\\]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 80);\nconst boundary = 'zella_voice_' + String(prev.message_id || 'x').replace(/[^0-9a-z]/gi, '').slice(0, 40);\nconst headers = [\n  'From: ' + (name ? (/^[\\x20-\\x7e]*$/.test(name) ? '\"' + name + '\"' : word(name)) + ' <' + from + '>' : from),\n  'To: ' + to,\n  ...(replyTo ? ['Reply-To: ' + replyTo] : []),\n  'Subject: ' + word(one(m.subject).slice(0, 300)),\n  ...(typeof m.unsubscribe_url === 'string' && /^https:\\/\\/[^\\s<>]+$/.test(m.unsubscribe_url) ? ['List-Unsubscribe: <' + m.unsubscribe_url + '>'] : []),\n  'MIME-Version: 1.0',\n  'Content-Type: multipart/alternative; boundary=\"' + boundary + '\"',\n];\nconst mime = headers.join('\\r\\n') + '\\r\\n\\r\\n'\n  + '--' + boundary + '\\r\\nContent-Type: text/plain; charset=\"UTF-8\"\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n' + wrap(b64(m.text || ''))\n  + '--' + boundary + '\\r\\nContent-Type: text/html; charset=\"UTF-8\"\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n' + wrap(b64(m.html || ''))\n  + '--' + boundary + '--\\r\\n';\nconst raw = b64(mime).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');\nreturn { json: { mailbox_fail: null, access_token: t.access_token, request: { url: 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send', body: { raw } } } };\n"
+      },
+      "id": "b48f3ec0-9e01-4612-8e7d-6cc9c647d647",
+      "name": "Build mailbox send",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3000,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "1784d700-061f-423a-8697-754d8873347d",
+              "leftValue": "={{ !$json.mailbox_fail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3e5974a3-cb76-418e-83e2-68419af6ddbb",
+      "name": "Can send",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.request.url }}",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "3d1c3969-826b-4dbb-8629-e930d4bdd989",
+      "name": "Send via mailbox",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3240,
+        -400
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "authentication": "none",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.resend) }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "3dd92082-ffdb-42f3-82d9-3031edcce35b",
+      "name": "Send via Resend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        340
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Zella Voice - Message Sender: what the answer to one email means, through Resend or the business's own mailbox. The provider's text\n// is never kept, only its status and a short name.\n// Zella Voice - the business's own mailbox (Gmail, Outlook): what the provider's answer to one send means. Shared by the\n// Email Sender and Follow-up Emails (inlined into their After send steps). Only a status, a short name and our own id\n// are kept: never the provider's text. refused: \"quota\" (its daily sending limit: the rest of the business's day goes\n// through the fallback) or \"sign_in\" (the mailbox needs reconnecting); both go to zella_business_email_mailbox_refused.\nfunction mailboxResult(transport, status, body, fail, messageId) {\n  if (fail === 'sign_in') return { ok: false, refused: 'sign_in', external_id: null, error: 'The mailbox sign in no longer works; it needs reconnecting.' };\n  if (fail === 'not_connected') return { ok: false, refused: null, external_id: null, error: 'The mailbox is not connected any more.' };\n  if (fail) return { ok: false, refused: null, external_id: null, error: 'No answer from the mailbox sign in.' };\n  // no answer, a server error, a 408 or a redirect: it may have been sent, and a mailbox has no retry key, so a person looks in\n  // its Sent mail (ARC-4). Only a 4xx other than 408 is a refusal.\n  if (!(status >= 200 && status < 300) && !(status >= 400 && status < 500 && status !== 408)) {\n    return { ok: false, refused: null, external_id: null, error: null, hold: 'No clear answer from the business\\'s mailbox (' + (Number.isFinite(status) && status >= 100 ? status : 'timed out') + '); the email may be in its Sent mail.' };\n  }\n  const b = body && typeof body === 'object' ? body : {};\n  const err = b.error && typeof b.error === 'object' ? b.error : {};\n  const name = (s) => (typeof s === 'string' && /^[A-Za-z_]{1,60}$/.test(s) ? ' (' + s + ')' : '');\n  if (transport === 'gmail') {\n    if (status >= 200 && status < 300 && typeof b.id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(b.id)) return { ok: true, refused: null, external_id: 'gmail:' + b.id, error: null };\n    if (status >= 200 && status < 300) return { ok: false, refused: null, external_id: null, error: null, hold: 'Gmail accepted an email but gave no id (' + status + '); it may be in the mailbox\\'s Sent mail.' };\n    const reasons = Array.isArray(err.errors) ? err.errors.map((e) => (e && typeof e.reason === 'string' ? e.reason : '')) : [];\n    if (status === 429 || err.status === 'RESOURCE_EXHAUSTED' || reasons.some((r) => ['dailyLimitExceeded', 'userRateLimitExceeded', 'rateLimitExceeded', 'quotaExceeded', 'limitExceeded'].includes(r))) {\n      return { ok: false, refused: 'quota', external_id: null, error: 'Gmail refused: its daily sending limit.' };\n    }\n    if (status === 401 || reasons.includes('authError') || reasons.includes('insufficientPermissions')) return { ok: false, refused: 'sign_in', external_id: null, error: 'Gmail refused the sign in; it needs reconnecting.' };\n    return { ok: false, refused: null, external_id: null, error: 'Gmail returned ' + status + name(reasons[0]) + '.' };\n  }\n  // Microsoft Graph sendMail answers 202 Accepted with no body and no id: our own message id stands in for it\n  if (status >= 200 && status < 300) return { ok: true, refused: null, external_id: 'graph:' + String(messageId || '').replace(/[^0-9a-f-]/gi, '').slice(0, 40), error: null };\n  const code = typeof err.code === 'string' ? err.code : '';\n  if (status === 429 || ['ErrorExceededMessageLimit', 'ErrorQuotaExceeded', 'ErrorSubmissionQuotaExceeded'].includes(code)) {\n    return { ok: false, refused: 'quota', external_id: null, error: 'Outlook refused: its daily sending limit.' };\n  }\n  if (status === 401 || ['InvalidAuthenticationToken', 'ErrorAccessDenied', 'Authorization_RequestDenied'].includes(code)) return { ok: false, refused: 'sign_in', external_id: null, error: 'Outlook refused the sign in; it needs reconnecting.' };\n  return { ok: false, refused: null, external_id: null, error: 'Outlook returned ' + status + name(code) + '.' };\n}\n\n// Zella Voice - Resend gave no clear answer (ARC-4): null when it did, otherwise whether to hold and how long to wait. Every\n// try carries the same Idempotency-Key, kept 24 hours by Resend, so asking again returns the first answer and sends nothing\n// twice. No HTTP answer, a 5xx, a 408, a redirect or a success with no id: ask again. 409 concurrent: the first is still running, ask\n// again soon. 409 invalid: the same key with another email, which our frozen email never is, so a person looks: the first may\n// have been sent, and no new key is ever made from it. 429: nothing was taken, the same email waits. again: this email was tried\n// before with no clear answer; then any refusal is about this repeat only (a key taken away, a setting changed) and proves\n// nothing about the first try, so it too is the same email again until the 20 hours are over. That leaves one way to\n// \"failed\", and so to a fresh email with a new key: a refusal of the first try. https://resend.com/docs/dashboard/emails/idempotency-keys\nfunction resendUnsure(answer, again) {\n  const status = Number(answer.statusCode);\n  const b = answer.body && typeof answer.body === 'object' ? answer.body : {};\n  if (!(Number.isFinite(status) && status >= 100)) return { hold: false, retry: 15, reason: 'No answer from the email provider (timed out); the email may have been sent.' };\n  if (status === 409 && b.name === 'invalid_idempotent_request') return { hold: true, retry: 15, reason: 'The email provider refused to compare this try with the first one (409); the first may have been sent.' };\n  if (status === 409) return { hold: false, retry: 5, reason: 'The email provider is still working on the first try (409).' };\n  if (status < 200 || (status >= 300 && status < 400) || status >= 500 || status === 408 || (status >= 200 && status < 300 && !b.id)) return { hold: false, retry: 15, reason: 'No clear answer from the email provider (' + status + '); the email may have been sent.' };\n  if (status === 429) return { hold: false, retry: 30, reason: 'The email provider is limiting how fast we send (429).' };\n  if (again && !(status >= 200 && status < 300)) return { hold: false, retry: 15, reason: 'The email provider refused a repeat (' + status + ') of an email it never answered for; the first may have been sent.' };\n  return null;\n}\nconst prev = $('After log').item.json;\nconst status = Number($json.statusCode);\nconst b = $json.body && typeof $json.body === 'object' ? $json.body : {};\nlet ok, externalId, error, refused = null, unsure = null;\nif (prev.transport === 'gmail' || prev.transport === 'outlook') {\n  const r = mailboxResult(prev.transport, status, $json.body, $json.mailbox_fail, prev.message_id);\n  ok = r.ok; externalId = r.external_id; error = r.error; refused = r.refused;\n  if (r.hold) unsure = { hold: true, retry: 15, reason: r.hold };\n} else {\n  unsure = resendUnsure($json, $('Read start').item.json.again === true);   // no clear answer: the same email again under the same key, or held\n  externalId = b.id ? String(b.id) : null;\n  ok = status >= 200 && status < 300 && !!externalId;\n  const name = typeof b.name === 'string' && /^[a-z_]{1,40}$/.test(b.name) ? ' (' + b.name + ')' : '';\n  error = ok ? null : 'The email provider returned ' + status + name + '.';\n}\nconst claim = $('Plan').item.json.claim;\nconst end = (p_result, more = {}) => ({ json: { finish: { ...claim, p_result, ...more } } });\nif ($json.mailbox_fail === 'blocked') return end('settled');   // opted out at the last check: the database wrote it\nif ($json.mailbox_fail === 'token_failed') return end('retry', { p_error: error, p_minutes: 5 });   // no sign in, so nothing was sent\nif (unsure) return end(unsure.hold ? 'unknown' : 'again', { p_error: unsure.reason, p_minutes: unsure.retry });\nif (ok) return end('sent', { p_external_id: externalId });\nif (refused) return end('mailbox', { p_error: refused });\nreturn end('refused', { p_error: error });\n"
+      },
+      "id": "b7016995-6b2a-4faf-8e0b-8124952d1931",
+      "name": "After send",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_typed_finish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.finish) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "93c81662-71b1-4ea2-8563-7791704b4886",
+      "name": "Finish message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3720,
+        200
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Claim messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim messages": {
+      "main": [
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One at a time": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan": {
+      "main": [
+        [
+          {
+            "node": "Is a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is a message": {
+      "main": [
+        [
+          {
+            "node": "Last check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Last check": {
+      "main": [
+        [
+          {
+            "node": "After log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After log": {
+      "main": [
+        [
+          {
+            "node": "Send for real",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send for real": {
+      "main": [
+        [
+          {
+            "node": "Is a text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finish message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is mailbox": {
+      "main": [
+        [
+          {
+            "node": "Get mailbox key",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Start send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start send": {
+      "main": [
+        [
+          {
+            "node": "Read start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read start": {
+      "main": [
+        [
+          {
+            "node": "May send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "May send": {
+      "main": [
+        [
+          {
+            "node": "Send via Resend",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finish message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get mailbox key": {
+      "main": [
+        [
+          {
+            "node": "Plan mailbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan mailbox": {
+      "main": [
+        [
+          {
+            "node": "Mailbox key ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mailbox key ok": {
+      "main": [
+        [
+          {
+            "node": "Mailbox is Outlook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mailbox is Outlook": {
+      "main": [
+        [
+          {
+            "node": "Get Microsoft mail token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Google mail token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Google mail token": {
+      "main": [
+        [
+          {
+            "node": "New mail token",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build mailbox send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build mailbox send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Microsoft mail token": {
+      "main": [
+        [
+          {
+            "node": "New mail token",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build mailbox send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build mailbox send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New mail token": {
+      "main": [
+        [
+          {
+            "node": "Keep mail token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep mail token": {
+      "main": [
+        [
+          {
+            "node": "Save mail token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Save mail token": {
+      "main": [
+        [
+          {
+            "node": "Check mail token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check mail token": {
+      "main": [
+        [
+          {
+            "node": "mail token not kept",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "mail token not kept": {
+      "main": [
+        [
+          {
+            "node": "Raise mail token alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Build mailbox send": {
+      "main": [
+        [
+          {
+            "node": "Can send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Can send": {
+      "main": [
+        [
+          {
+            "node": "Send via mailbox",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send via mailbox": {
+      "main": [
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is a text": {
+      "main": [
+        [
+          {
+            "node": "Send via Telnyx",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is mailbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send via Telnyx": {
+      "main": [
+        [
+          {
+            "node": "After text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "After text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After text": {
+      "main": [
+        [
+          {
+            "node": "Finish message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send via Resend": {
+      "main": [
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "After send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After send": {
+      "main": [
+        [
+          {
+            "node": "Finish message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finish message": {
+      "main": [
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 300,
+    "errorWorkflow": "4faaad69-b218-457c-86b2-974fd4ad915f",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

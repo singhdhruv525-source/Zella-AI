@@ -11,6 +11,7 @@
 #   tests/datetime/run.sh            apply, roll back, apply again (each migration), then every behavior check, twice
 #   BEFORE=1 tests/datetime/run.sh   the behavior checks without the migrations (they should fail)
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 # run-unique names claimed for the whole run; only what this run made is dropped, by its OID, and a failed drop

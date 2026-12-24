@@ -16,6 +16,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zella_owner_notes}
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "${ZPG_HOST:-/var/lib/postgresql/zella-sec}" "${ZPG_PORT:-55433}" "$DB" || exit 1   # its own database: never another server's, never the shared template
 # the base is production now plus the pending files up to and including sql/zella_business_clock.sql in the deploy
 # order (tests/lib/pending_until.sh up to the file after it; deploy queue repair, 15 Dec 2026): the other files this
@@ -28,7 +29,7 @@ ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 
-"$REPO/tests/lib/pending_until.sh" $DB zella_tool_policy_shared || { bad "the pending files up to sql/zella_business_clock.sql"; echo "$passes passed, $fails failed"; exit 1; }
+# the files it needs are applied (sql/MANIFEST), so production now is what it checks and nothing is applied
 "${P[@]}" -f "$REPO/tests/owner_scenarios/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; echo "$passes passed, $fails failed"; exit 1; }
 
 # business n: 1 = New York, 2 = Los Angeles; staff <n><s>: s 1 = Kim, 2 = Lee; chair n

@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabase";
 import { Icon, Pill } from "./BusinessUI";
 import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad } from "./BusinessShared";
+import { loadAutomationHistory } from "./automationHistory";
 import { RUN_LABEL, RUN_TONE, RunsPanel, describe } from "./BusinessAutomationRuns";
 import { formatDay, formatTime, timeAgo } from "./businessTime";
 import { useRoster } from "./BusinessLeads";
 import { AUTOMATION_OPTIONS, REMINDER_LIMIT_HINT, reminderChip, toggleReminderTime } from "./automationOptions";
 import { OwnRuleButton } from "./BusinessOwnRule";
 import { CATALOG, NOTIFY_OPTIONS, isPreferred, orderTypes } from "./automationCatalog";
+import { receptionistName } from "./receptionistName";
 
 const MANAGERS = ["owner", "admin", "manager"];
 export const canControl = (workspace) => MANAGERS.includes(workspace.role);   // tries a failed run again
@@ -196,12 +198,11 @@ export function AutomationsPage({ workspace, refreshKey, onNotice }) {
       .eq("business_id", workspace.id).order("created_at", { ascending: false }).limit(200);
     // Run history and the audit trail are optional until the latest update is applied.
     const runsRes = await supabase.from("automation_runs").select("*").eq("business_id", workspace.id).order("created_at", { ascending: false }).limit(300);
-    const auditRes = await supabase.from("audit_logs").select("*").eq("business_id", workspace.id).eq("entity_type", "automation").order("created_at", { ascending: false }).limit(200);
+    const audit = await loadAutomationHistory(supabase, workspace.id);
     const missingTable = (e) => ["42P01", "PGRST205"].includes(e?.code);
     const runsFailed = Boolean(runsRes.error && !missingTable(runsRes.error));
-    const auditsFailed = Boolean(auditRes.error && !missingTable(auditRes.error));
     const runs = runsRes.data ?? [];
-    return { list, runsFailed, auditsFailed, follows: f.error ? [] : (f.data ?? []), runs, audits: auditRes.error ? [] : auditRes.data ?? [], people: await loadPeople(runs.slice(0, 60).map((r) => r.customer_id)) };
+    return { list, runsFailed, auditsFailed: audit.failed, follows: f.error ? [] : (f.data ?? []), runs, audits: audit.rows, people: await loadPeople(runs.slice(0, 60).map((r) => r.customer_id)) };
   }, [workspace.id, refreshKey]);
 
   const follows = data?.follows ?? [];
@@ -211,7 +212,7 @@ export function AutomationsPage({ workspace, refreshKey, onNotice }) {
   const live = workspace.onboarding_status === "active" || workspace.receptionist?.status === "active";
 
   const runsFor = (id) => (data?.runs ?? []).filter((r) => r.automation_id === id);
-  const auditsFor = (id) => (data?.audits ?? []).filter((a) => a.entity_id === id);
+  const auditsFor = (id) => (data?.audits ?? []).filter((a) => a.automation_id === id);
   const failedFor = (id) => runsFor(id).some((r) => r.status === "failed" && Date.now() - new Date(r.created_at).getTime() < WEEK);
   const groups = useMemo(() => {
     const list = [...(data?.list ?? [])];
@@ -231,7 +232,7 @@ export function AutomationsPage({ workspace, refreshKey, onNotice }) {
 
   return (
     <>
-      <PageHead crumb="Ava and growth / Automations" title="Automations"
+      <PageHead crumb={`${receptionistName(workspace)} and growth / Automations`} title="Automations"
         sub={canEdit ? "See what's running, what happened, and fix what failed. Changes apply straight away." : canManage ? "See what's running, what happened, and fix what failed." : "Follow ups, reminders and check ins that run for you."}>
         <OwnRuleButton workspace={workspace} onNotice={onNotice} onSaved={reload} />
       </PageHead>
