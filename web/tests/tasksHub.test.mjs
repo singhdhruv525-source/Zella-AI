@@ -84,6 +84,15 @@ test("a card's words, and the search", () => {
   assert.deepEqual([at(2), at(-20), at(20), at(100), null].map((due_at) => cardWhen({ status: "open", due_at }, TZ, now)), ["4:05 PM", "Yesterday", "Tomorrow", "Sat, Dec 26", "No date"]);
   assert.deepEqual([{ source: "ai", call_id: "c" }, { source: "ai", conversation_id: "c" }, { source: "ai" }, { source: "staff" }, { source: "automation" }].map((t) => cameFrom(t, "Nora")[1]), ["Nora, from a call", "Nora, from a text", "Nora", "Your team", "Automation"]);
   assert.ok(matches({ title: "Order color" }, "Ana Example", " ana ") && matches({ title: "Order color" }, null, "COLOR") && !matches({ title: "Order color" }, "Ana Example", "ben"));
+  // a number the list hides is never found by typing it: the match would say whose it is
+  for (const words of ["555", "+15555550101", "(555) 555-0101"]) assert.ok(!matches({ title: "Call back +15555550101 or (555) 555-0101" }, null, words) && !matches({ title: "Order color" }, "+15555550101", words), words);
+  assert.ok(matches({ title: "Call back +15555550101" }, null, "call back"));
+});
+
+test("a task's own words show no phone number outside its details", () => {
+  assert.match(src("BusinessProfile.jsx"), /detail: hideNumbers\(k\.body\)/);
+  assert.match(src("tasks/TaskBoard.jsx"), /\{hideNumbers\(said\[0\]\)\}/);
+  assert.match(src("tasks/TaskBoard.jsx"), /\{hideNumbers\(note\.text\)\}/);
 });
 
 test("the addresses: the board, its lists, the old lists still open, and Follow through keeps its own", () => {
@@ -162,7 +171,9 @@ test("a card changes its day by a drag, and by the keyboard and on a phone in th
 });
 
 test("only a refund is answered on the board: every other approval is a customer's own answer", () => {
-  assert.match(src("tasks/TasksHub.jsx"), /ours: canWrite \? waits\.find\(\(a\) => a\.kind === "refund"\) : null/);
+  assert.match(src("tasks/TasksHub.jsx"), /ours: canDecide \? waits\.find\(\(a\) => a\.kind === "refund"\) : null/);
+  // staff aren't offered an answer the database refuses (zella_workflow_record: a manager or above)
+  assert.match(src("tasks/TasksHub.jsx"), /const canDecide = canWrite && \["owner", "admin", "manager"\]\.includes\(workspace\.role\);/);
 });
 
 test("only owners, admins and managers give a task to someone (D-91)", () => {

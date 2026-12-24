@@ -2,7 +2,7 @@
 import { addDays, dayBounds, nameOr } from "../home/homeReads.js";
 import { formatDay, formatTime, todayInput, zonedDateTime } from "../businessTime.js";
 import { whenWords } from "../calls/callWords.js";
-import { titleNumbers } from "../crm/taskTitle.js";
+import { hideNumbers, taskTitle, titleNumbers } from "../crm/taskTitle.js";
 
 export const TASK_PAGES = ["tasks", "follow"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -108,7 +108,8 @@ export function storyOf(t, story, { receptionist, person, nameOf }) {
 }
 
 // The list view's search: the task's words and the person's name, never a phone number
-export const matches = (t, name, words) => { const q = words.trim().toLowerCase(); return !q || `${t.title} ${name ?? ""}`.toLowerCase().includes(q); };
+// what the list shows, never what it hides
+export const matches = (t, name, words) => { const q = words.trim().toLowerCase(); return !q || `${taskTitle(t.title)} ${hideNumbers(name)}`.toLowerCase().includes(q); };
 // The database doesn't have the board's functions yet
 export const notYet = (error) => ["PGRST202", "42883"].includes(error?.code);
 

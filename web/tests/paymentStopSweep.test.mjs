@@ -39,7 +39,8 @@ test("Tasks: no Add task, Done, Dismiss, checkbox or duplicate choices", () => {
   assert.match(page, /onAdd=\{canWrite \? setAdding : null\}/, "a column's own +");
   assert.match(page, /\{canWrite && <NextUp/);
   assert.match(page, /mayChange=\{\(t\) => canWrite && mine\(t\)\}/);
-  assert.match(page, /ours: canWrite \?/, "an approval is not answered");
+  assert.match(page, /const canDecide = canWrite && /);
+  assert.match(page, /ours: canDecide \?/, "an approval is not answered");
   assert.match(board, /\{canChange && <span className="tw:relative tw:z-10"><Tick/);
   assert.match(list, /const writable = isOpen && canWrite && mine\(t\);/);
   assert.match(list, /\{writable && <span className="tw:relative tw:z-10"><Tick/);

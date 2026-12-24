@@ -84,6 +84,7 @@ is "anon runs none; the server's key neither; the helpers are nobody's" "$(q "se
 is "nobody writes the table themselves" "$(as 01 "update public.crm_tasks set notes = '[]' where id = '${K}01'" | said)" "permission denied"
 q "insert into auth.mfa_factors (id, user_id, status, factor_type, created_at, updated_at) values (gen_random_uuid(), '${U}02', 'verified', 'totp', now(), now())" > /dev/null
 is "someone with two step sign in who hasn't given their code yet is refused" "$(AAL=aal1 change 02 01 '{"priority": "high"}') $(AAL=aal1 story 02 01) $(AAL=aal1 add 02 '{"title": "x"}')" "MFA_REQUIRED MFA_REQUIRED MFA_REQUIRED"
+is "nor can they finish or cancel one: it stays open" "$(AAL=aal1 as 02 "select public.zella_complete_task('${K}01')" | said) $(AAL=aal1 as 02 "select public.zella_complete_task('${K}01', true)" | said) $(row 01 status)" "MFA_REQUIRED MFA_REQUIRED open"
 
 # 3. changing its time
 DUE=$(q "select to_char(now() at time zone 'UTC' + interval '2 days', 'YYYY-MM-DD') || 'T21:00:00Z'")
@@ -167,6 +168,7 @@ stand_in() { q "$(q "select 'create or replace function ' || oid::regproc || '('
 stand_in zella_approval_ok true
 is "an erasure takes the title, the notes and the links" "$(as 01 "select public.zella_erase_customer('$A', '${C}01')" | said) $(q "select count(*) || '/' || count(*) filter (where title = '[removed]' and notes = '[]' and call_id is null and conversation_id is null and body is null) from public.crm_tasks where customer_id = '${C}01'" | sed -E 's#^([0-9]+)/\1$#all#')" "erased all"
 is "and nothing is written about them after it" "$(note 01 01 Hi) $(change 01 01 '{"priority": "high"}') $(as 01 "select public.zella_task_reopen('${K}01')" | said)" "CUSTOMER_ERASED CUSTOMER_ERASED CUSTOMER_ERASED"
+is "but an open one can still be closed: it holds none of their words, and would stay on the board for good" "$(q "insert into public.crm_tasks (id, business_id, title) values ('${K}32','$A','[removed]'); set session_replication_role = replica; update public.crm_tasks set customer_id = '${C}01' where id = '${K}32'" > /dev/null; as 01 "select public.zella_complete_task('${K}32')" | said) $(row 32 "status || title")" "t done[removed]"
 stand_in zella_payment_stop_note "jsonb_build_object(''''enforced'''', true)"
 is "a business whose payment stopped changes nothing; its story still reads; the receptionist's side isn't held here" "$(change 01 31 '{"priority": "high"}') $(note 01 31 Hi) $(add 01 '{"title": "x"}') $(as 01 "select public.zella_complete_task('${K}31')" | said) $(story 01 31 "->> 'created_at' is not null")" "PAYMENT_REQUIRED PAYMENT_REQUIRED PAYMENT_REQUIRED PAYMENT_REQUIRED t"
 q "insert into public.business_export_jobs (id, business_id, business_name, requested_by, request_reason, status, claim_token) values ('${K}40', '$A', 'Maple Test Salon', '${U}07', 'Owner asked for a copy', 'running', '${K}41')" > /dev/null || bad "export fixture"
