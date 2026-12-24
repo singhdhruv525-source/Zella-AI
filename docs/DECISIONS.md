@@ -362,6 +362,7 @@ Not found (no record anywhere).
 | [D-371](#d-371) | 24 Dec 2026 | Decided (built, not deployed) | Clients and Leads are one page with their own look (groups, people as cards, leads along steps), and one person is a full page instead of a pop up | ARCHITECTURE §18.4b; `sql/zella_clients.sql` |
 | [D-372](#d-372) | 24 Dec 2026 | Decided | The CRM uses short, professional, standard words everywhere: no chatty labels, small talk or praise | `docs/WRITING.md` |
 | [D-373](#d-373) | 24 Dec 2026 | Decided (built, not deployed) | A new text written at night waits until 9 AM; answers go at once | ARCHITECTURE §9.6 and §18.4b; `sql/zella_crm_messages.sql` |
+| [D-374](#d-374) | 24 Dec 2026 | Decided (built, not deployed) | Typed texts and emails, and the AI's own texts, get their own sender | ARCHITECTURE §18.4b; `sql/zella_typed_sends.sql` |
 
 ## Each decision
 
@@ -2911,6 +2912,13 @@ answers always at once, the owner said "yes" to waiting. Our reading, for the ow
 already keep (D-03), 9 AM to 7 PM on the business's clock and never at night on the customer's; a text is an answer when the customer wrote in the
 last 24 hours or nobody has answered them yet; emails go at once.
 _(24 Dec 2026; Decided; rules: COM-3, REQ-MSG-07, NN-8; built, not deployed)_
+
+### D-374
+
+**Message sending (owner, 24 Dec 2026).** "first build the message sending". Nothing took the texts and emails typed in Messages, or the AI's own
+texts, from their queue. Our reading, for the owner to know: a message more than 6 hours late is stopped and a person decides; one written while
+texting or email is off is never sent when it is switched on; one with no clear answer is never sent twice by itself.
+_(24 Dec 2026; Decided; rules: NN-8, NN-11, ARC-4, COM-3; built, not deployed)_
 
 ## Needs a number or conflicts
 

@@ -3370,7 +3370,7 @@ test("a provider's new sign in is kept from every token box, before the run goes
       assert.equal(w.settings.saveDataSuccessExecution, 'none', file); assert.equal(w.settings.saveDataErrorExecution, 'none', file); assert.equal(w.settings.saveManualExecutions, false, file);
     }
   }
-  assert.equal(boxes.length, 10, boxes.join(', '));
+  assert.equal(boxes.length, 12, boxes.join(', '));
   // the edge functions only exchange a first sign in code; none refreshes a token
   for (const f of ['calendar-connect/index.ts', 'calendar-connect/logic.ts', 'business-email/index.ts', 'business-email/oauth.ts']) assert.doesNotMatch(readFileSync(new URL('../web/supabase/functions/' + f, import.meta.url), 'utf8'), /grant_type["']?\s*[:,=]\s*["']refresh_token/, f);
 });
@@ -3412,7 +3412,7 @@ test('every Resend node sends our own Idempotency-Key and has its missing answer
       assert.deepEqual(into, file === 'zella-owner-emails.json' ? ['Send for real'] : ['May send'], file);
     }
   }
-  assert.deepEqual(found.sort(), ['zella-admin-alerts.json', 'zella-email-sender.json', 'zella-followup-emails.json', 'zella-owner-emails.json']);
+  assert.deepEqual(found.sort(), ['zella-admin-alerts.json', 'zella-email-sender.json', 'zella-followup-emails.json', 'zella-message-sender.json', 'zella-owner-emails.json']);
   assert.match(readFileSync(new URL('../web/supabase/functions/platform-emails/index.ts', import.meta.url), 'utf8'), /"Idempotency-Key": idempotencyKey/, 'the function that sends the platform emails too');
 });
 // A pretend Resend that takes the email and loses the answer, behind the real workflow steps. The pretend database keeps
@@ -3837,6 +3837,48 @@ test('text suggestions: one text per run, no saved run data, no credential, and 
   assert.deepEqual(w.connections['Has request'].main.map((b) => b[0].node), ['Ask AI', 'Report']);
 });
 
+// ---------------- Message Sender (typed texts and emails, and the AI's own texts; sql/zella_typed_sends.sql). Its whole way, with the
+// real database functions and a pretend Telnyx and Resend, is run in tests/typed_sends/run.sh; here: what each answer means.
+const TC = { p_channel: 'sms', p_message_id: '5d000000-0000-4000-8000-000000000001', p_business_id: '5d000000-0000-4000-8000-0000000000b1', p_claim_token: 't-1' };
+const tcItem = { channel: 'sms', message_id: TC.p_message_id, business_id: TC.p_business_id, claim_token: 't-1' };
+const tsRead = (body, status = 200) => runCode('typed-read.js', { json: { statusCode: status, body }, nodes: { Plan: { claim: TC } } }).json;
+const tsText = (status, body) => runCode('typed-text-after.js', { json: { statusCode: status, body }, nodes: { Plan: { claim: TC } } }).json.finish;
+const tsMail = (json, { transport = 'resend', again = false } = {}) => runCode('typed-email-after.js', { json, nodes: { Plan: { claim: TC }, 'After log': { transport, message_id: 'm1' }, 'Read start': { again } } }).json.finish;
+test('message sender: only a whole claim goes on, and it goes with every call', () => {
+  assert.deepEqual(runCode('typed-plan.js', { json: tcItem }).json.claim, TC);
+  for (const bad of [{}, { ...tcItem, channel: 'call' }, { ...tcItem, message_id: 'x' }, { ...tcItem, claim_token: '' }]) assert.equal(runCode('typed-plan.js', { json: bad }).json.claim, null);
+});
+test("message sender: the database's last check decides: send, or already written; no answer is tried again, for nothing was asked", () => {
+  assert.deepEqual(tsRead({ state: 'send', channel: 'sms', from: '+15555550100', to: '+15555550101', text: 'Hi' }).telnyx, { from: '+15555550100', to: '+15555550101', text: 'Hi', type: 'SMS' });
+  assert.deepEqual(tsRead({ state: 'done', reason: 'opted_out' }).finish, { ...TC, p_result: 'settled' });
+  assert.equal(tsRead({}, 500).finish.p_result, 'retry'); assert.equal(tsRead(undefined, null).finish.p_result, 'retry');
+  assert.equal(tsRead({ state: 'send', channel: 'sms', from: '+15555550100', to: 'nobody', text: 'Hi' }).finish.p_error, 'cannot_build_request');
+  const mail = tsRead({ state: 'send', channel: 'email', transport: 'resend', from: 'hi@example.com', from_name: 'Ana\r\nBcc: "x" <y>', to: 'c@example.com', subject: 'S', text: 'T', html: '<p>T</p>', reply_to: null });
+  assert.equal(mail.resend.from, 'Ana Bcc: x y <hi@example.com>'); assert.equal('reply_to' in mail.resend, false);
+  assert.equal(tsRead({ state: 'send', channel: 'email', transport: 'gmail', from: 'a@example.com', to: 'c@example.com', subject: 'S', text: 'T', html: '' }).mail.to, 'c@example.com');
+});
+test('message sender: a text with no clear answer is unknown, never sent again; a rate limit waits; a STOP is blocked; the provider\'s words are not kept', () => {
+  assert.deepEqual(tsText(200, { data: { id: 'tx-1' } }), { ...TC, p_result: 'sent', p_external_id: 'tx-1' });
+  for (const [st, b] of [[undefined, undefined], [500, {}], [408, {}], [302, {}], [200, {}]]) assert.equal(tsText(st, b).p_result, 'unknown', String(st));
+  assert.equal(tsText(429, {}).p_result, 'retry'); assert.equal(tsText(403, { errors: [{ code: '40300' }] }).p_result, 'blocked');
+  const no = tsText(422, { errors: [{ code: '40310', detail: 'PRIVATE' }] }); assert.equal(no.p_result, 'refused'); assert.doesNotMatch(JSON.stringify(no), /PRIVATE/);
+});
+test('message sender: an email with no clear answer is asked for again as the same email, or held; a mailbox limit changes the route', () => {
+  assert.equal(tsMail({ statusCode: 200, body: { id: 're_1' } }).p_result, 'sent'); assert.equal(tsMail({}).p_result, 'again'); assert.equal(tsMail({ statusCode: 500, body: {} }).p_result, 'again');
+  assert.equal(tsMail({ statusCode: 422, body: { name: 'validation_error' } }).p_result, 'refused'); assert.equal(tsMail({ statusCode: 422, body: {} }, { again: true }).p_result, 'again');
+  assert.equal(tsMail({ statusCode: 409, body: { name: 'invalid_idempotent_request' } }).p_result, 'unknown');
+  const g = { transport: 'gmail' };
+  assert.equal(tsMail({}, g).p_result, 'unknown'); assert.equal(tsMail({ statusCode: 429, body: {} }, g).p_error, 'quota'); assert.equal(tsMail({ mailbox_fail: 'sign_in' }, g).p_error, 'sign_in');
+  assert.equal(tsMail({ mailbox_fail: 'token_failed' }, g).p_result, 'retry'); assert.equal(tsMail({ mailbox_fail: 'blocked', blocked: 'opted_out' }, g).p_result, 'settled');
+});
+test('message sender: ships off, keeps no run, and no send box has a credential', () => {
+  const w = wfJson('zella-message-sender.json');
+  assert.equal(w.active, false); assert.equal(w.settings.saveDataSuccessExecution, 'none'); assert.equal(w.settings.saveDataErrorExecution, 'none'); assert.equal(w.settings.saveManualExecutions, false);
+  assert.equal(w.nodes.find((n) => n.name === 'Run now').parameters.path, 'zella/run/message-sender');
+  for (const n of ['Send via Telnyx', 'Send via Resend', 'Send via mailbox']) assert.equal(w.nodes.find((x) => x.name === n).credentials, undefined, n);
+  assert.match(JSON.stringify(w.nodes.find((n) => n.name === 'Claim messages').parameters), /p_limit: 10 \}/);
+});
+
 // ---- an opt-out always wins at the moment of sending (audit R4-1, sql/zella_opt_out_at_send.sql) ----
 // Each customer sender takes one claimed item at a time: the database's last check runs right before that item's own send,
 // never for a whole batch first. Every way through the boxes is walked here (each If and error output both ways).
@@ -3844,6 +3886,7 @@ const LAST_CHECK = {
   'zella-sms-sender.json': { 'Send via Telnyx': 'zella_log_outbound_sms' }, 'zella-followup-texts.json': { 'Send via Telnyx': 'zella_log_outbound_sms' },
   'zella-email-sender.json': { 'Send via Resend': 'zella_email_send_begin', 'Send via mailbox': 'zella_business_email_mailbox_credentials' },
   'zella-followup-emails.json': { 'Send via Resend': 'zella_email_send_begin', 'Send via mailbox': 'zella_business_email_mailbox_credentials' },
+  'zella-message-sender.json': { 'Send via Telnyx': 'zella_typed_begin', 'Send via Resend': 'zella_email_send_begin', 'Send via mailbox': 'zella_business_email_mailbox_credentials' },
   'zella-meta-sender.json': { 'Send reply': 'zella_meta_send_token' }, 'zella-outbound-calls.json': { 'Start Vapi call': 'zella_call_attempt_begin' },
 };
 const LOOP_BOX = 'One at a time';

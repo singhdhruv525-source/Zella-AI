@@ -41,3 +41,10 @@ test("a request waits while the item's other action is still running, even befor
   done("ok"); await first;
   assert.deepEqual(await flight.run("again-social-1", work, ["sent-social-1"]), { value: "ok" });
 });
+
+test("a typed message in the list goes to its own function, and says what is known about it", () => {
+  assert.match(page, /\["messages", "message", "Message"\]/);
+  assert.match(page, /r\.kind === "message" \? decide\(r, false\)/); assert.match(page, /r\.kind === "message" \? decide\(r, true\)/);
+  assert.match(page, /rpc\("zella_typed_decide", \{ p_business_id: workspace\.id, p_id: r\.id, p_sent: sent \}\)/);
+  assert.equal(failedReason({ type: "message", unknown: true, error: "x" }), "Delivery couldn't be confirmed. It may have been sent");
+});

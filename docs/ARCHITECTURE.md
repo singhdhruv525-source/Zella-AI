@@ -5611,8 +5611,24 @@ open conversation on the right (over the list on a phone). `ownTabs` in `navConf
 | Previews, people, connected channels, live or not | `zella_inbox_previews`, `customers`, `integrations`, `zella_messaging_status`; each fails on its own |
 | One conversation | `conversations`, `conversation_messages` (the newest 100, then earlier ones), `conversation_notes`, `contact_consents` |
 | What became of a message | its row in `sms_message_log` or `email_message_log`, written in the same transaction (same `created_at`), or `metadata.sms_id` |
-| Send, reply or write first | `zella_message_send(business, request id, ...)`, which goes through `zella_inbox_reply`. An answer goes at once; a new text outside 09:00–19:00 is scheduled (D-373). **Not built yet: the worker that sends typed texts, typed emails and the AI's own texts.** They stay `queued`; it must exist, and never hand one out before its `send_after`, before texting is switched on |
+| Send, reply or write first | `zella_message_send(business, request id, ...)`, which goes through `zella_inbox_reply`. An answer goes at once; a new text outside 09:00–19:00 is scheduled (D-373). What sends it: "How a typed message is sent" below |
 | Suggested; failed | `zella_list_drafts`, `zella_decide_draft`; `zella_messages_failed` (before the file: `zella_failed_work`), `zella_retry_failed`, `zella_social_mark_sent` |
+
+**How a typed message is sent (D-374; `sql/zella_typed_sends.sql`, `n8n/workflows/zella-message-sender.json`; built, not applied).** The texts and
+emails a person types, a suggested reply a person sends, and the AI's own texts wait as rows of their conversation (`queued`, no worker's key).
+
+| Step | What |
+|---|---|
+| Woken | as the row is queued, and once a minute for what falls due later (`zella_dispatch_typed_messages`); never while `sms_live` and `email_live` are both off |
+| Handed out | `zella_typed_claim`: at most 10, the oldest first, in order within a conversation, each with its own token for 15 minutes |
+| Last check | `zella_typed_begin`, right before the provider, one message at a time, under the lock an opt out takes (`NN-8`): opt out, suspended, message only and a failed payment, the switch, plan and allowance, its own registered number (or the business's email route), a paused number range, contact hours for one that waited (D-373) |
+| Sent | Telnyx; or Resend under the key of `zella_email_send_begin`; or the business's own mailbox. Every send box ships with no credential |
+| Written | `zella_typed_finish`: sent, failed with the reason, blocked (a STOP the carrier knows is an opt out here too). A rate limit waits; at most five tries |
+| No clear answer (`ARC-4`) | an email is asked for again as the same email under its key; anything else is held ("Delivery unknown"), never sent again by itself, with one alert |
+| A person decides | Messages, Failed: Send again (a new try) or It was sent (`zella_typed_decide`; owner, Admin, manager) |
+| Never late or by surprise | written while its channel is off: a dry run, never sent when it is switched on; more than 6 hours late: failed (`zella_typed_settle`) |
+
+Not proven: a real provider. A reply by email starts a new thread in the customer's inbox: the header that joins it to theirs isn't sent yet.
 
 *Sending once (`ARC-4`, `NN-11`).* The browser makes a request id when Send is pressed. No answer: it asks again with the same id, and
 the server answers `already` if the first one went. Still no answer: the text stays, locked, with Check again. Only a refusal by the

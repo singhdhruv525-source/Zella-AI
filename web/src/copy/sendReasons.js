@@ -53,6 +53,14 @@ const OWN = {
   sender_number_not_set: "Your business has no number to text from yet",
   sender_address_not_set: "Your business has no email address to send from yet",
   payment_stopped: "Sending was paused because of a payment problem",
+  not_sent_in_time: "It couldn't be sent within 6 hours, so it was stopped. Check that it still applies, then send again",
+  message_only: "Sending is paused for your business. Contact Zella Voice",
+  business_not_available: "Sending is paused for your business. Contact Zella Voice",
+  allowance_used: "Your plan's messages for this period are used",
+  no_active_plan: "Your business has no active plan",
+  no_own_number: "Your business has no number to text from yet",
+  texting_registration_not_approved: "Your number isn't approved for texting yet",
+  no_allowed_time: "Your contact hours never fall in this person's daytime. Call or email instead",
   "Gmail refused: its daily sending limit.": MAILBOX_LIMIT,
   "Outlook refused: its daily sending limit.": MAILBOX_LIMIT,
   "Gmail refused the sign in; it needs reconnecting.": MAILBOX_RECONNECT,
@@ -74,6 +82,7 @@ export function sendReason(raw) {
 
 // One row of Sending failed. A follow up's reason is on its task (error, sql/zella_send_unknown.sql); without one, its outcome says.
 export function failedReason(row) {
+  if (row.unknown && row.type === "message") return "Delivery couldn't be confirmed. It may have been sent";
   if (row.unknown) return "May have been sent. Check the conversation in your own inbox first";
   return sendReason(row.error || row.outcome);
 }
