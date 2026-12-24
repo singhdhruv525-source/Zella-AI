@@ -373,6 +373,7 @@ Not found (no record anywhere).
 | [D-382](#d-382) | 24 Dec 2026 | Decided (built, not deployed) | A business never sees the name of the company behind a voice; the admin dashboard does | PRV-8 |
 | [D-383](#d-383) | 24 Dec 2026 | Decided (built, not deployed) | The Staff page is the UI Kit's Users list, and one person is the kit's Profile page | REQ-CRM-23 |
 | [D-384](#d-384) | 24 Dec 2026 | Decided (built, not applied) | An opt out holds for every record in the business with the same number or address, in sending too | `sql/zella_shared_opt_outs.sql`; ARCHITECTURE §18.4b |
+| [D-385](#d-385) | 24 Dec 2026 | Decided (built, not deployed) | Settings has eight tabs across the top, no second sidebar, with what a setting does beside it | `web/src/settings/crm/`; ARCHITECTURE §18.4b |
 
 ## Each decision
 
@@ -3164,3 +3165,12 @@ _(24 Dec 2026; Decided; rules: UX-3, TEN-9; mock-ups `/dev/mockups/staff-page`, 
 customer record now also stops them through any other record of that business with the same number (calls, texts, WhatsApp) or the same address (email). Often it is
 the same person twice; a family who shares a phone is closed together. Turning it off again on the record that has it opens the others. Never across businesses
 (`REQ-COM-ISO-03`). A no kept in the other record's consent counts like a switch, and a call is checked by the number it really goes to, whoever it is for. The buttons (`zella_contact_choices`) and sending (`zella_can_contact`) give the same answer.
+
+### D-385
+
+**Settings: eight tabs, no second sidebar (owner, 24 Dec 2026: "Approve both").** Business profile, Hours, Services, Communication, Leads, Integrations, Notifications and Security, on
+the UI Kit's settings cards, with what a setting does beside it (the public profile, today's hours, a call, a message). The owner had refused two drawings before: "no second sidebar" and
+"again yore using words and sentence like these", so the menu is gone and every label is the standard term (D-372). It replaces a menu of 16 groups and 96 pages. Plan, usage and
+invoices go to Billing (D-379) and stay reachable from here until it is built; team and access are on Staff (D-383), voice and call rules on the receptionist's page (D-380), profile,
+password, appearance and help in the menu under the picture. Pages that only said "not available yet" are gone. Every old address still opens.
+_(24 Dec 2026; Decided; rules: UX-1, UX-3, UX-11; mock-ups `/dev/mockups/settings-business`, `-hours`, `-services`, `-phone`, `-customers`, `-integrations`, `-notifications`, `-security`; built, not deployed)_

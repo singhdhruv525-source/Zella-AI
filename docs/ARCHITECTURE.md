@@ -5584,6 +5584,21 @@ During a payment stop (`REQ-BIL-33`, R12b) the page is read only, a panel that w
 Approved time off blocks the days and sends the appointments in them to Tasks to be rescheduled (`zella_handle_staff_unavailable`). Why somebody is off is read by those who
 decide and the person only: it stays on the request, and is never in a notification, on the calendar's block or in an appointment's notes.
 
+**Settings (D-385; approved and built 24 Dec 2026, not deployed; `web/src/settings/crm/`).** Eight tabs across the top and no menu beside them: `/app/settings/<tab>`, `business`,
+`hours`, `services`, `communication`, `leads`, `integrations`, `notifications`, `security`. No new table or function: it uses the ones the page had.
+
+- **Addresses.** `BusinessSettings.jsx` keeps the registry of every older page (`/app/settings/<category>/<page>`). `placeOf` (`settingsModel.js`) opens each one: as the tab that has it
+  now, or as a page of its own with Back to its tab. Google, Outlook and Gmail send people back to `calendar/connections` and `messages/business-email`, so these two never move. `/app/integrations`,
+  `/app/approvals` and `/app/security` open their tab.
+- **Billing, My account, Help, Automations and Reports** are pages with their own tabs until each has its place (Billing: D-379).
+- **Who:** owners and admins change everything here; managers see it without Integrations (its addresses, calendar connections included, say the role can't open them), change routing rules, questions and custom fields, and see no log, approvals, forms or lead
+  sources; staff and viewers open their own account, notifications and help. The database refuses the rest (`UX-3`).
+- **Somebody else's change is kept:** the profile is saved over what the database has at that moment, only the fields that changed; a field, the hours or the services that somebody
+  changed meanwhile are refused, and the newest is shown. The page checks this just before it saves, so two saves in the same instant can still cross; closing that needs a version on
+  the three save functions, as the receptionist's has (`CHANGED_SINCE`). Not built.
+- **Shown, not offered:** message templates, notification rules, usage alerts, retention periods and languages can't be changed here yet, so they have no switch or Edit. The
+  notification rules say what the server does (`zella_notify`, `zella_claim_notification_emails`), and the page says when email sending is off (`UX-1`).
+
 **Calling, texting and emailing from the team's own device (NN-8; built 24 Dec 2026, not deployed).** Every such link in the CRM is a `ContactLink`
 (`web/src/crm/ContactLink.jsx`). It is a link only once `zella_contact_choices` (`sql/zella_contact_choices.sql`) said this customer, or this number, may be
 reached that way: the switches, then the consent record, as for sending, and also closed when another customer with the same number or address opted out. Until then, when they opted out and when the read failed, the same button is greyed out, and pressing it says why in a small popup
@@ -5915,7 +5930,7 @@ setup and Refresh into Manage when compact or on a phone, and uses the WAI-ARIA 
 horizontal). Used by one business's page (`BusinessDetails.jsx`; `business/sections.js` keeps the groups and hints), the
 setup wizard (`CreateBusinessWizard.jsx`, steps from `wizard/groups.js` railGroups), the price list
 (`admin/PriceList.jsx`), plan detail (`admin/PlansHome.jsx`) and Industry configuration (an industry picker). The
-admin's Settings no longer uses `SettingsWorkspace` (the business CRM keeps its tree): since 20 Dec 2026 it is the
+admin's Settings no longer uses `SettingsWorkspace` (deleted 24 Dec 2026, when the CRM's Settings got its tabs, D-385): since 20 Dec 2026 it is the
 owner's UI Kit settings page, a side menu of six sections and settings cards (`web/src/settings/kit/`, owner), with no
 change to any read, write or server check. `PillTabs` and
 `PillNav` restyle the rows that were already tabs (AI and phone, Security and abuse, `adminOps.jsx` Tabs). Layout only:

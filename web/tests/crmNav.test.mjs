@@ -106,6 +106,7 @@ test("old addresses still work: every page key the app knew is still known and d
     else if (TASK_PAGES.includes(page)) assert.match(app, /\{TASK_PAGES\.includes\(key\) && \(\s*<TasksSection page=\{key\}/, `${page} is drawn`);   // tests/tasksHub.test.mjs
     else if (SIVA_PAGES.includes(page)) assert.match(app, /\{SIVA_PAGES\.includes\(key\) && \(\s*<SivaSection key=\{workspace\.id\} page=\{key\}/, `${page} is drawn`);   // tests/sivaPage.test.mjs
     else if (STAFF_PAGES.includes(page)) assert.match(app, /\{STAFF_PAGES\.includes\(key\) && <StaffSection key=\{workspace\.id\}/, `${page} is drawn`);   // tests/staffPage.test.mjs
+    else if (["integrations", "approvals", "security"].includes(page)) { assert.match(app, new RegExp(`const IN_SETTINGS = \\{[^}]*${page}: "`)); assert.match(app, /\{\(IN_SETTINGS\[key\] \|\| \(key === "settings"[^)]*\)\) && <BusinessSettingsPage /, `${page} is drawn`); }   // a tab of Settings (tests/settingsPage.test.mjs)
     else assert.ok(app.includes(`key === "${page}"`) || JSON.parse(messages).includes(page), `${page} is drawn`);
   }
   assert.match(app, /if \(!rest\.length\) return \{ key: "today"/, "/app opens Home");
