@@ -1,5 +1,4 @@
-// End to end, locally (tests/stripe_pipeline/flow.sh tests/stripe_checkout/flow_test.ts zella_owner_onboarding zella_stripe_checkout
-// zella_stripe_embedded_checkout):
+// End to end, locally, on production now (tests/stripe_e2e/run.sh; alone: tests/stripe_pipeline/flow.sh tests/stripe_checkout/flow_test.ts --production):
 // plan saved -> the owner starts the in page checkout (ui_mode custom) through billing-api -> the fake Stripe completes it -> signed events ->
 // billing-webhook stores them -> the worker fetches and binds -> payment confirmed -> the go live gate's payment check
 // passes. Nothing reaches Stripe; the owner's calls run with the owner's own token against the isolated database.
@@ -7,6 +6,7 @@ import { assert, assertEquals } from "jsr:@std/assert@1";
 import { startFakeStripe } from "../stripe_fake/fake_stripe.ts";
 import { stripeClient } from "../../web/supabase/functions/_shared/stripe.ts";
 import { rpcClient, runWorkerOnce } from "../../web/supabase/functions/_shared/billingWorker.ts";
+import { consentHash, consentText } from "../../web/supabase/functions/_shared/paymentConsent.js";
 import { ANON_KEY, atPaymentStep, BACKEND, newBusiness, savePlan, SERVER_KEY, sql, tokenFor } from "../stripe_pipeline/helpers.ts";
 
 const SECRET = "whsec_flow_test_only";
@@ -25,6 +25,9 @@ const api = async (token: string, body: Record<string, unknown>) => {
 };
 export const ctx = { fake, stripe, rpc, hookUrl, api, SECRET };
 
+// the owner's agreement as the page sends it: the words billing-api and the database rebuild from their own figures, and their sha256
+const agreement = async (f: Parameters<typeof consentText>[0]) => ({ consent: true, consent_hash: await consentHash(consentText(f)!) });
+
 Deno.test("plan saved -> Checkout -> signed webhook -> payment confirmed -> go live gate passes", async () => {
   const { business, owner } = await newBusiness("Journey One");
   await savePlan(business, 29900, 59900);
@@ -32,12 +35,13 @@ Deno.test("plan saved -> Checkout -> signed webhook -> payment confirmed -> go l
   await sql(`insert into public.platform_settings (key, value) values ('app_base_url', '"https://app.example.test"') on conflict (key) do update set value = excluded.value;
              update public.platform_settings set value = 'true' where key = 'payments_live'`);
   const token = await tokenFor(owner);
+  const agreed = await agreement({ kind: "plan", todayMinor: 89800, autopay: true, renewalMinor: 29900, addonsMinor: 0 });
   const other = await newBusiness("Journey Other");
-  assertEquals((await api(await tokenFor(other.owner), { action: "checkout_start", business_id: business, idempotency_key: "journey-key-1" })).body.code, "NOT_ALLOWED");
-  assertEquals((await api(await tokenFor(owner, "aal1"), { action: "checkout_start", business_id: business, idempotency_key: "journey-key-1" })).body.code, "MFA_REQUIRED");
-  assertEquals((await api(ANON_KEY, { action: "checkout_start", business_id: business, idempotency_key: "journey-key-1" })).status, 401);
+  assertEquals((await api(await tokenFor(other.owner), { action: "checkout_start", business_id: business, idempotency_key: "journey-key-1", ...agreed })).body.code, "NOT_ALLOWED");
+  assertEquals((await api(await tokenFor(owner, "aal1"), { action: "checkout_start", business_id: business, idempotency_key: "journey-key-1", ...agreed })).body.code, "MFA_REQUIRED");
+  assertEquals((await api(ANON_KEY, { action: "checkout_start", business_id: business, idempotency_key: "journey-key-1", ...agreed })).status, 401);
 
-  const start = await api(token, { action: "checkout_start", business_id: business, idempotency_key: "journey-key-1", amount_minor: 1 });
+  const start = await api(token, { action: "checkout_start", business_id: business, idempotency_key: "journey-key-1", ...agreed, amount_minor: 1 });
   assertEquals(start.status, 200, JSON.stringify(start.body));
   assertEquals([start.body.status, start.body.publishable_key, "url" in start.body], ["open", "pk_test_flow0001", false]);   // Stripe's card fields in our page: no hosted page
   assert(/^cs_[A-Za-z0-9_]+_secret_/.test(String(start.body.client_secret)));
@@ -47,8 +51,8 @@ Deno.test("plan saved -> Checkout -> signed webhook -> payment confirmed -> go l
   const sent = fake.requests.find((r) => r.method === "POST" && r.path === "/v1/checkout/sessions")!.body;
   assertEquals([sent.ui_mode, "redirect_on_completion" in sent, "success_url" in sent, "cancel_url" in sent], ["custom", false, false, false]);
   assertEquals(await sql(`select count(*) from public.billing_outbox where response::text like '%_secret_%'`), "0");   // never stored
-  assertEquals((await api(token, { action: "checkout_start", business_id: business, idempotency_key: "journey-key-1" })).body.client_secret, start.body.client_secret);   // double click
-  assertEquals((await api(token, { action: "checkout_start", business_id: business, idempotency_key: "journey-key-2" })).body.client_secret, start.body.client_secret);   // second tab
+  assertEquals((await api(token, { action: "checkout_start", business_id: business, idempotency_key: "journey-key-1", ...agreed })).body.client_secret, start.body.client_secret);   // double click
+  assertEquals((await api(token, { action: "checkout_start", business_id: business, idempotency_key: "journey-key-2", ...agreed })).body.client_secret, start.body.client_secret);   // second tab
   assertEquals(fake.requests.filter((r) => r.method === "POST" && r.path === "/v1/checkout/sessions").length, 1);   // one session, never a second
 
   const session = await sql(`select stripe_session_id from public.billing_checkouts where business_id = '${business}'`);

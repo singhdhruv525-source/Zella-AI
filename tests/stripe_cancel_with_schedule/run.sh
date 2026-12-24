@@ -11,11 +11,13 @@
 #      the switch is gone only once Stripe confirmed it
 #   5. a plan that is cancelling can't be switched (Stripe would quietly take the cancelling off)
 #   BEFORE=1 runs the same checks without the file (they must fail).
-HERE="$(cd "$(dirname "$0")" && pwd)"; export OPC_TEMPLATE=${OPC_TEMPLATE:-zssp_live}; . "$HERE/../owner_plan_change/lib.sh"
-SDB=${SCS_DB:-zssp_cancel}; M=zella_stripe_cancel_with_schedule; S1=zella_stripe_schedule_phases
-in_manifest() { grep -qxF -- "$1" <<< "$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ZF_REPO/sql/MANIFEST")"; }   # never a pipe into grep -q: under pipefail an applied file could read as not applied
-if in_manifest $S1; then opc_build "$SDB"; else opc_build "$SDB" $S1; fi
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_stripe_cancel_with_schedule   # applied (sql/MANIFEST): just before the file, then production now
+export OPC_TEMPLATE=${OPC_TEMPLATE:-zssp_live}; . "$HERE/../owner_plan_change/lib.sh"
+SDB=${SCS_DB:-zssp_cancel}; M=zella_stripe_cancel_with_schedule
+opc_build "$SDB"
 if [ "${BEFORE:-0}" = 1 ]; then echo "BEFORE: $M is not applied"
+elif zown_now; then echo "production now: $M is applied, nothing to apply"
 else zf_cycle $M ${M}_rollback 'public.zella_stripe_cancel_sync(uuid,integer)'
   out=$("${P[@]}" -d "$DB" -c "begin isolation level repeatable read" -f "$ZF_REPO/sql/$M.sql" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refuses to run outside read committed" || bad "isolation"
 fi

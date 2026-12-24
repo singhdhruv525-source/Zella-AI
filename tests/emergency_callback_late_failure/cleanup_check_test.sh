@@ -88,5 +88,6 @@ out=$(ZTEST_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 900 bash "$REPO/
 [ -e "$WRAP/failed" ] && ok "the lookup right after the drop did fail" || bad "the simulated failure never happened"
 [ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: ${DB}_w (OID "*"could not be checked after the drop"* ]] \
   && ok "the run says it could not check the drop, and fails" || bad "a drop it couldn't check passed (rc $rc): $(echo "$out" | grep -m3 -E 'FAIL|passed,')"
-[ -n "$(recorded "${DB}_w")" ] && [ -n "$(recorded "$TPL")" ] && ok "every database the run made under this test's names was recorded by its OID" || bad "not recorded: $(tr '\n' ' ' < "$MADE")"
+# (its states from before applied files are built without a template, so there may be none to record)
+[ -n "$(recorded "${DB}_w")" ] && { [ -n "$(recorded "$TPL")" ] || [ -z "$(dboid "$TPL")" ]; } && ok "every database the run made under this test's names was recorded by its OID" || bad "not recorded: $(tr '\n' ' ' < "$MADE")"
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

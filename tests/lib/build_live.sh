@@ -15,6 +15,11 @@
 #                   <prefix>_<files applied>_<fingerprint>, and starts the next build from the latest one that is an exact
 #                   start of it (same baseline, collation and files, by content), so many suites in one run don't each
 #                   apply 400 files again. Whoever set it drops them: tests/lib/build_live.sh --drop-states <prefix>
+#   ZLIVE_BUSINESSES=1: <db> itself, never a template, gets tests/lib/live_businesses.sql, so a test's businesses go live as a
+#                   real one does, with a fallback number (tests/lib/own_state.sh sets it for its part on production now)
+#   ZLIVE_PENDING="<name> ..." (a suite that found a gap on production now, while its fix waits in docs/admin/deploy-order.d): each named
+#                   file that isn't in sql/MANIFEST yet is applied to the finished copy of production now, never to the template or a past
+#                   state, and named on stderr, so nobody reads the result as production's own. Applied and in the manifest: nothing to do.
 #   ZLIVE_PLANT=<file.sql> (a planted fault, tests/lib/plant.sh): run on the finished copy of production now, never on
 #                   the template or a past state, to show that a suite's checks on production now can fail.
 set -uo pipefail
@@ -161,9 +166,13 @@ state() {
     drop "${keep}_b"; out=$("${P[@]}" -d postgres -c "create database \"${keep}_b\" template \"$db\"" -c "alter database \"${keep}_b\" rename to \"$keep\"" 2>&1) || { echo "build_live: could not keep $keep: $(why "$out" $?)" >&2; return 1; }
   fi
 }
+live_businesses() {
+  [ "${ZLIVE_BUSINESSES:-0}" = 1 ] || return 0
+  local out; out=$("${P[@]}" -d "$DB" -c "set client_min_messages = warning" -f "$REPO/tests/lib/live_businesses.sql" 2>&1) || { echo "build_live: live_businesses failed: $(why "$out" $?)" >&2; return 1; }
+}
 if [ -n "$UNTIL" ]; then   # a past state is built fresh each time
   state "$DB" || exit 1
-  exit 0
+  live_businesses; exit $?
 fi
 
 # the md5 of the baseline, sql/MANIFEST and every file it lists (tests/lib/name_claim.sh's zclaim_inputs, one rule)
@@ -188,6 +197,12 @@ fi
 drop "$DB"
 out=$("${P[@]}" -d postgres -c "create database \"$DB\" template $TPL" 2>&1) || { echo "build_live: copy failed: $(why "$out" $?)" >&2; exit 1; }
 zrec "$DB" || exit 1
+for n in ${ZLIVE_PENDING:-}; do
+  grep -qE "^$n( |\$)" "$REPO/sql/MANIFEST" && continue
+  out=$("${P[@]}" -d "$DB" -f "$REPO/sql/$n.sql" 2>&1) || { echo "build_live: the pending $n did not apply: $(why "$out" $?)" >&2; exit 1; }
+  "$REPO/tests/lib/pending_note.sh" "$n" >&2
+done
+live_businesses || exit 1
 if [ -n "${ZLIVE_PLANT:-}" ]; then
   out=$("${P[@]}" -d "$DB" -f "$ZLIVE_PLANT" 2>&1) || { echo "build_live: the planted fault did not apply: $(why "$out" $?)" >&2; exit 1; }
   echo "build_live: PLANTED FAULT on $DB: $(head -1 "$ZLIVE_PLANT")"

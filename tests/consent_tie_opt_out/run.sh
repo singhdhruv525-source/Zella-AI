@@ -7,13 +7,16 @@
 # exact, twice; the finding is back; the file applies again. Then, with sql/zella_merge_keeps_opt_out.sql too, every
 # function that reads contact_consents orders an opt-out first at the same recorded_at (one rule, ARC-7).
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 # Two runs, one after the other (23 Dec 2026): on the state #728 was written for (before sql/zella_message_caller_match.sql,
-# with the messaging safety order applied here), and on production now, where that order is already applied. A check
+# with the messaging safety order applied here), and on production just before #728's files, where that order is already applied. A check
 # about a file production already has belongs to the first run only (ZBASE=past). ZBASE=past or now runs one of them.
 if [ -z "${ZBASE:-}" ]; then
-  rc=0; for z in past now; do echo "---- base: $z"; ZBASE=$z "$0" "$@" || rc=1; done; exit $rc
+  rc=0; for z in past now; do echo "---- base: $z"; ZBASE=$z "$0" "$@" || rc=1; done
+  HERE_="$(cd "$(dirname "$0")" && pwd)"; "$HERE_/../lib/behavior_now.sh" "$HERE_/behavior.sql" "$HERE_/callbacks.sql" || rc=1; exit $rc
 fi
-UNTIL=(); [ "$ZBASE" = past ] && UNTIL=(--until zella_message_caller_match)
+# "now" is production just before #728's own files (applied 23 Dec 2026), the first of which is the tie file
+UNTIL=(--until zella_consent_tie_opt_out); [ "$ZBASE" = past ] && UNTIL=(--until zella_message_caller_match)
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/consent_tie_opt_out"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 RID=$(printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8)   # run-unique default names
@@ -336,6 +339,13 @@ ncin="'v := ''-- kept /* kept */''; -- gone' || chr(10) || 'w /* gone '' */ := '
 ncwant="'v := ''-- kept /* kept */''; ' || chr(10) || 'w  := ''it''''s'''"
 [ "$(q "$NCDB" "select $(nc "$ncin") = $ncwant")" = t ] && ok "the comment stripping keeps string literals ('--' and '/*' inside quotes) and drops only comments" \
   || bad "the comment stripping is not literal-aware: [$(q "$NCDB" "select $(nc "$ncin")")]"
+# the last check before a provider (sql/zella_opt_out_at_send.sql) came with a lookup of its own; this suite found it, and
+# sql/zella_send_refused_opt_out.sql, which needs this file's helper, gives it the one rule. In a copy that has that check, the fix goes on too
+refused_fix() {
+  [ "$(q "$1" "select to_regprocedure('public.zella_send_refused(uuid,uuid,text,text,jsonb,text)') is null")" = t ] && return 0
+  [ "$(err "$1" "$REPO/sql/zella_send_refused_opt_out.sql")" = "" ] || return 1
+  grep -qE "^zella_send_refused_opt_out( |\$)" "$REPO/sql/MANIFEST" || "$REPO/tests/lib/pending_note.sh" zella_send_refused_opt_out; }
+refused_fix "$DB2" || bad "sql/zella_send_refused_opt_out.sql did not apply after this file"
 loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches($(nc "pg_get_functiondef(p.oid)"), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%' and m[2] is null")
 [ -z "$loose" ] && ok "every latest-consent lookup orders an opt-out first at the same moment (zella_can_contact, the claim, unsubscribe, admin lookup, merge)" || bad "lookups without the tie rule: $loose"
@@ -371,7 +381,7 @@ cast=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname), 
 # lookup carries the whole rule, zella_claim_callbacks included
 DB3="${DB}_prod"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB3" || exit 1
 dropmade "$DB3"
-if bbase "$DB3" > /dev/null && [ "$(err "$DB3" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DB3" "$M")" = "" ] && [ "$(err "$DB3" "$REPO/sql/zella_merge_keeps_opt_out.sql")" = "" ]; then
+if bbase "$DB3" > /dev/null && [ "$(err "$DB3" "$REPO/sql/zella_merge_ledger.sql")" = "" ] && [ "$(err "$DB3" "$M")" = "" ] && [ "$(err "$DB3" "$REPO/sql/zella_merge_keeps_opt_out.sql")" = "" ] && refused_fix "$DB3"; then
   early3=$(q "$DB3" "select coalesce(string_agg(p.proname, ' ' order by p.proname), '') from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%'
       and (select count(*) from regexp_matches($(nc "pg_get_functiondef(p.oid)"), 'recorded_at desc', 'g'))

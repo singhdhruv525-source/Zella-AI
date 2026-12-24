@@ -1,0 +1,3 @@
+| File | What it does | Changes tables? |
+| --- | --- | --- |
+| `zella_send_refused_opt_out.sql` | **Built, not applied.** 23 Dec 2026 (NN-8, ARC-7, D-247): the last check before a provider (`zella_send_refused`) reads a number nobody has saved as a customer by the one rule every other path uses (`zella_consent_latest`): at the same moment the opt-out wins, an opt-in dated in the future waits for its time, one a merge brought in dated after the merge never counts. A real later START still lets contact begin again. Nothing changes for a customer. Before, a call or text could go to a number that said STOP. Exact rollback. Tests `tests/send_refused_opt_out/run.sh`, `tests/consent_tie_opt_out/run.sh` | No; one function replaced (archived) |

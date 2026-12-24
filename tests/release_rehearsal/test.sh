@@ -5,6 +5,7 @@
 # created. Isolated server only (tests/lib/isolated_guard.sh); never production (QA-1).
 #   tests/release_rehearsal/test.sh        Exits 1 on any failure.
 set -uo pipefail
+unset ZPG_COLLATION   # tests/run_all.sh sets it for the suites; the empty base these cases use refuses it (its own cases set it)
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" zrrtest || exit 1

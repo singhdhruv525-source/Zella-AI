@@ -279,6 +279,11 @@ AGAIN=$(srv "select public.zella_setup_save_business('${U}1', null, jsonb_set(${
 NOKEY=$(srv "select public.zella_setup_save_business('${U}1', null, jsonb_set(${IN[business]}, '{name}', '\"No Key Dental\"'), null, $CTX) ->> 'businessId'")
 [ -n "$NOKEY" ] && [ "$(q "select count(*) from public.businesses where name = 'No Key Dental'")" = 1 ] && [ "$(marker "$NOKEY" business)" != - ] \
   && ok "a first save without a creation key creates one draft, with its marker" || bad "no key first save: $NOKEY"
+# production lets a business go live, and sends its owner's invitation, only with a fallback number saved: numbered gives it one,
+# unnumbered takes it away again once the business is back in setup, as the checks after it expect
+numbered() { q "update public.ai_agent_configs set escalation_rules = coalesce(escalation_rules, '{}') || '{\"fallback_number\": \"+12125550186\"}' where business_id = '$1'" > /dev/null; }
+unnumbered() { q "update public.ai_agent_configs set escalation_rules = escalation_rules - 'fallback_number' where business_id = '$1'" > /dev/null; }
+numbered "$BB"
 # F5: a creation key of a business past the draft stage is refused, and that business is not touched
 USED=c7aaaaaa-0000-4000-8000-0000000000bb
 q "update public.businesses set creation_key = '$USED', onboarding_status = 'active', is_active = true where id = '$BB'" > /dev/null
@@ -290,8 +295,8 @@ q "update public.businesses set creation_key = null, onboarding_status = 'owner_
 # ---- refusals in words, nothing saved
 q "update public.businesses set onboarding_status = 'active' where id = '$BB'" > /dev/null
 [ "$(srv "select public.zella_setup_save_business('${U}1', '$BB', jsonb_set(${IN[business]}, '{industry_id}', to_jsonb('$SAL'::text)), null, $CTX)")" = INDUSTRY_LOCKED ] && ok "business: the industry can't change after setup is finished (INDUSTRY_LOCKED)" || bad "industry lock"
-q "update public.businesses set onboarding_status = 'owner_setup' where id = '$BB'" > /dev/null
-q "update public.business_invitations set status = 'sent' where business_id = '$BA'" > /dev/null
+q "update public.businesses set onboarding_status = 'owner_setup' where id = '$BB'" > /dev/null; unnumbered "$BB"; numbered "$BA"
+q "update public.business_invitations set status = 'sent' where business_id = '$BA'" > /dev/null; unnumbered "$BA"
 [ "$(srv "select public.zella_setup_save_owner('${U}1', '$BA', '{\"name\":\"Ada\",\"email\":\"other@alpha.test\",\"phone\":\"\"}'::jsonb, $CTX)")" = INVITE_EMAIL_LOCKED ] && ok "owner: a sent invitation's email can't change here (INVITE_EMAIL_LOCKED)" || bad "invite lock"
 [ "$(srv "select public.zella_setup_save_owner('${U}1', '$BB', ${IN[owner]}, $CTX)")" = INVITE_ELSEWHERE ] && ok "owner: an email with a pending invitation for another business is refused (INVITE_ELSEWHERE)" || bad "invite elsewhere"
 NOREC=$(q "insert into public.businesses (name, industry_id, onboarding_status, setup_data) values ('No Receptionist', '$DEN', 'ai_setup', '{}') returning id" | head -1)

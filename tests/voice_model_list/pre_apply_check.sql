@@ -16,4 +16,4 @@ select exists (select 1 from l) as list_setting_exists,
          and not exists (select 1 from ids where not is_text or x is null or x !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$') as list_is_valid,
        exists (select 1 from m join ids on ids.x = m.v and ids.is_text) as model_in_use_is_listed,
        exists (select 1 from m) as model_setting_exists,
-       md5(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure)) = '36ba71051bc6382c08e782d0a9754e20' as function_is_expected;
+       md5(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure)) = '6d603e06934a166a52d2d3be94b254ea' as function_is_expected;

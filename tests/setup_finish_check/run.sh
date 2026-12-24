@@ -37,7 +37,10 @@ checks() {   # each must FAIL before the file (the function is missing) and PASS
   chk "$1: a business with a name and an industry: those two go" "$(codes "$A")" "OWNER_MISSING:owner NO_OPEN_DAYS:operations FALLBACK_NOT_SAVED:integrations PLAN_NOT_SAVED:plan"
   qq "insert into public.business_invitations (business_id, email, owner_name, invited_by, role, status, created_at) values ('$A', 'owner@finish.test', 'Example Owner', '$U', 'owner', 'revoked', now() - interval '1 day')" > /dev/null
   chk "$1: a revoked invitation is no owner" "$(codes "$A" | cut -d' ' -f1)" "OWNER_MISSING:owner"
+  # production sends an owner invitation only with a fallback number saved; the number is taken away again after it
+  q "update public.ai_agent_configs set escalation_rules = '{\"fallback_number\": \"+15125550199\"}' where agent_id = '$AG'" > /dev/null
   qq "insert into public.business_invitations (business_id, email, owner_name, invited_by, role, status, expires_at) values ('$A', 'owner@finish.test', 'Example Owner', '$U', 'owner', 'sent', now() - interval '1 hour')" > /dev/null
+  q "update public.ai_agent_configs set escalation_rules = '{}' where agent_id = '$AG'" > /dev/null
   chk "$1: a sent invitation whose link ran out blocks, with no step (Resend on the business page)" "$(codes "$A" | cut -d' ' -f1)" "OWNER_INVITE_EXPIRED:-"
   q "update public.business_invitations set expires_at = now() + interval '6 days' where business_id = '$A' and status = 'sent'" > /dev/null
   q "insert into public.business_hours (business_id, weekday, opens, closes) values ('$A', 1, '09:00', '17:00')" > /dev/null

@@ -128,7 +128,7 @@ q "drop policy zella_mfa_required on public.vapi_refusals" > /dev/null
 apply && ok "applies" || { bad "applies"; "${P[@]}" -f "$MIG" 2>&1 | grep -m3 ERROR; echo; echo "$passes passed, $fails failed"; exit 1; }
 POL_AFTER=$(policies)
 apply && [ "$(policies)" = "$POL_AFTER" ] && ok "applies again and changes nothing (idempotent)" || bad "second apply"
-added=$(q "select count(*) from pg_policies p join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('public.%I', p.tablename)::regclass
+added=$(q "select count(*) from pg_policies p join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('%I.%I', p.schemaname, p.tablename)::regclass
   join pg_description d on d.objoid = pp.oid and d.classoid = 'pg_policy'::regclass where p.schemaname = 'public' and p.policyname = 'zella_mfa_required' and d.description like 'zella_mfa_policy_gap:%'")
 [ "$added" = "$n_missing" ] && ok "adds the policy to exactly the $n_missing tables that lacked it, each marked as this file's" || bad "added $added, expected $n_missing"
 fi
@@ -258,7 +258,7 @@ r=$(q "select string_agg(format('%s:%s', c.relname, c.relrowsecurity), ' ' order
 r2=$(q "select count(*) from pg_class c cross join lateral aclexplode(c.relacl) x where c.relname in ($BK) and x.grantee in ('anon'::regrole, 'authenticated'::regrole)")
 r3=$(q "select count(*) from pg_attribute a join pg_class c on c.oid = a.attrelid cross join lateral aclexplode(a.attacl) x where c.relname in ($BK) and x.grantee in ('anon'::regrole, 'authenticated'::regrole)")
 [ "$r" = "backup_20261104_presets:t backup_20261104_records:t" ] && [ "$r2" = 0 ] && [ "$r3" = 0 ] && ok "backups: row security on, no table or column grant left to anon or authenticated" || bad "backups protected: $r / $r2 / $r3"
-r=$(q "select count(*) from pg_policies p join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('public.%I', p.tablename)::regclass
+r=$(q "select count(*) from pg_policies p join pg_policy pp on pp.polname = p.policyname and pp.polrelid = format('%I.%I', p.schemaname, p.tablename)::regclass
   join pg_description d on d.objoid = pp.oid and d.classoid = 'pg_policy'::regclass where p.policyname = 'zella_mfa_required' and p.tablename in ($BK)
   and p.permissive = 'RESTRICTIVE' and p.roles = '{authenticated}' and d.description like 'zella_mfa_policy_gap:%'")
 [ "$r" = 2 ] && [ -z "$(missing)" ] && ok "backups carry the marked MFA policy; the guard finds no table without it" || bad "backup policies: $r, missing: $(missing)"

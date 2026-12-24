@@ -20,10 +20,10 @@ begin
     (other_owner_id, 'other-owner@example.com', now());
   insert into public.business_members (business_id, user_id, role, status) values
     (biz, owner_id, 'owner', 'active'), (biz, staff_id, 'staff', 'active'), (other_biz, other_owner_id, 'owner', 'active');
-  insert into public.customers (business_id, first_name, phone, lead_stage)
-    values (biz, 'Pat', '+15555550100', 'contacted') returning id into target;
-  insert into public.customers (business_id, first_name, phone, lead_stage)
-    values (biz, 'Neighbour', '+15555550102', 'contacted') returning id into neighbour;
+  insert into public.customers (business_id, first_name, phone, lead_stage, assigned_to)   -- the staff member's own leads: staff change no others (sql/zella_staff_own_work.sql)
+    values (biz, 'Pat', '+15555550100', 'contacted', staff_id) returning id into target;
+  insert into public.customers (business_id, first_name, phone, lead_stage, assigned_to)
+    values (biz, 'Neighbour', '+15555550102', 'contacted', staff_id) returning id into neighbour;
 
   perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'role', 'authenticated', 'aal', 'aal1')::text, true);
   set local role authenticated;

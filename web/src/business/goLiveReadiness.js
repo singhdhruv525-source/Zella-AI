@@ -16,6 +16,7 @@ const ROWS = [
   ["voice", "Voice connection", "phone", ["voice"], ["assistant"]],
   ["receptionist", "AI receptionist and its instructions", "phone", ["receptionist"], ["agent"]],
   ["transfer", "A way for callers to reach a person", "phone", [], ["transfer"]],
+  ["fallback", "A fallback number a person answers", "phone", [], ["fallback"]],
   ["knowledge", "At least one approved answer", "phone", [], ["knowledge"]],
   ["automations", "At least one automation switched on", "calls", [], ["automations"]],
   ["test_call", "A test call passed", "calls", [], ["test_call"]],

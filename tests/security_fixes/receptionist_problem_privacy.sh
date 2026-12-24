@@ -25,6 +25,7 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 # Test databases: run-unique names by default, the database and the template build_live keeps (never the shared
 # zlive). Both names are claimed for the whole run (below); a database that already exists is refused, never rebuilt; a
 # template passed in ZPG_TEMPLATE that already exists is used only when it is current (its build fingerprint matches

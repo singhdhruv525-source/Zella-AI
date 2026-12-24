@@ -11,6 +11,7 @@
 # Isolated server only (QA-1); fake people (SEC-4).
 #   tests/support_identity_hidden/run.sh       (DB and ZPG_TEMPLATE: run-unique names by default)
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 ZSFX="$$_$RANDOM"; DB=${DB:-${ZT_DB:-zsih_run_$ZSFX}}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zsih_tpl_$ZSFX}
 . "$(dirname "$0")/../locations/lib.sh"

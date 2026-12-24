@@ -93,7 +93,7 @@ if [ -z "${BEFORE:-}" ] && ! zown_now; then
   S1=$(q "$SNAP")
   "${P[@]}" -f "$MIG" > /dev/null 2>&1; is "applies again, changing nothing" "$(q "$SNAP")" "$S1"
   is "adds exactly 31 policies, all the pattern the other tables have" "$(q "select count(*) || ' ' || count(*) filter (where p.permissive = 'RESTRICTIVE' and p.cmd = 'ALL' and p.roles = '{authenticated}' and p.with_check = p.qual
-     and p.qual = (select c.qual from pg_policies c where c.tablename = 'customers' and c.policyname = 'zella_mfa_required')) from pg_policies p join pg_policy o on o.polname = p.policyname and o.polrelid = format('public.%I', p.tablename)::regclass
+     and p.qual = (select c.qual from pg_policies c where c.tablename = 'customers' and c.policyname = 'zella_mfa_required')) from pg_policies p join pg_policy o on o.polname = p.policyname and o.polrelid = format('%I.%I', p.schemaname, p.tablename)::regclass
      where p.schemaname = 'public' and obj_description(o.oid, 'pg_policy') like 'zella_mfa_policy_gap_2:%'")" "31 31"
   "${P[@]}" -f "$RB" > /dev/null 2>&1; is "the rollback is exact (every policy, comment, grant and row security flag)" "$(q "$SNAP")" "$S0"
   "${P[@]}" -f "$RB" > /dev/null 2>&1; is "rolls back twice" "$(q "$SNAP")" "$S0"
