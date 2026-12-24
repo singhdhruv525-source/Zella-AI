@@ -61,6 +61,10 @@ test("a task's next step: call or message, never someone who asked not to be rea
   assert.equal(nextStep({ kind: "retention_check" }, { ...ana, do_not_sms: true, do_not_email: true }, on).call, "+15555550101");
   assert.equal(nextStep({ kind: "follow_up" }, { ...ana, do_not_contact: true }, on), null);
   assert.equal(nextStep({ kind: "follow_up", conversation_id }, { ...ana, do_not_contact: true }, on), null, "not through the open conversation either");
+  assert.equal(nextStep({ kind: "retention_check", conversation_id }, ana, on).conversation, conversation_id);
+  for (const off of ["do_not_sms", "do_not_email"]) assert.deepEqual([nextStep({ kind: "retention_check", conversation_id }, { ...ana, [off]: true }, on)].map((s) => [s.conversation, s.write]), [[undefined, "p"]], `${off}: a new message, by what they still allow`);
+  assert.equal(nextStep({ kind: "retention_check", conversation_id }, { ...ana, do_not_sms: true, do_not_email: true }, on).call, "+15555550101", "both turned off: never Message");
+  assert.equal(nextStep({ kind: "retention_check", conversation_id }, { ...ana, do_not_sms: true, do_not_email: true, do_not_call: true }, on), null);
   assert.equal(nextStep({ kind: "follow_up" }, null, on), null);
   assert.equal(nextStep({ kind: "follow_up", source: "staff", title: "Order the color for Ana's visit" }, ana, on), null, "nothing to call or write about");
   assert.equal(nextStep({ kind: "follow_up", source: "staff", title: "Call Ana back" }, ana, on).icon, "call");

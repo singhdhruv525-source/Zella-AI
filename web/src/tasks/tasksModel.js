@@ -82,7 +82,9 @@ export function nextStep(t, person, { messages = false } = {}) {
   const first = nameOr(personFirst(person), "") || "them", no = !person || person.do_not_contact;
   const call = !no && person.phone && !person.do_not_call ? { icon: "call", label: `Call ${first}`, tint: "danger", call: person.phone } : null;
   const canWrite = messages && !no && ((person.phone && !person.do_not_sms) || (person.email && !person.do_not_email));
-  if (messages && !person?.do_not_contact && UUID.test(t.conversation_id ?? "")) return { icon: "sms", label: `Message ${first}`, tint: "info", conversation: t.conversation_id };
+  // the open conversation only while neither texts nor emails are turned off, since a task doesn't know which of the two it is; otherwise
+  // a new message, which offers only what they still allow
+  if (messages && !person?.do_not_contact && !person?.do_not_sms && !person?.do_not_email && UUID.test(t.conversation_id ?? "")) return { icon: "sms", label: `Message ${first}`, tint: "info", conversation: t.conversation_id };
   const write = canWrite ? { icon: "sms", label: `Message ${first}`, tint: "info", write: person.id } : null;
   const says = SAYS_CALL.test(t.title ?? "") ? "call" : SAYS_WRITE.test(t.title ?? "") ? "write" : t.source === "staff" ? null : WRITE.has(t.kind) ? "write" : "call";
   return says === "call" ? call ?? write : says === "write" ? write ?? call : null;
