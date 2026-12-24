@@ -21,8 +21,8 @@ create temp table sih_bad as with recursive r(fn) as (
       or fn in (select fn from sih_right)
       or fn in (select name from sih_server)
     union select c.callee from r join sih_calls c on c.caller = r.fn) select distinct fn from r;
--- A word an entry's action is only compared with, after where, and or or (where a.action = 'customer.added'), is read, not written: nothing
--- can be assigned there. The same word anywhere else in the function still counts. pending_words.mjs leaves out the same.
-create temp table sih_words as select distinct w.fn, m[1] word from sih_f w, regexp_matches(regexp_replace(w.s, '\m(where|and|or)\s+[a-z_]+\.action\s*(=|<>)\s*''[^'']*''', ' ', 'gi'), '''([a-z][a-z_]*(?:[._][a-z_]*)+)''', 'g') m;
+-- A word an entry's action is only compared with, after where, and or or (where a.action = 'customer.added'), or
+-- between when and then of a case, is read, not written: nothing can be assigned there. The same word anywhere else in the function still counts. pending_words.mjs leaves out the same.
+create temp table sih_words as select distinct w.fn, m[1] word from sih_f w, regexp_matches(regexp_replace(w.s, '\m(where|and|or)\s+[a-z_]+\.action\s*(=|<>)\s*''[^'']*''|\mwhen\s+''[^'']*''\s+then\M', ' ', 'gi'), '''([a-z][a-z_]*(?:[._][a-z_]*)+)''', 'g') m;
 create temp table sih_ours as select * from sih_words where fn in (select fn from sih_bad);
 create temp table sih_member as select * from sih_words where fn in (select fn from sih_w) and fn not in (select fn from sih_bad) and fn not in (select fn from sih_helpers);

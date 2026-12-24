@@ -167,7 +167,7 @@ q "create function public.zella_admin_sih_probe() returns void language plpgsql 
 is "the scan catches a new admin function that writes a member's action" "$(scan "$LEAK")" "call.updated by zella_admin_sih_probe"
 is "and its new action is hidden without anyone listing it" "$(q "select public.zella_audit_by_zella('both', 'tomorrow.thing', null, null)")" t
 # a function of ours that only looks an entry up by its action writes nothing; one that looks it up and writes it is caught
-q "drop function public.zella_admin_sih_probe(); create function public.zella_admin_sih_probe() returns bigint language sql as \$z\$select count(*) from public.audit_logs a where a.user_id is not null and a.action = 'call.updated'\$z\$" > /dev/null
+q "drop function public.zella_admin_sih_probe(); create function public.zella_admin_sih_probe() returns bigint language sql as \$z\$select count(case a.action when 'call.updated' then 1 end) from public.audit_logs a where a.user_id is not null and a.action = 'call.updated'\$z\$" > /dev/null
 is "reading an action isn't writing it" "$(scan "$LEAK")" none
 q "create or replace function public.zella_admin_sih_probe() returns bigint language sql as \$z\$insert into public.audit_logs (action) select 'call.updated' where not exists (select 1 from public.audit_logs a where a.action = 'call.updated'); select 1::bigint\$z\$" > /dev/null
 is "but writing it after reading it is caught" "$(scan "$LEAK")" "call.updated by zella_admin_sih_probe"
