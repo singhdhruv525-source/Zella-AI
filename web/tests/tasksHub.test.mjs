@@ -91,7 +91,8 @@ test("a card's words, and the search", () => {
 });
 
 test("a task's own words show no phone number outside its details", () => {
-  for (const f of ["ComingUp.jsx", "clientModel.js"]) assert.doesNotMatch(src(`clients/${f}`), /\.body\b/, "a customer's page names a task by its title only");
+  // a customer's page names a task by its title only: its details and notes are never read there, however the code might spell them
+  assert.deepEqual(["ComingUp.jsx", "clientModel.js"].map((f) => taskReads(src(`clients/${f}`))), [["id, title, due_at"], []]);
   assert.match(src("tasks/TaskBoard.jsx"), /\{hideNumbers\(said\[0\]\)\}/);
   assert.match(src("tasks/TaskBoard.jsx"), /\{hideNumbers\(note\.text\)\}/);
 });
