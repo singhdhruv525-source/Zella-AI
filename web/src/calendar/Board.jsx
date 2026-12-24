@@ -1,6 +1,6 @@
 // The Calendar's board (D-376): the day by person, the week by day, and a restaurant's evening by table. A booking opens on a press and moves by
 // dragging; Reschedule does the same from the keyboard and on a phone. An open time books itself on a press.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
 import { Icon } from "@/Icon";
@@ -88,8 +88,11 @@ export function TableBoard({ groups, bookings, openings, day, range: [from, to],
         {list.map((b) => { const [fill, edge] = LOOK[stateOf(b)[0]]; return <button key={b.id} type="button" data-booking={b.id} aria-label={cardLabel(b, ctx)} onClick={() => onOpen(b)} className={`${CARD} tw:z-10 tw:flex tw:cursor-pointer tw:flex-col tw:border-0 tw:border-l-4 tw:px-2.5 tw:py-1.5 ${fill} ${edge}`} style={at(clamp(b.start_time), clamp(b.end_time, true))}><CardWords b={b} ctx={ctx} tall={false} /></button>; })}
       </div></div>);
   const loose = bookings.filter((b) => !b.table_ids?.length);
+  // a long day opens at the present hour, not at lunch
+  const box = useRef(null), start = nowAt >= from && nowAt <= to ? Math.floor(nowAt / 60) * 60 : from;
+  useEffect(() => { const el = box.current; if (el) el.scrollLeft = ((start - from) / whole) * (el.scrollWidth - 128); }, [day, start, from, whole]);
   return (
-    <Card className="tw:gap-0 tw:overflow-x-auto tw:py-0" role="region" aria-label="Tables" tabIndex={0}><div style={{ minWidth: 128 + (whole / 60) * 116 }}>
+    <Card ref={box} className="tw:gap-0 tw:overflow-x-auto tw:py-0" role="region" aria-label="Tables" tabIndex={0}><div style={{ minWidth: 128 + (whole / 60) * 116 }}>
       <div className="tw:grid tw:border-b tw:border-border" style={grid}><span className={`tw:sticky tw:left-0 tw:z-20 tw:self-stretch tw:bg-card tw:p-3 ${SMALL}`}>{ctx.guests.many[0].toUpperCase() + ctx.guests.many.slice(1)}, of {seats} seats</span>
         <div className="tw:grid" style={{ gridTemplateColumns: `repeat(${load.length}, 1fr)` }}>{load.map(([h, n]) => <div key={h} className="tw:border-l tw:border-border tw:p-3"><span className="tw:flex tw:justify-between tw:gap-1 tw:text-sm"><span className="tw:font-medium">{hourWords(h)}</span><span className="tw:tabular-nums">{n}</span></span><span aria-hidden="true" className="tw:mt-2 tw:block tw:h-1.5 tw:overflow-hidden tw:rounded-full tw:bg-secondary"><span className="tw:block tw:h-full tw:rounded-full tw:bg-[var(--zella-live)]" style={{ width: `${seats ? Math.min(100, (n / seats) * 100) : 0}%` }} /></span></div>)}</div></div>
       <div className="tw:relative">
