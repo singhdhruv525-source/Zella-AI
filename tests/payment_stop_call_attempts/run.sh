@@ -14,5 +14,9 @@ n=$(q "select count(*) from public.payment_stop_tables"); pcy_cycle
 is "decided: not guarded, the server writes it" "$(row)" "false: written by the server, or a record of another write"
 is "one row more, no trigger on the table" "$(( $(q "select count(*) from public.payment_stop_tables") - n )) $(q "select count(*) from pg_trigger where tgrelid = 'public.outbound_call_attempts'::regclass and tgname = 'zella_payment_stop_guard'")" "1 0"
 is "no member can write it, so there is nothing to refuse" "$(q "select has_table_privilege('authenticated', 'public.outbound_call_attempts', 'insert, update, delete') or has_any_column_privilege('authenticated', 'public.outbound_call_attempts', 'insert, update')")" f
+for r in insert update; do   # a right to one column is a right to write too (CodeAnt on #999)
+  q "grant $r (id) on public.outbound_call_attempts to authenticated" > /dev/null; has "a member who may $r one column stops the file" "$(run "$F")" VERSION_MISMATCH
+  q "revoke $r (id) on public.outbound_call_attempts from authenticated" > /dev/null; is "and without that right it runs again ($r)" "$(run "$F" | grep -cE "ERROR|VERSION_MISMATCH")" 0
+done
 pcy_drift "update public.payment_stop_tables set guarded = true where table_name = 'outbound_call_attempts'"
 pcy_end

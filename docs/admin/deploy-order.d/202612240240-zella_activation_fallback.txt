@@ -1,2 +1,0 @@
-# The go live checklist has the fallback number (D-228).
-sql: sql/zella_activation_fallback.sql
