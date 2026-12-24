@@ -40,6 +40,7 @@ function fromWorkspace(workspace) {
     role: workspace.role,
     industry: workspace.industry ? { name: workspace.industry } : null,
     configured: Boolean(workspace.industry),
+    crm_dashboard: null,   // the industry's UI Kit dashboard (navigation/dashboards.js); not known without the database's answer
     operations_label: workspace.industry ? `${workspace.industry} operations` : null,
     modules: (workspace.modules ?? []).map((slug) => ({ slug, enabled: true, available: true })),
     location: null,

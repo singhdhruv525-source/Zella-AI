@@ -1,0 +1,127 @@
+# Test scripts no suite's run.sh runs, one a line: kind ;; file ;; why it stands alone. tests/not_run/find.mjs (with the lint and at the
+# end of tests/run_all.sh) names every script that is neither run by a suite nor listed here, and every line here that went stale.
+#   db     needs only the test server (or no server): tests/run_all.sh --solo runs it. Run them with every full run
+#   hand   a person runs it, for what it needs besides the server; a folder ending in / covers what is in it, but never its test files
+#   part   a suite runs it under a name put together from a variable, which the check can't see
+
+# load and speed: they time things, so they don't run beside other suites
+db ;; tests/admin_businesses_page/scale.sh ;; speed at 1,000 businesses
+db ;; tests/admin_documents/scale.sh ;; speed at 1,000 businesses
+db ;; tests/admin_industry_reads/scale.sh ;; speed at 1,000 businesses
+db ;; tests/admin_plans_page/scale.sh ;; speed at 1,000 businesses, 300 offers, 20,000 redemptions
+db ;; tests/ai_texting/load.sh ;; 200 texts at the same moment
+db ;; tests/call_answered/scale.sh ;; speed at 300,000 calls, before and after its files
+db ;; tests/self_signup/load.sh ;; 300 sign-ups at once
+db ;; tests/signup_approval/load.sh ;; 50 decisions at once
+db ;; tests/signup_checklist/load.sh ;; 300 checklists at once
+
+# checks of a feature beside its suite: another starting state, another order of files, or real function code
+db ;; tests/admin_staff_invite/apply_order.sh ;; the invite file and the payment stop list, applied and rolled back
+db ;; tests/ai_eval_runner/harness.test.mjs ;; unit tests of the evaluation harness, no database
+db ;; tests/brand_name/rollback.sh ;; the rollback on made-up functions
+db ;; tests/connection_state/pages.sh ;; four admin answers agree, through the pages' own code
+db ;; tests/consent_tie_opt_out/frozen_files_test.sh ;; old unguarded files that would put an earlier rule back
+db ;; tests/datetime/gen_test.py ;; the date file generator never leaves the isolated server
+db ;; tests/email_system/documents.sh ;; its own older files on their own state
+db ;; tests/email_system/purge.sh ;; its own older files on their own state
+db ;; tests/email_system/switch_on.sh ;; its own older files on their own state
+db ;; tests/emergency_alert_email/after_caller_match.sh ;; the same file on a later base (D-258)
+db ;; tests/industry_data/function.sh ;; the real edge function under Deno
+db ;; tests/locations/rehearsal.sh ;; every locations file in order, then all back
+db ;; tests/orders/run_reservations.sh ;; sessions racing for one call
+db ;; tests/orders/run_v2.sh ;; its own older files on their own state
+db ;; tests/owner_onboarding/e2e.mjs ;; the owner's whole journey through the real edge functions under Deno
+db ;; tests/owner_scenarios/reminders_run.sh ;; the owner's three booking notes, end to end
+db ;; tests/partner_equal_owner/pending.sh ;; the pending half of the partner's rights
+db ;; tests/payment_stop_writes/after_stop_line.sh ;; the same file on a later base
+db ;; tests/security/batch1/run.sh ;; its own older files on their own state
+db ;; tests/stripe_embedded_checkout/stub_run.sh ;; runs without production's structure
+db ;; tests/stripe_owner_pay/stub_run.sh ;; runs without production's structure
+db ;; tests/tables/restore_test.sh ;; seating data survives the rollback and a re-apply
+db ;; tests/tenant_isolation/suite.sh ;; three businesses, every *_test.sql of its suite folder on production now
+db ;; tests/tenant_isolation_fixes/proof_mutations.sh ;; breaks each fix on purpose: the proof must notice
+db ;; tests/texting_sender/after_stop_line.sh ;; the same file on a later base
+db ;; tests/texting_sender/range_guard_after_stop_line.sh ;; the same file on a later base
+db ;; tests/live_switches/after_stop_line.sh ;; the same file on a later base
+db ;; tests/contact_window/after_stop_line.sh ;; the same file on a later base
+db ;; tests/callback_call_tenant_fk/after_callback_customer.sh ;; the same file on a later base
+db ;; tests/tool_policy_shared/after_caller_match.sh ;; the same file on a later base
+db ;; tests/voice-reliability/transfer-privacy.test.cjs ;; the phone number a call is passed to never reaches the model; no database
+
+# the suites' own safety: names claimed, nothing dropped that a run didn't make, templates kept
+db ;; tests/billing_email_autopay/claim_test.sh ;; tests its suite's own names and clean up
+db ;; tests/billing_migration_order/names_test.sh ;; tests its suite's own names and clean up
+db ;; tests/business_number_moves/claim_test.sh ;; tests its suite's own names and clean up
+db ;; tests/callback_call_tenant_fk/after_callback_customer_db_test.sh ;; tests its suite's own names and clean up
+db ;; tests/callback_call_tenant_fk/run_db_test.sh ;; tests its suite's own names and clean up
+db ;; tests/callback_customer/run_db_test.sh ;; tests its suite's own names and clean up
+db ;; tests/checkins_one_per_visit/claim_test.sh ;; tests its suite's own names and clean up
+db ;; tests/contact_window/dropmade_test.sh ;; tests its suite's own names and clean up
+db ;; tests/emergency_callback_late_failure/cleanup_check_test.sh ;; tests its suite's own names and clean up
+db ;; tests/emergency_callback_late_failure/stale_template_test.sh ;; tests its suite's own names and clean up
+db ;; tests/erase_customer_everything/claim_test.sh ;; tests its suite's own names and clean up
+db ;; tests/export_no_model/claim_test.sh ;; tests its suite's own names and clean up
+db ;; tests/fallback_number_required/cleanup_test.sh ;; tests its suite's own names and clean up
+db ;; tests/google_profile/harness_test.sh ;; tests its suite's own names and clean up
+db ;; tests/live_switches/dropmade_test.sh ;; tests its suite's own names and clean up
+db ;; tests/live_switches/after_stop_line_db_test.sh ;; tests its suite's own names and clean up
+db ;; tests/locations/own_now_test.sh ;; tests its suite's own names and clean up
+db ;; tests/merge_keeps_opt_out/blive_test.sh ;; tests its suite's own names and clean up
+db ;; tests/merge_keeps_opt_out/fp_test.sh ;; tests its suite's own names and clean up
+db ;; tests/messaging_safety_order/target_guard_test.sh ;; tests its suite's own names and clean up
+db ;; tests/onboarding_pack_90_days/target_guard_test.sh ;; tests its suite's own names and clean up
+db ;; tests/one_callback_per_transfer/harness_test.sh ;; tests its suite's own names and clean up
+db ;; tests/payment_stop_writes/after_stop_line_db_test.sh ;; tests its suite's own names and clean up
+db ;; tests/payment_stop_writes/after_stop_line_name_test.sh ;; tests its suite's own names and clean up
+db ;; tests/payment_stop_writes/dropmade_test.sh ;; tests its suite's own names and clean up
+db ;; tests/payment_stop_writes/ls_order_test.sh ;; tests its suite's own names and clean up
+db ;; tests/phone_routing_identity/claim_test.sh ;; tests its suite's own names and clean up
+db ;; tests/plan_audit_access/claim_test.sh ;; tests its suite's own names and clean up
+db ;; tests/released_number_moves/claim_test.sh ;; tests its suite's own names and clean up
+db ;; tests/resend_lock_order/claim_test.sh ;; tests its suite's own names and clean up
+db ;; tests/spend_cap_owner/cleanup_test.sh ;; tests its suite's own names and clean up
+db ;; tests/tenant_isolation/run_lock_test.sh ;; tests its suite's own names and clean up
+db ;; tests/texting_sender/after_stop_line_db_test.sh ;; tests its suite's own names and clean up
+db ;; tests/texting_sender/dropmade_test.sh ;; tests its suite's own names and clean up
+db ;; tests/texting_sender/range_guard_after_stop_line_db_test.sh ;; tests its suite's own names and clean up
+db ;; tests/texting_sender/run_db_test.sh ;; tests its suite's own names and clean up
+db ;; tests/tool_policy_shared/after_caller_match_db_test.sh ;; tests its suite's own names and clean up
+db ;; tests/lib/build_live_error_test.sh ;; tests a shared helper
+db ;; tests/lib/build_live_template_test.sh ;; tests a shared helper
+db ;; tests/lib/build_live_test.sh ;; tests a shared helper
+db ;; tests/lib/build_live_until_test.sh ;; tests a shared helper
+db ;; tests/lib/collation_test.sh ;; tests a shared helper
+db ;; tests/lib/helpers_test.sh ;; tests a shared helper
+db ;; tests/lib/local_voice_test.sh ;; tests a shared helper
+db ;; tests/lib/lock_dir_test.sh ;; tests a shared helper
+db ;; tests/lib/name_claim_test.sh ;; tests a shared helper
+db ;; tests/lib/own_state_test.sh ;; tests a shared helper
+db ;; tests/lib/pending_until_test.sh ;; tests a shared helper
+db ;; tests/lib/state_before_test.sh ;; tests a shared helper
+db ;; tests/lib/template_guard_test.sh ;; tests a shared helper
+db ;; tests/release_rehearsal/test.sh ;; tests the release rehearsal itself, on throwaway files
+db ;; tests/browser/glitch-proxy.test.cjs ;; unit tests of the browser tools, no browser
+db ;; tests/browser/glitch-sweep.test.cjs ;; unit tests of the browser tools, no browser
+db ;; tests/browser/harness-safety.test.cjs ;; the browser harness never leaves the isolated server
+db ;; tests/browser/report-schedule.test.cjs ;; unit tests of the browser tools, no browser
+
+hand ;; tests/browser/ ;; page journeys in a real browser, with the local stand-in running (tests/browser/start-stack.sh)
+hand ;; tests/browser/axe.test.cjs ;; needs axe-core: npm ci --prefix tests/browser
+hand ;; tests/browser/pay-helpers.test.cjs ;; needs axe-core: npm ci --prefix tests/browser
+hand ;; tests/billing/ui-journey.cjs ;; billing pages in a real browser, with the local stand-in running
+hand ;; tests/industry/presets_v2_check.sh ;; checks a local reference database (zella_ui) it is given
+hand ;; tests/lib/pg17/setup.sh ;; not a test: installs and starts the PostgreSQL 17 test server
+hand ;; tests/lib/plant.sh ;; not a test: plants a fault and runs the suite it is given
+hand ;; tests/runtime/ ;; edge functions in Supabase's own runtime image: needs Docker
+hand ;; tests/vapi/ ;; talks to the real voice provider's test assistant: only with the owner's approval of that run
+hand ;; tests/voice-reliability/run_all.sh ;; out of date since 13 Nov 2026 (its README): compares with production's functions of 28 Oct
+hand ;; tests/voice-reliability/spam_compat.sh ;; out of date for the same reason
+hand ;; tests/voice-reliability/bench.sh ;; measures the voice path on the databases run_all.sh builds
+hand ;; tests/workflows/ ;; launch checks on the staging copy (zstg) of tests/staging/run.sh
+
+part ;; tests/features/languages_after.sh ;; tests/features/run.sh sources <name>_after.sh
+part ;; tests/release_rehearsal/fixtures/security_aborted/suite.sh ;; a throwaway suite tests/release_rehearsal/test.sh picks by name
+part ;; tests/release_rehearsal/fixtures/security_short/suite.sh ;; a throwaway suite tests/release_rehearsal/test.sh picks by name
+part ;; tests/security/billing_concurrency.sh ;; tests/security/run.sh runs <name>_concurrency.sh
+part ;; tests/security/invitations_concurrency.sh ;; tests/security/run.sh runs <name>_concurrency.sh
+part ;; tests/security/record_links_secrets_concurrency.sh ;; tests/security/run.sh runs <name>_concurrency.sh

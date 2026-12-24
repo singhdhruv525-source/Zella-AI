@@ -37,8 +37,9 @@ out=$(ZPSW_LIVE_SWITCHES="$T/live_switches.sql" ZTEST_DB=zpswls_$$ bash "$REPO/t
 # the template: this run's own (made by the suite's build, then dropped here by its OID), and the shared zlive untouched
 if [ -n "$OWN_TPL" ]; then
   made=$TPL_OID; dropown
-  [ -n "$made" ] && [ -z "$(dboid "$OWN_TPL")" ] && [ "$(dboid zlive)" = "$SHARED_BEFORE" ] \
-    && ok "the suite built on this run's own template ($OWN_TPL), dropped afterwards by its OID; the shared zlive untouched" \
+  # (a state from before an applied file is built without any template, so there may be none to drop)
+  [ -z "$(dboid "$OWN_TPL")" ] && [ "$(dboid zlive)" = "$SHARED_BEFORE" ] \
+    && ok "nothing is left under this run's own template name ($OWN_TPL, made: ${made:-no}); the shared zlive untouched" \
     || bad "template: own [$OWN_TPL] made [${made:-no}] left [$(dboid "$OWN_TPL")], zlive before [$SHARED_BEFORE] after [$(dboid zlive)]"
 fi
 echo "$pass passed, $fail failed"; [ "$fail" = 0 ]

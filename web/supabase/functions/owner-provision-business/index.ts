@@ -1515,6 +1515,7 @@ async function industriesList(admin: SupabaseClient) {
       launchState: extras.get(industry.id)?.launchState ?? null,
       regulated: extras.get(industry.id)?.regulated ?? null,
       safetyLineCount: extras.get(industry.id)?.safetyLineCount ?? 0,
+      crmDashboard: extras.get(industry.id)?.crmDashboard ?? null,
     })),
   };
 }
@@ -1726,6 +1727,17 @@ async function industryCreate(admin: SupabaseClient, fields: Json) {
           }).eq("industry_id", industry.id),
         ]);
         if (a.error ?? b.error) throw a.error ?? b.error;
+      }
+      // and its CRM: the parts and the dashboard (D-366). Without the column (before the migration) only the parts.
+      const { data: parts, error: partsError } = await admin.from("industry_configurations").select("features").eq("industry_id", copyFromId).maybeSingle();
+      if (partsError) throw partsError;
+      const { data: dash, error: dashError } = await admin.from("industry_configurations").select("crm_dashboard").eq("industry_id", copyFromId).maybeSingle();
+      if (dashError && !missingColumn(dashError)) throw dashError;
+      const capabilities = obj(parts?.features).capabilities, dashboard = dashError ? null : obj(dash).crm_dashboard;
+      const crm: Json = { ...(capabilities ? { features: { capabilities } } : {}), ...(dashboard ? { crm_dashboard: dashboard } : {}) };
+      if (Object.keys(crm).length) {
+        const { error } = await admin.from("industry_configurations").update(crm).eq("industry_id", industry.id);
+        if (error) throw error;
       }
     }
   } catch (error) {

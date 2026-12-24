@@ -20,6 +20,7 @@ paid_up() { # business n owner -> change id
   zf_sent "$1" "price_$2A" "{\"unit_amount\":$(opc_price apex)}" > /dev/null; zf_sent "$1" "upcoming_$2" '{"total":36774}' > /dev/null
   as_user "$3" aal2 "select public.zella_owner_plan_change_confirm('$1', '$c')" > /dev/null
   zf_apply "evt_$2" invoice.paid "$(opc_inv "in_$2" 36774 "$2" "price_$2A")" > /dev/null
+  q "select pg_sleep(1.1)" > /dev/null   # the new plan's version starts on a whole second, up to one second from now
   echo "$c"
 }
 A=$(apexv)

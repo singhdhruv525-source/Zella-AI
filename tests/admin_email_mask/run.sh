@@ -29,7 +29,9 @@ fi
 out=$(check); grep -q "^FAIL" <<< "$out" && ok "before the file the check fails" || bad "the check passes before the file"
 for i in 1 2; do out=$($P -f "$M" 2>&1) || bad "apply $i: $(echo "$out" | grep -m1 ERROR)"; done
 fi
-[ "$(md "$MS") $(md "$DS")" = "635312e6c2838ac061b2db52b80e503a f137128d2c4311eb4955df23c86edbf0" ] && ok "$(zown_now || echo "applies twice; ")both reads are this file's" || bad "after apply: $(md "$MS") $(md "$DS")"
+# production now: the list read also writes who looked, sql/zella_admin_reads_audited.sql's edit of this file's version
+AFTER=635312e6c2838ac061b2db52b80e503a; if zown_now; then AFTER=3773002b9b48fc2ad82f884c474b263b; fi
+[ "$(md "$MS") $(md "$DS")" = "$AFTER f137128d2c4311eb4955df23c86edbf0" ] && ok "$(zown_now || echo "applies twice; ")both reads are this file's$(zown_now && echo ", the list as zella_admin_reads_audited changed it")" || bad "after apply: $(md "$MS") $(md "$DS")"
 [ "$($P -c "select count(*) from public.zella_function_archive where migration = 'zella_admin_email_mask'")" = 2 ] && ok "both replaced reads are archived" || bad "archive"
 [ "$($P -c "select has_function_privilege('authenticated', '$DS', 'execute') and not has_function_privilege('anon', '$DS', 'execute')")" = t ] && ok "grants unchanged" || bad "grants"
 out=$(check); echo "$out"; grep -q "^FAIL" <<< "$out" && bad "the check after the file"

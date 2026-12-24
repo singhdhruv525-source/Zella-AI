@@ -19,6 +19,7 @@
 #     versions), changing nothing, with this file's payment stop row as it made it.
 #   ZTEST_DB (default zsst_$$) and ZPG_TEMPLATE (default zlive) choose the names; every database made here is dropped.
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/sms_stop_line"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZTEST_DB:-zsst_$$}

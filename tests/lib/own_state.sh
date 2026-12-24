@@ -52,4 +52,6 @@ if [ -z "${ZOWN_PART:-}" ] && [ "${BEFORE:-0}" != 1 ]; then
   [ "$zown_rc1" = 0 ] && [ "$zown_rc2" = 0 ]; exit
 fi
 zown_now() { [ "${ZOWN_PART:-1}" = 2 ]; }
-if zown_now; then zown_until=""; unset AIPHONE_UNTIL; else export AIPHONE_UNTIL=$zown_until; fi
+# production now refuses a business written as live without a fallback number: the part on production now makes them as a real
+# one is made (tests/lib/live_businesses.sql), unless the suite says ZLIVE_BUSINESSES=0
+if zown_now; then zown_until=""; unset AIPHONE_UNTIL; export ZLIVE_BUSINESSES=${ZLIVE_BUSINESSES:-1}; else export AIPHONE_UNTIL=$zown_until; fi
