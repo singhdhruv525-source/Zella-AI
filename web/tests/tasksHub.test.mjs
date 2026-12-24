@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { storySays } from "../src/clients/clientModel.js";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { cameFrom, cardWhen, columnOf, dayChoices, dayOf, dayWords, dueSentence, formTitleProblem, inOrder, laterToday, leftSentence, matches, nextStep, nextUp, startToday, storyOf, taskBadge, taskDue, taskLine, viewHref, viewIn, whoHas } from "../src/tasks/tasksModel.js";
 import { taskTitle, titleNumbers } from "../src/crm/taskTitle.js";
 
@@ -94,6 +94,17 @@ test("a task's own words show no phone number outside its details", () => {
   for (const f of ["ComingUp.jsx", "clientModel.js"]) assert.doesNotMatch(src(`clients/${f}`), /\.body\b/, "a customer's page names a task by its title only");
   assert.match(src("tasks/TaskBoard.jsx"), /\{hideNumbers\(said\[0\]\)\}/);
   assert.match(src("tasks/TaskBoard.jsx"), /\{hideNumbers\(note\.text\)\}/);
+});
+
+test("a task's details leave the database only for the two places that show them (review of #1002)", () => {
+  const root = new URL("../src", import.meta.url).pathname, all = readdirSync(root, { recursive: true }).filter((f) => /\.jsx?$/.test(f) && !/^(dev|admin)\//.test(f));
+  const text = Object.fromEntries(all.map((f) => [f, readFileSync(`${root}/${f}`, "utf8")]));
+  // the Tasks page reads all of a task; Home shows the details with the number hidden. Everyone else names the columns it shows
+  const reads = all.flatMap((f) => [...text[f].matchAll(/(?:from|of)\("crm_tasks"(?:, "([^"]*)")?\)(?:\.select\("([^"]*)")?/g)].map((m) => [f, m[1] ?? m[2] ?? "*"]));
+  assert.ok(reads.length >= 7, String(reads.length));
+  assert.deepEqual(reads.filter(([f, cols]) => /\*|\bbody\b|\bnotes\b/.test(cols) && f !== "tasks/TasksHub.jsx").map(([f, cols]) => `${f}: ${cols}`), ["BusinessToday.jsx: id, title, body, priority, due_at, customer_id, assigned_to"]);
+  assert.match(text["BusinessToday.jsx"], /hideNumbers\(t\.body\)/);
+  for (const f of ["BusinessWork.jsx", "BusinessLeads.jsx", "clients/ComingUp.jsx"]) { assert.match(text[f], /taskTitle\(t\.title\)/, f); assert.doesNotMatch(text[f], /<strong>\{t\.title\}/, f); }
 });
 
 test("the addresses: the board, its lists, the old lists still open, and Follow through keeps its own", () => {
