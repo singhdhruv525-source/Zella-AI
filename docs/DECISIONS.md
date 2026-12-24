@@ -371,6 +371,7 @@ Not found (no record anywhere).
 | [D-379](#d-379) | 24 Dec 2026 | Decided (not built) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05 |
 | [D-380](#d-380) | 24 Dec 2026 | Decided (built, not deployed) | The Siva page is built like the other CRM pages: overview, call rules, knowledge base, versions | UX-3, AI-4 |
 | [D-382](#d-382) | 24 Dec 2026 | Decided (built, not deployed) | A business never sees the name of the company behind a voice; the admin dashboard does | PRV-8 |
+| [D-384](#d-384) | 24 Dec 2026 | Decided (built, not applied) | An opt out holds for every record in the business with the same number or address, in sending too | `sql/zella_shared_opt_outs.sql`; ARCHITECTURE §18.4b |
 
 ## Each decision
 
@@ -3140,3 +3141,10 @@ not be opened from here. Its disclosure page says end users are told, before the
 and may be shared with Cartesia and its AI partners: whether the second part applies through Vapi is a question for counsel, with the recording wording.
 Nothing in the greeting changed.
 _(24 Dec 2026; Decided; rules: PRV-8; `web/src/settings/VoiceSelect.jsx`, `showProvider`; built, not deployed)_
+
+### D-384
+
+**An opt out holds for everyone who shares the number or address (owner, 24 Dec 2026).** "Fix sending gap". Turning off calls, texts, email or all contact on one
+customer record now also stops them through any other record of that business with the same number (calls, texts, WhatsApp) or the same address (email). Often it is
+the same person twice; a family who shares a phone is closed together. Turning it off again on the record that has it opens the others. Never across businesses
+(`REQ-COM-ISO-03`). A no kept in the other record's consent counts like a switch, and a call is checked by the number it really goes to, whoever it is for. The buttons (`zella_contact_choices`) and sending (`zella_can_contact`) give the same answer.
