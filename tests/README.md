@@ -47,6 +47,9 @@ numbers. A suite that makes the receptionist itself, or updates a business to li
 
 A suite that found a gap on production now, while its fix waits in `docs/admin/deploy-order.d/`, names that file in `ZLIVE_PENDING`: `tests/lib/build_live.sh` applies it
 to the copy of production now, unless it is in `sql/MANIFEST`, and prints a NOTE. `ZLIVE_PENDING= tests/<suite>/run.sh` shows production as it is.
+Such a pass says nothing about production as it is, so it is never shown as one: the suite's last line reads `production now + pending <files>: passed`
+(`tests/lib/own_state.sh`), and `tests/run_all.sh` writes `green*` with the files in `results.tsv` and counts those suites apart. A suite that
+applies such a file itself calls `tests/lib/pending_note.sh <file>` after it.
 
 ## Never pipe into `grep -q`
 

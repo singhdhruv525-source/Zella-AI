@@ -200,7 +200,7 @@ zrec "$DB" || exit 1
 for n in ${ZLIVE_PENDING:-}; do
   grep -qE "^$n( |\$)" "$REPO/sql/MANIFEST" && continue
   out=$("${P[@]}" -d "$DB" -f "$REPO/sql/$n.sql" 2>&1) || { echo "build_live: the pending $n did not apply: $(why "$out" $?)" >&2; exit 1; }
-  echo "NOTE production now, and sql/$n.sql, which is not applied there yet" >&2
+  "$REPO/tests/lib/pending_note.sh" "$n" >&2
 done
 live_businesses || exit 1
 if [ -n "${ZLIVE_PLANT:-}" ]; then

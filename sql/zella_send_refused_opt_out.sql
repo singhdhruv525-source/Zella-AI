@@ -7,6 +7,14 @@
 -- WHAT: that one lookup now goes through zella_consent_latest, as every other path's does. The same rule in every case: at the same moment
 --   the opt-out wins; an opt-out counts whatever its date; an opt-in counts from its time. A real later START still lets contact begin again.
 --   Nothing else in the function changes, and nothing changes for a customer.
+-- EMAIL TO AN ADDRESS THAT IS NO CUSTOMER RECORD: this check has no answer for one (no address is passed to it), and none is needed (looked at
+--   24 Dec 2026). A business's emails all go through email_messages, whose zella_dispatch_destination_guard refuses an outgoing email
+--   without a customer unless it goes to an active member of that business; with a customer it goes to that customer's own address, and
+--   zella_can_contact reads opt-outs by that address too. A customer deleted while an email waits makes it blocked. Looked at: the three
+--   writers of outgoing email (zella_log_outbound_email, zella_inbox_reply, which needs a customer, and zella_email_send_begin), both
+--   senders in n8n (reminders and follow ups, which also cover leads and forms), the inbound email flow (it sends nothing), and the platform's
+--   own emails (platform_emails, admin alerts, sign-in and team invitations), which go to a business's own people, applicants and Zella Voice
+--   staff, never to a business's customers or leads. tests/send_refused_opt_out checks the refusal. A new path to such an address needs this check first.
 -- VERSION GUARD (DB-3): production's version of the function (its original in zella_function_archive) or this file's; otherwise
 --   VERSION_MISMATCH and nothing changes. No table, row or permission changes. Safe to run twice (DB-2).
 -- NEEDS: sql/zella_opt_out_at_send.sql and sql/zella_consent_tie_opt_out.sql (both applied).

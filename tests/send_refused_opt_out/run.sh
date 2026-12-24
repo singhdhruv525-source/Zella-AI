@@ -42,6 +42,14 @@ has "a callback to that number is refused right before dialing" "$(q "select pub
 # a customer's answer is zella_can_contact's, as before
 C=$(q "insert into public.customers (business_id, first_name, phone) values ('$A', 'Ana', '+15555550199') returning id"); N=+15555550199
 is "a customer who agreed to nothing and refused nothing, then said STOP" "$(q "select coalesce(public.zella_send_refused('$A', '$C', 'sms', 'transactional', '{}'), 'may be sent')") $(say opted_out "$T"; q "select public.zella_send_refused('$A', '$C', 'sms', 'transactional', '{}')")" "may be sent opted_out"
+# an email to an address that is no customer: this check isn't asked about it, because such an email can't be written at all (the file's header)
+mail() { q "select public.zella_log_outbound_email('$A', $1, '$2', 'a@example.com', 'Hello', 'Hello', '<p>Hello</p>', 'sro-mail-$3')::text"; }
+q "insert into public.contact_consents (business_id, email_lower, channel, purpose, status, source, recorded_at) values ('$A', 'lead@example.com', 'email', 'transactional', 'opted_out', 'import', $T)" | grep -m1 ERROR
+has "an email to an address that is no customer, which said no, is refused" "$(mail null lead@example.com 1)" DESTINATION_MISMATCH
+has "and to one that said nothing" "$(mail null other@example.com 2)" DESTINATION_MISMATCH
+L=$(q "insert into public.customers (business_id, first_name, email) values ('$A', 'Lee', 'Lead@Example.com') returning id")
+has "once that person is a customer, the no given by address alone still counts" "$(mail "'$L'" lead@example.com 3)" opted_out
+is "no such email was kept" "$(q "select count(*) from public.email_messages where business_id = '$A'")" 0
 # a STOP being written while the last check runs: the check waits for it, then refuses
 num; ("${PD[@]}" -c begin -c "insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at) values ('$A', public.zella_digits('$N'), 'sms', 'transactional', 'opted_out', 'import', now())" -c "select pg_sleep(2)" -c commit > /dev/null) & h=$!
 for i in $(seq 60); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and wait_event = 'PgSleep'")" != 0 ] && break; sleep 0.05; done

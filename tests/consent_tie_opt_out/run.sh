@@ -341,7 +341,10 @@ ncwant="'v := ''-- kept /* kept */''; ' || chr(10) || 'w  := ''it''''s'''"
   || bad "the comment stripping is not literal-aware: [$(q "$NCDB" "select $(nc "$ncin")")]"
 # the last check before a provider (sql/zella_opt_out_at_send.sql) came with a lookup of its own; this suite found it, and
 # sql/zella_send_refused_opt_out.sql, which needs this file's helper, gives it the one rule. In a copy that has that check, the fix goes on too
-refused_fix() { [ "$(q "$1" "select to_regprocedure('public.zella_send_refused(uuid,uuid,text,text,jsonb,text)') is null")" = t ] || [ "$(err "$1" "$REPO/sql/zella_send_refused_opt_out.sql")" = "" ]; }
+refused_fix() {
+  [ "$(q "$1" "select to_regprocedure('public.zella_send_refused(uuid,uuid,text,text,jsonb,text)') is null")" = t ] && return 0
+  [ "$(err "$1" "$REPO/sql/zella_send_refused_opt_out.sql")" = "" ] || return 1
+  grep -qE "^zella_send_refused_opt_out( |\$)" "$REPO/sql/MANIFEST" || "$REPO/tests/lib/pending_note.sh" zella_send_refused_opt_out; }
 refused_fix "$DB2" || bad "sql/zella_send_refused_opt_out.sql did not apply after this file"
 loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches($(nc "pg_get_functiondef(p.oid)"), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
   where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%' and m[2] is null")

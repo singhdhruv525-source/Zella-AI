@@ -8,3 +8,4 @@
 - **Lesson:** a lookup of the latest consent is never written again: `zella_consent_latest` is the one rule.
 - `ZLIVE_PENDING` (`tests/lib/build_live.sh`): a suite whose gap has a fix waiting tests production now with that file, and says so. Set it empty to
   see production as it is; once the file is in `sql/MANIFEST` it does nothing.
+  Its last line then reads `production now + pending <files>`, and `tests/run_all.sh` counts it as `green*`, apart from green.
