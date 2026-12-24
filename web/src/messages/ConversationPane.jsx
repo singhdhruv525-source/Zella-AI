@@ -233,14 +233,14 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
     <section aria-label={`Conversation with ${name}`} className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:lg:min-h-0">
       <div className="tw:flex tw:min-h-14 tw:shrink-0 tw:items-center tw:gap-1 tw:border-b tw:border-border tw:bg-card tw:px-2 tw:py-1 tw:max-lg:sticky tw:max-lg:top-16 tw:max-lg:z-[2]">
         <Button variant="ghost" size="icon" className="tw:lg:hidden" aria-label="Back to the list" onClick={onBack}><Icon name="arrow_back" size="sm" /></Button>
-        {spam ? canSpam && canWrite && c.spam === "review" && <Button variant="ghost" disabled={locked} onClick={() => markSpam(true)}><Icon name="block" size="sm" />It's spam</Button> : <>
+        {spam ? canSpam && canWrite && c.spam === "review" && <Button variant="ghost" disabled={locked} onClick={() => markSpam(true)}><Icon name="block" size="sm" />Mark as spam</Button> : <>
           {canWrite && <Button variant="ghost" disabled={locked} onClick={markDone}><Icon name={closed ? "undo" : "check"} size="sm" /><span className={label}>{doneWord}</span></Button>}
           {canWrite && (
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild><Button variant="ghost" disabled={locked} aria-label={`Assign. Now: ${assignee ?? (c.assigned_to ? "team member" : "nobody")}`}><Icon name="person_add" size="sm" /><span aria-hidden="true" className={label}>Assign</span></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="zv tw:max-h-80 tw:overflow-y-auto">
                 <DropdownMenuRadioGroup value={c.assigned_to ?? ""} onValueChange={(v) => update(v ? { p_assign_to: v } : { p_unassign: true }, "Assignment saved.")}>
-                  {[["", "Nobody yet"], ...(c.assigned_to && !assignee ? [[c.assigned_to, "Team member"]] : []), ...roster.list.map((m) => [m.user_id, m.name])].map(([v, l]) => <DropdownMenuRadioItem key={v} value={v} className={ITEM}>{l}</DropdownMenuRadioItem>)}
+                  {[["", "Unassigned"], ...(c.assigned_to && !assignee ? [[c.assigned_to, "Team member"]] : []), ...roster.list.map((m) => [m.user_id, m.name])].map(([v, l]) => <DropdownMenuRadioItem key={v} value={v} className={ITEM}>{l}</DropdownMenuRadioItem>)}
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>

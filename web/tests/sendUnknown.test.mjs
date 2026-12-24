@@ -9,7 +9,7 @@ const page = readFileSync(new URL("../src/messages/SendingFailed.jsx", import.me
 test("a held reply says it may have been sent and offers It was sent beside Send again", () => {
   assert.match(page, />\{why\(r\)\}\. /);
   assert.equal(failedReason({ kind: "social", unknown: true, error: "no_clear_answer_503" }), "May have been sent. Check the conversation in your own inbox first");
-  assert.match(page, /r\.unknown \? "Not sure" : "Not sent"/, "never called failed");
+  assert.match(page, /r\.unknown \? "Delivery unknown" : "Not sent"/, "never called failed");
   assert.match(page, /r\.unknown && <Button disabled=\{busy\(r\)\} onClick=\{\(\) => markSent\(r\)\}>\{working\.has\(`sent-\$\{r\.key\}`\) \? "Saving…" : "It was sent"\}</);
   assert.match(page, /<li key=\{r\.key\} className="tw:flex tw:flex-wrap /, "every row shows its whole reason on a phone, with full size buttons");
   assert.match(page, /rpc\("zella_social_mark_sent", \{ p_business_id: workspace\.id, p_id: r\.id \}\)/);

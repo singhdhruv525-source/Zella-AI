@@ -32,14 +32,14 @@ export function SpamList({ businessId, tz, refreshKey, hrefOf, isOpen, onOpen, o
   const row = (i) => {
     const target = { call: i.last_source_id }, check = TO_CHECK.includes(i.status), stopped = ["blocked", "restricted"].includes(i.action);
     return <ListItem key={i.id} href={hrefOf(target)} target={target} current={isOpen(target)} onOpen={onOpen} name={callerName(personName(data.people[i.customer_id]))} when={whenWords(i.last_seen_at, tz)}
-      what={spamWhy(i)} more={i.occurrences > 1 ? `${plural(i.occurrences, "call")}${stopped ? ", stopped automatically" : ""}` : stopped ? "Stopped automatically" : ""} badge={check ? "Please check" : "Spam"} tone={check ? "warning" : "neutral"} />;
+      what={spamWhy(i)} more={i.occurrences > 1 ? `${plural(i.occurrences, "call")}${stopped ? ", stopped automatically" : ""}` : stopped ? "Stopped automatically" : ""} badge={check ? "Needs review" : "Spam"} tone={check ? "warning" : "neutral"} />;
   };
   if (!data) return error ? <StateView state="error" title="The spam list didn't load" detail={error} onRetry={reload} retrying={loading} /> : <StateView state="loading" rows={4} />;
   return (
     <>
       <ListProblem stale={error} names={data.noNames} onRetry={reload} onNames={reload} />
-      {!data.check.length && !data.sure.length && <StateView state="empty" title="No spam calls" detail="Calls that look like spam show here, so you can check them." />}
-      {data.check.length > 0 && <ListGroup title="Please check">{data.check.map(row)}</ListGroup>}
+      {!data.check.length && !data.sure.length && <StateView state="empty" title="No spam calls" detail="Suspected spam calls appear here for review." />}
+      {data.check.length > 0 && <ListGroup title="Needs review">{data.check.map(row)}</ListGroup>}
       {data.check.length === MOST && <p className="tw:m-0 tw:px-1 tw:text-xs tw:text-muted-foreground">Showing the latest {MOST}. More show here as you decide on these.</p>}
       {data.sure.length > 0 && (
         <>

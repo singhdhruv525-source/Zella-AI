@@ -2901,7 +2901,7 @@ _(24 Dec 2026; Decided; rules: UX-3, ARC-11, PRV-3, REQ-CRM-05, REQ-CRM-07; buil
 
 **Professional words in the CRM (owner, 24 Dec 2026).** "look at the words youre using"; "that should be professional sentence and words". The list
 of words is in `docs/WRITING.md`. It replaces the wording of the approved Tasks and Clients mock-ups; their layout stays.
-_(24 Dec 2026; Decided; rules: UX-3; built on Tasks and Clients, the other pages follow)_
+_(24 Dec 2026; Decided; rules: UX-3; built on Tasks, Clients, Calls, Messages and Home; the other pages as each is rebuilt)_
 
 ## Needs a number or conflicts
 

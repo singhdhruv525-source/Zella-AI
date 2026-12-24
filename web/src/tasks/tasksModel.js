@@ -18,7 +18,7 @@ export function viewIn(page, search) {
 
 // ---------- The board ----------
 // Late: its time has passed. Today: due later today. Later: after today, or without a day.
-export const COLUMNS = [["late", "Overdue", "danger"], ["today", "Today", "brand"], ["later", "Upcoming", "info"], ["done", "Completed today", "success"]];
+export const COLUMNS = [["late", "Overdue", "danger"], ["today", "Today", "brand"], ["later", "Upcoming", "info"], ["done", "Completed", "success"]];
 export function columnOf(t, tz, now = new Date()) {
   if (!t.due_at) return "later";
   const due = new Date(t.due_at);
@@ -114,7 +114,7 @@ export const notYet = (error) => ["PGRST202", "42883"].includes(error?.code);
 export const cameFrom = (t, receptionist) => (t.source === "staff" ? ["person", "Your team"] : t.source === "ai" ? ["support_agent", t.call_id ? `${receptionist}, from a call` : t.conversation_id ? `${receptionist}, from a text` : receptionist] : ["bolt", "Automation"]);
 export function cardWhen(t, tz, now = new Date()) {
   if (t.status !== "open") return formatTime(t.completed_at, tz);
-  if (!t.due_at) return "No due date";
+  if (!t.due_at) return "No date";
   const day = todayInput(tz, new Date(t.due_at)), today = todayInput(tz, now);
   return day === today ? formatTime(t.due_at, tz) : day === addDays(today, -1) ? "Yesterday" : day === addDays(today, 1) ? "Tomorrow" : formatDay(t.due_at, tz);
 }

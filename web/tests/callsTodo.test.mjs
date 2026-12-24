@@ -47,7 +47,7 @@ test("the badge says how long they have waited, or when it is due", () => {
   assert.equal(badge({ due_at: "2026-12-23T20:00:00Z" }), "Due at 3:00 PM");
   assert.equal(badge({ due_at: "2026-12-24T14:00:00Z", auto_call: true }), "Nora calls tomorrow at 9:00 AM");
   assert.equal(badge({ status: "in_progress" }), "Being called now");
-  assert.equal(badge({ status: "waiting_on_customer" }), "Waiting on them");
+  assert.equal(badge({ status: "waiting_on_customer" }), "Awaiting customer");
   assert.equal(badge({}, { stopWords: ["Paused: plan payment needed", "warning"] }), "Paused: plan payment needed");
   assert.match(dueWords("2026-12-28T14:00:00Z", TZ, NOW), /^Mon, Dec 28 at 9:00 AM$/);
   assert.deepEqual([0, 59, 60, 1439, 1440, 2880].map((m) => waitWords(m * MIN)), ["just now", "59 min", "1 h", "23 h 59 min", "1 day", "2 days"]);

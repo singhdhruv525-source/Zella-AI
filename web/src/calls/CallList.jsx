@@ -49,8 +49,8 @@ export function CallList({ businessId, tz, view, search: text, range, filter: as
         : list.status === "failed" ? <StateView state="error" title="The calls didn't load" detail={list.error} onRetry={reload} retrying={list.loading} />
           : !rows.length ? (
             <div className="tw:flex tw:flex-col tw:items-center tw:pb-8">
-              {narrowed ? <StateView state="empty" title="No calls match" detail="Try other words, other days or another filter." />
-                : <StateView state="empty" title={missed ? "No missed calls" : "No calls yet"} detail={missed ? "Calls nobody answered show here, with why when we know it." : `When someone calls your Zella Voice number, ${receptionist} answers and the call shows here with what they asked.`} />}
+              {narrowed ? <StateView state="empty" title="No calls match" detail="Try a different search, date or filter." />
+                : <StateView state="empty" title={missed ? "No missed calls" : "No calls yet"} detail={missed ? "Missed calls appear here with the reason, when known." : `When someone calls your Zella Voice number, ${receptionist} answers and the call shows here with what they asked.`} />}
               {narrowed && <Button variant="outline" onClick={onClear}>Clear search and filters</Button>}
             </div>
           ) : (

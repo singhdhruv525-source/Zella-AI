@@ -93,7 +93,7 @@ function EarlierCalls({ businessId, call, customer, number, tz, receptionist, re
   );
 }
 
-// Who has it and how it ended, saved together
+// Assigned to and how it ended, saved together
 function Footer({ call, roster, busy, run }) {
   const saved = { who: call.assigned_to ?? "", outcome: call.outcome ?? "", note: call.outcome_note ?? "" };
   const [form, setForm] = useState(saved);
@@ -108,9 +108,9 @@ function Footer({ call, roster, busy, run }) {
   const LINE = "tw:flex tw:min-w-0 tw:flex-col tw:gap-1 tw:xl:flex-row tw:xl:items-center tw:xl:gap-2 tw:[&_[data-slot=native-select-wrapper]]:w-full";
   return (
     <form onSubmit={save} className="tw:grid tw:shrink-0 tw:grid-cols-2 tw:items-end tw:gap-2 tw:border-t tw:border-border tw:p-3 tw:sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-      <span className={LINE}><label htmlFor="call-owner" className={`tw:shrink-0 ${SMALL}`}>Who has it</label>
+      <span className={LINE}><label htmlFor="call-owner" className={`tw:shrink-0 ${SMALL}`}>Assigned to</label>
         <NativeSelect id="call-owner" className="tw:h-[var(--zella-tap-min)]" value={form.who} disabled={Boolean(busy)} onChange={(e) => setForm({ ...form, who: e.target.value })}>
-          <NativeSelectOption value="">Nobody yet</NativeSelectOption>
+          <NativeSelectOption value="">Unassigned</NativeSelectOption>
           {assigneeChoices(roster.list, call.assigned_to).map((m) => <NativeSelectOption key={m.value} value={m.value}>{m.label}</NativeSelectOption>)}
         </NativeSelect></span>
       <span className={LINE}><label htmlFor="call-outcome" className={`tw:shrink-0 ${SMALL}`}>How it ended</label>
@@ -209,7 +209,7 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
   const missed = call?.status === "missed" && !call.metadata?.followed_up_at;
   const toCheck = Boolean(spam?.id && TO_CHECK.includes(spam.status)), isSpam = call?.outcome === "spam" || spam?.status === "confirmed_spam";
   const deciding = canSpam && canWrite && (isSpam || (spamHere && toCheck));
-  const result = call ? (isSpam ? { label: "Spam", tone: "neutral" } : spamHere && toCheck ? { label: "Please check", tone: "warning" } : resultWords(call, receptionist)) : own ? (([l, t]) => ({ label: l, tone: t || "neutral" }))(paymentStopStatus(own, stop) ?? CB_STATUS[own.status] ?? ["Callback", ""]) : null;
+  const result = call ? (isSpam ? { label: "Spam", tone: "neutral" } : spamHere && toCheck ? { label: "Needs review", tone: "warning" } : resultWords(call, receptionist)) : own ? (([l, t]) => ({ label: l, tone: t || "neutral" }))(paymentStopStatus(own, stop) ?? CB_STATUS[own.status] ?? ["Callback", ""]) : null;
 
   // Without sql/zella_call_mark_spam.sql the review queue's own decision still works for a call that is in it; it doesn't cancel a callback.
   const mark = (yes) => run("spam", async () => {
@@ -222,7 +222,7 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
   const todo = waiting || next || missed;
   const callNow = (props) => <Button asChild {...props}><a href={`tel:${number}`} onClick={calling}><Icon name="call" size="sm" />{todo ? "Call now" : "Call back"}</a></Button>;
   const pin = Boolean(narrow && number && !deciding);
-  const quick = !item || !canWrite ? [] : deciding ? [!isSpam && ["spam", "block", "It's spam", () => mark(true)]] : [
+  const quick = !item || !canWrite ? [] : deciding ? [!isSpam && ["spam", "block", "Mark as spam", () => mark(true)]] : [
     waiting ? ["handled", "check", "Mark handled", handled] : mayNext ? ["cb", "check", "Mark handled", () => setDetail({ cb: next, finishing: true })]
       : missed ? ["followed", "check", "I called them", () => run("followed", () => supabase.rpc("zella_call_mark_followed_up", { p_call_id: call.id }), "Missed call marked as followed up.")] : null,
     mayNext ? ["later", "schedule", "Call later", () => setDetail({ cb: next })] : todo && !next && call && number ? ["later", "schedule", "Call later", () => setForm({ kind: "callback", date: todayInput(tz), time: "10:00" })] : null,
@@ -264,7 +264,7 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
 
       <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col tw:gap-4 tw:p-4 tw:lg:overflow-y-auto">
         {main.error && item && <Notice tone="warning" icon="history" role="alert" title="Showing the last details we loaded" action={<Button variant="outline" onClick={main.reload}>Try again</Button>}>{main.error}</Notice>}
-        {failed && <Notice tone="warning" icon="error" role="alert" title="That wasn't saved">{failed}</Notice>}
+        {failed && <Notice tone="warning" icon="error" role="alert" title="Changes not saved">{failed}</Notice>}
         {!item && (main.loading ? <StateView state="loading" rows={4} /> : main.error ? <StateView state="error" title="The call didn't load" detail={main.error} onRetry={main.reload} />
           : <StateView state="empty" title={id ? "This call isn't here" : "This callback isn't here"} detail="It isn't in this business, or you can't see it." />)}
         {item && (
@@ -315,13 +315,13 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
             )}
             {form?.kind === "person" && canWrite && (
               <form className={FORM} onSubmit={(e) => { e.preventDefault(); run("flag", () => supabase.rpc("zella_call_set_escalation", { p_call_id: call.id, p_flag: true, p_reason: form.reason }), "Flagged for a person.", () => setForm(null)); }}>
-                <div className={FIELD}><Label htmlFor="call-why">Why does it need a person?</Label>
+                <div className={FIELD}><Label htmlFor="call-why">Reason for handoff</Label>
                   <NativeSelect id="call-why" className="tw:h-[var(--zella-tap-min)]" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} autoFocus>{ESCALATION_REASONS.map((r) => <NativeSelectOption key={r}>{r}</NativeSelectOption>)}</NativeSelect></div>
                 <div className="tw:flex tw:flex-wrap tw:gap-2"><Button type="submit" disabled={Boolean(busy)}>{busy === "flag" ? "Saving…" : "Needs a person"}</Button><Button variant="outline" onClick={() => setForm(null)}>Cancel</Button></div>
               </form>
             )}
 
-            {work.error ? <Failed onRetry={work.reload}>What happened next didn't load.</Failed> : !done ? <p className={MUTED} role="status">Loading what happened…</p> : null}
+            {work.error ? <Failed onRetry={work.reload}>The timeline didn't load.</Failed> : !done ? <p className={MUTED} role="status">Loading timeline…</p> : null}
             {steps.length > 0 && <Steps steps={steps} />}
             {call && <CallInsight call={call} workspace={workspace} refreshKey={refreshKey} onNotice={onNotice} />}
             {call?.recording_url && !recordingAllowed(call) && <Notice icon="mic_off" title="The recording is hidden">The caller didn't agree to be recorded.</Notice>}

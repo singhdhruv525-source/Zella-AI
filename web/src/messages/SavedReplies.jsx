@@ -67,7 +67,7 @@ function Manage({ workspace, list, onClose }) {
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
       <DialogContent className="zv tw:max-h-[90dvh] tw:overflow-y-auto">
-        <DialogHeader><DialogTitle>Saved replies</DialogTitle><DialogDescription>Answers your team can pick when they write a text or email.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Saved replies</DialogTitle><DialogDescription>Reusable answers for texts and emails.</DialogDescription></DialogHeader>
         {error && <Notice role="alert" tone="warning" icon="error">{error}</Notice>}
         {form ? (
           <form onSubmit={save} className="tw:flex tw:flex-col tw:gap-3">
@@ -78,7 +78,7 @@ function Manage({ workspace, list, onClose }) {
         ) : (
           <>
             {!list.data ? <StateView state={list.error ? "error" : "loading"} title="Saved replies didn't load" onRetry={list.reload} />
-              : !list.data.length ? <StateView state="empty" title="No saved replies yet" detail="Start with the answers you write most, such as directions or parking." />
+              : !list.data.length ? <StateView state="empty" title="No saved replies yet" detail="Add answers you use often, such as directions or parking." />
               : (
                 <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:divide-y tw:divide-border tw:p-0">
                   {list.data.map((r) => (

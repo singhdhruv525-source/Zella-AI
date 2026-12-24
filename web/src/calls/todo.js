@@ -74,7 +74,7 @@ export function rowWords(row, { receptionist, tz, reasons = {}, stopWords = null
   const at = (badge, tone) => ({ ...words, badge, tone });
   if (stopWords) return at(stopWords[0], stopWords[1] || "neutral");
   if (item.status === "in_progress") return at("Being called now", "info");
-  if (item.status === "waiting_on_customer") return at("Waiting on them", "neutral");
+  if (item.status === "waiting_on_customer") return at("Awaiting customer", "neutral");
   const ms = now - row.at;
   if (REVIEW.includes(item.status)) return at(ms > 0 ? waiting(ms) : `Due ${dueWords(row.at, tz, now)}`, "danger");
   if (ms < 0) return at(`${item.auto_call ? `${receptionist} calls` : "Due"} ${dueWords(row.at, tz, now)}`, "warning");

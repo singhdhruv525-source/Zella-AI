@@ -77,7 +77,7 @@ test("the story so far: in order, in words, and only what the task knows while t
 });
 
 test("a card's words, and the search", () => {
-  assert.deepEqual([at(2), at(-20), at(20), at(100), null].map((due_at) => cardWhen({ status: "open", due_at }, TZ, now)), ["4:05 PM", "Yesterday", "Tomorrow", "Sat, Dec 26", "No due date"]);
+  assert.deepEqual([at(2), at(-20), at(20), at(100), null].map((due_at) => cardWhen({ status: "open", due_at }, TZ, now)), ["4:05 PM", "Yesterday", "Tomorrow", "Sat, Dec 26", "No date"]);
   assert.deepEqual([{ source: "ai", call_id: "c" }, { source: "ai", conversation_id: "c" }, { source: "ai" }, { source: "staff" }, { source: "automation" }].map((t) => cameFrom(t, "Nora")[1]), ["Nora, from a call", "Nora, from a text", "Nora", "Your team", "Automation"]);
   assert.ok(matches({ title: "Order color" }, "Ana Example", " ana ") && matches({ title: "Order color" }, null, "COLOR") && !matches({ title: "Order color" }, "Ana Example", "ben"));
 });

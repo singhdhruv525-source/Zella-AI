@@ -570,7 +570,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
             <Empty icon={!loading && !data ? "error" : "event"} title={loading && !data ? LOADING : !data ? `Couldn't load ${bookingWord.toLowerCase()}` : `No ${bookingWord.toLowerCase()} ${tab === "all" ? dayLabel : "here"}`}
               action={!loading && data && tab === "all" && canEdit
                 ? <Button variant="outline" onClick={() => onBook({ date: day })}><Icon name="add" size="sm" />New {oneBooking.toLowerCase()}</Button> : null}>
-              {!loading && data && tab === "all" && canEdit && "Bookings your AI receptionist or your team make show up here."}
+              {!loading && data && tab === "all" && canEdit && "Bookings your AI receptionist or your team make appear here."}
             </Empty>
           )}
         </Card>
