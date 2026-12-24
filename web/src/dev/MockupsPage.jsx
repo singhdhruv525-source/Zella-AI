@@ -11,6 +11,7 @@ import { SIVA_FLOW } from "./KitSivaFlow.jsx";
 import { SIVA_PAGES } from "./KitSivaPages.jsx";
 import { SIVA_STUDIO } from "./KitSivaStudio.jsx";
 import { SIVA_SIMPLE } from "./KitSivaSimple.jsx";
+import { SIVA_PAGE } from "./KitSivaPage.jsx";
 import { CLIENTS_FULL } from "./KitClientsFull.jsx";
 import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
 // Development only (/dev/mockups/<page>): mock-ups of the admin pages for the owner to approve before they are built,
@@ -639,6 +640,7 @@ export default function MockupsPage() {
   if (SIVA_PAGES[key]) { const Screen = SIVA_PAGES[key]; return <Screen />; }   // its Overview as a kit dashboard and as a kit profile
   if (SIVA_STUDIO[key]) { const Screen = SIVA_STUDIO[key]; return <Screen />; }   // the page as a place to work: voice cards, greeting, tone and a live call
   if (SIVA_SIMPLE[key]) { const Screen = SIVA_SIMPLE[key]; return <Screen />; }   // the page as one simple kit form
+  if (SIVA_PAGE[key]) { const Screen = SIVA_PAGE[key]; return <Screen />; }   // the page built like the approved CRM pages
   if (CLIENTS_FULL[key]) { const Screen = CLIENTS_FULL[key]; return <Screen />; }   // Clients, Leads and one person
   if (CRM_COMMON[key]) { const Screen = CRM_COMMON[key]; return <Screen />; }   // the CRM common base
   if (CRM_BASE[key]) { const Screen = CRM_BASE[key]; return <Screen />; }   // the CRM base: its own shell
