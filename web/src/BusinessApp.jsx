@@ -50,7 +50,8 @@ import { warm } from "./zellaVoice";
 import { latestOnly, workspaceList, workspaceScreen } from "./crm/workspaceScreen";
 import { APP_ONLY_WORDS, readWebCrm } from "./lib/webCrm";
 import BusinessToday from "./BusinessToday";
-import { MoneyPage } from "./BusinessMoney";
+import { BillingSection } from "./billing/crm/BillingHub";
+import { BILLING_PAGES } from "./billing/crm/billingModel";
 import { AddLeadModal } from "./BusinessForms";
 import { CalendarSection } from "./calendar/CalendarHub";
 import { NewBooking } from "./calendar/NewBooking";
@@ -93,7 +94,7 @@ loadBusinessFonts();
 const KNOWN_PAGES = new Set([
   "today", "leads", "customers", "calendar", "tables", "dispatch", "resources", "recurring", "follow", "checkins", "waitlist", "tasks", "drafts", "attention", "callbacks",
   "inbox", "messages", "calls", "lead-sources", "receptionist", "transcripts", "automations", "knowledge", "team",
-  "access", "approvals", "failed", "security", "reports", "record-settings", "integrations", "settings", "spam", "reviews", "scorecards", "money",
+  "access", "approvals", "failed", "security", "reports", "record-settings", "integrations", "settings", "spam", "reviews", "scorecards", "money", "billing",
 ]);
 
 // Address <-> page:  /app = Home, /app/<key>, /app/records/<type>, /app/settings/<section>.
@@ -473,7 +474,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         <ClientsSection key={workspace.id} page={key} onOpenPerson={openPerson} workspace={workspace} industry={nav.data?.industry?.slug} base={base} can={canGo} types={records.types} search={search} onSearch={setSearch} refreshKey={refreshKey} onNotice={setNotice} onChanged={countAttention}
           onBook={canBook ? (customer) => openBooking({ customer }) : null} onAddLead={() => setModal("lead")} onTask={(about) => { setTaskAbout(about); setModal("task"); }} />
       )}
-      {key === "money" && <MoneyPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
+      {BILLING_PAGES.includes(key) && <BillingSection key={workspace.id} page={key} pages={BILLING_PAGES.filter((p) => canGo(p))} workspace={workspace} base={base} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
       {key === "calendar" && <CalendarSection key={workspace.id} workspace={workspace} industry={nav.data?.industry?.slug} base={base} can={canGo} stopped={stopped} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
       {CALL_PAGES.includes(key) && (
         <CallsSection page={key} workspace={workspace} base={base} can={canGo} todo={callsTodo} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
