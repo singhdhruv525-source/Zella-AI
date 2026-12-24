@@ -44,7 +44,7 @@ do $$ declare e record; v text; n_new integer; n_old integer := 0; n_here intege
     raise exception 'VERSION_MISMATCH: apply sql/zella_crm_messages.sql first';
   end if;
   for e in select * from (values
-    ('public.zella_message_send(uuid,uuid,text,uuid,uuid,text,text)', '4557dc2feaa2d69eaec9766914d687f7'),
+    ('public.zella_message_send(uuid,uuid,text,uuid,uuid,text,text)', '7e2d7f73465d97c1ea6780fd6b7404f6'),
     ('public.zella_conversation_touch()', '9424cb22f6a4087e35839187e4ecd77e'),
     ('public.zella_brain_context(uuid)', 'dc1b2a0247fd05cffd11698fccd9ea9b'),
     ('public.zella_brain_search(uuid,text,integer)', 'c02c9bf89c19c585cbff98da3c145240'),

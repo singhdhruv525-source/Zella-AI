@@ -17,6 +17,9 @@
 --      same id can be sent again: the first one counts and nothing goes twice. It sends through zella_inbox_reply, so the
 --      stop line, the opt outs, the length limit, the payment stop and the queue are the ones every reply has; before
 --      that it asks zella_can_contact, which also reads the consent record. Owner, Admin, manager and staff.
+--      A text that isn't an answer (the customer hasn't written in the last 24 hours and nothing of theirs is unanswered) waits
+--      for contact hours, 9 AM to 7 PM on the business's clock and never at night on the customer's (zella_contact_next, class
+--      service; D-373): the text and its message say send_after, and whatever sends it reads that. Emails and answers go at once.
 --   4. zella_inbox_conv(uuid), replaced: the check behind reply, mark read, assign, priority, status, note and take over. It
 --      asked only for membership, so a viewer could do all of them; now owner, Admin, manager or staff, as section 27 says.
 --   5. zella_conversation_mark_spam(uuid, boolean), new, a write: owner, Admin, manager (section 27, spam lists and review queue),
@@ -51,7 +54,7 @@ create function pg_temp.mine() returns table (sig text, want text) language sql 
   ('public.zella_inbox_conv(uuid)', '8e80ff3930a950cd98d231ced70e508a'),
   ('public.zella_conversation_touch()', '9424cb22f6a4087e35839187e4ecd77e'),
   ('public.zella_messages_page(uuid,text,text,text,timestamptz,timestamptz,integer,jsonb)', '38a26cf36738b74c4951a3b8321bfd43'),
-  ('public.zella_message_send(uuid,uuid,text,uuid,uuid,text,text)', '4557dc2feaa2d69eaec9766914d687f7'),
+  ('public.zella_message_send(uuid,uuid,text,uuid,uuid,text,text)', '7e2d7f73465d97c1ea6780fd6b7404f6'),
   ('public.zella_spam_conversation_trg()', 'fa6ffdec26e956186ea914f8d3ff3557'),
   ('public.zella_conversation_mark_spam(uuid,boolean)', '8d0b5a3009880fe2481def0cfcbef966'),
   ('public.zella_saved_reply_save(uuid,text,text,uuid)', '86750d9e5061a075a423d42def222fb5'),
@@ -66,6 +69,7 @@ declare r record; v_mine integer; v_old integer; v_there integer;
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_inbox_reply(uuid,text,text)') is null or to_regprocedure('public.zella_can_contact(uuid,uuid,text,text)') is null
+     or to_regprocedure('public.zella_contact_next(text,uuid,uuid,timestamptz,uuid,time,time)') is null
      or to_regprocedure('public.zella_b3_cursor(jsonb)') is null or to_regprocedure('public.zella_b3_member(uuid)') is null
      or to_regprocedure('public.zella_failed_work(uuid)') is null or to_regprocedure('public.zella_ai_texting_offer(uuid)') is null
      or to_regprocedure('public.zella_spam_review(uuid,text,text,boolean)') is null then
@@ -193,7 +197,7 @@ end $$;
 create or replace function public.zella_message_send(p_business_id uuid, p_request_id uuid, p_body text, p_conversation_id uuid default null,
   p_customer_id uuid default null, p_channel text default null, p_subject text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare c public.conversations; v_customer uuid; v_channel text; v_conv uuid; v_msg uuid;
+declare c public.conversations; v_customer uuid; v_channel text; v_conv uuid; v_msg uuid; v_asked timestamptz; v_after timestamptz;
 begin
   if not public.zella_is_member(p_business_id) or not public.zella_has_role(p_business_id, array['owner', 'admin', 'manager', 'staff']) then raise exception 'NOT_ALLOWED'; end if;
   if p_request_id is null then raise exception 'REQUEST_ID_REQUIRED'; end if;
@@ -234,13 +238,30 @@ begin
       returning id into v_conv;
     end if;
   end if;
+  -- a text that answers nobody waits for contact hours (owner, 24 Dec 2026, D-373). It is an answer when the customer wrote in the
+  -- last 24 hours, or nobody has answered their last message yet; an answer goes at once, at any hour
+  if v_channel = 'sms' then
+    select max(n.created_at) into v_asked from public.conversation_messages n where n.conversation_id = v_conv and n.sender_type = 'customer';
+    if v_asked is null or (v_asked < now() - interval '24 hours' and exists (select 1 from public.conversation_messages n
+         where n.conversation_id = v_conv and n.created_at > v_asked and n.sender_type in ('agent', 'ai'))) then
+      v_after := public.zella_contact_next('service', p_business_id, v_customer, now());
+      if v_after is null then raise exception 'NO_ALLOWED_TIME'; end if;
+      if v_after <= now() then v_after := null; end if;
+    end if;
+  end if;
   perform public.zella_inbox_reply(v_conv, p_body, p_subject);
+  if v_after is not null then   -- the sender reads this: never handed out before it
+    update public.sms_messages x set metadata = x.metadata || jsonb_build_object('send_after', v_after)
+     where x.conversation_id = v_conv and x.direction = 'outbound' and x.status = 'queued' and x.created_at = now();
+    if not found then raise exception 'NOT_RECORDED'; end if;
+  end if;
   update public.conversation_messages m set metadata = m.metadata || jsonb_build_object('request_id', p_request_id)
+      || case when v_after is null then '{}'::jsonb else jsonb_build_object('send_after', v_after) end
    where m.id = (select n.id from public.conversation_messages n where n.conversation_id = v_conv and n.sender_type = 'agent' and n.created_at = now()
                     and n.metadata ->> 'sent_by' = auth.uid()::text and not (n.metadata ? 'request_id') limit 1)
   returning m.id into v_msg;
   if v_msg is null then raise exception 'NOT_RECORDED'; end if;   -- never a message that could go twice
-  return jsonb_build_object('result', 'queued', 'conversation_id', v_conv);
+  return jsonb_build_object('result', 'queued', 'conversation_id', v_conv, 'send_after', v_after);
 end $$;
 
 -- 4. spam
