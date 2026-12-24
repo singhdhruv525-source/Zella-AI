@@ -24,5 +24,5 @@ export const Who = ({ name, color, note, plain }) => <span className="tw:flex tw
 // begins (review of #1011); a disabled submit button also keeps Enter from sending the form. The database refuses the change too (PAYMENT_REQUIRED).
 // always: taking somebody's access away, which stays possible (D-132)
 export function WriteButton({ always = false, disabled, className, ...p }) { const stopped = useStopped() && !always; return <Button type="button" className={cn(H, className)} disabled={stopped || Boolean(disabled)} {...p} />; }
-// what went wrong, or why the button is off
-export function Problem({ always = false, children }) { const stopped = useStopped() && !always, words = stopped ? "Changes are paused until the plan payment is made." : children; return words ? <p role="alert" className={cn("tw:m-0 tw:text-sm", !stopped && "tw:text-destructive")}>{words}</p> : null; }
+// what went wrong, or why the button is off: that stays in view above the buttons, however long the form
+export function Problem({ always = false, children }) { const stopped = useStopped() && !always, words = stopped ? "Changes are paused until the plan payment is made." : children; return words ? <p role="alert" className={cn("tw:m-0 tw:text-sm", stopped ? "tw:sticky tw:-bottom-4 tw:z-10 tw:bg-[var(--zella-card)] tw:py-3 tw:font-medium" : "tw:text-destructive")}>{words}</p> : null; }
