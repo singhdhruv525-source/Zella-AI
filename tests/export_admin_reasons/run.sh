@@ -19,5 +19,8 @@ other() { q "do \$x\$ begin if pg_get_functiondef('public.zella_export_left_out(
 other; o=$(run "$F"); is "after another file's name was added it still finds its own" "$(grep -c ERROR <<< "$o") $(why)" "0 internal"
 run "$RB" > /dev/null; is "its rollback keeps the other name" "$(why) $(q "select why from public.zella_export_left_out() where table_name = 'text_suggestion_jobs'")" "nowhere machinery"
 run "$F" > /dev/null; is "and it applies after the other file" "$(why)" internal
+# sql/zella_google_profile_sign_in.sql checks the list's exact version, so while it is pending it goes before this file
+order=$(cd "$REPO" && node scripts/deploy_order.mjs | tr '\n' ' ')
+case "$order" in *zella_google_profile_sign_in*) is "the Google profile file goes before this one" "$([[ "$order" == *zella_google_profile_sign_in*zella_export_admin_reasons* ]] && grep -qx 'after: zella_google_profile_sign_in' "$REPO"/docs/admin/deploy-order.d/*-zella_export_admin_reasons.txt; echo $?)" 0;; esac
 pcy_drift "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_export_left_out()'::regprocedure), \$t\$'signup_provision_jobs', 'staff_invitation_admin_reasons',\$t\$, \$t\$'staff_invitation_admin_reasons', 'signup_provision_jobs',\$t\$); end \$x\$"
 pcy_end

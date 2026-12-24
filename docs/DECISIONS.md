@@ -372,6 +372,7 @@ Not found (no record anywhere).
 | [D-380](#d-380) | 24 Dec 2026 | Decided (built, not deployed) | The Siva page is built like the other CRM pages: overview, call rules, knowledge base, versions | UX-3, AI-4 |
 | [D-382](#d-382) | 24 Dec 2026 | Decided (built, not deployed) | A business never sees the name of the company behind a voice; the admin dashboard does | PRV-8 |
 | [D-383](#d-383) | 24 Dec 2026 | Decided (built, not deployed) | The Staff page is the UI Kit's Users list, and one person is the kit's Profile page | REQ-CRM-23 |
+| [D-384](#d-384) | 24 Dec 2026 | Decided (built, not applied) | An opt out holds for every record in the business with the same number or address, in sending too | `sql/zella_shared_opt_outs.sql`; ARCHITECTURE §18.4b |
 
 ## Each decision
 
@@ -3156,3 +3157,10 @@ Reports and Approvals under Settings in the menu; time a member blocks in the Ca
 The owner then asked "why youre making box around everything?", so sections on this page have no frame, fill or shadow: a heading, the content and space, rows with a
 line between them. Only what is pressed or typed in has an outline. New pages start this way.
 _(24 Dec 2026; Decided; rules: UX-3, TEN-9; mock-ups `/dev/mockups/staff-page`, `-person`, `-schedule`, `-week`, `-menu`, `-add`, `-timeoff`, `-oncall`; built, not deployed)_
+
+### D-384
+
+**An opt out holds for everyone who shares the number or address (owner, 24 Dec 2026).** "Fix sending gap". Turning off calls, texts, email or all contact on one
+customer record now also stops them through any other record of that business with the same number (calls, texts, WhatsApp) or the same address (email). Often it is
+the same person twice; a family who shares a phone is closed together. Turning it off again on the record that has it opens the others. Never across businesses
+(`REQ-COM-ISO-03`). The buttons (`zella_contact_choices`) and sending (`zella_can_contact`) give the same answer.
