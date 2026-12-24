@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { aboutWords, ago, birthdayWords, byDay, canCall, canWrite, gapWords, groupLine, leadStep, leadsSentence, listIn, lostWords, monthEnds, nameOf, nextBadge, notYet, personHref, personIn, stepOf, storySays, tintOf, waitWords } from "../src/clients/clientModel.js";
+import { aboutWords, ago, birthdayWords, byDay, canCall, canWrite, gapWords, groupLine, leadStep, leadsSentence, listIn, lostWords, monthEnds, nameOf, nextBadge, notYet, openTalk, personHref, personIn, stepOf, storySays, tintOf, waitWords } from "../src/clients/clientModel.js";
 
 const TZ = "America/New_York", now = new Date("2026-12-24T17:00:00Z"), min = (m) => new Date(now.getTime() - m * 60000).toISOString(), ID = "0a000000-0000-4000-8000-000000000001";
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
@@ -145,4 +145,11 @@ test("files: reserved, checked and removed through one path, for a person as for
   assert.match(records, /addFile\(file, \["zella_begin_record_file", \{ p_record_id: record\.id \}\]/);
   assert.match(shared, /up\.error[\s\S]*zella_remove_record_file/, "an upload that never arrived gives its place back");
   assert.match(files, /canEdit && \(manage \|\| /);
+});
+
+test("a lead's open conversation is used only while neither texts nor emails are turned off", () => {
+  const r = { conversation_id: ID };
+  assert.equal(openTalk(r), ID); assert.equal(openTalk({}), null);
+  for (const off of ["do_not_sms", "do_not_email", "do_not_contact"]) assert.equal(openTalk({ ...r, [off]: true }), null, off);
+  assert.match(hub, /openTalk\(r\) \? navigate/);
 });

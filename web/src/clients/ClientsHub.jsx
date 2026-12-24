@@ -24,7 +24,7 @@ import { supabase } from "../supabase";
 import { ClientCards, ClientTable, Groups } from "./ClientCards";
 import { ClientPage } from "./ClientPage";
 import { LeadsPath } from "./LeadsPath";
-import { GROUPS, leadsSentence, listIn, notYet, personHref, personIn } from "./clientModel";
+import { GROUPS, leadsSentence, listIn, notYet, openTalk, personHref, personIn } from "./clientModel";
 
 const PAGE = 24, MENU = "tw:min-h-[var(--zella-tap-min)]", ALL = "*";
 const SORTS = [["added:desc", "Newest first"], ["name:asc", "Name, A to Z"], ["last_visit:desc", "Last visit"], ["next_visit:asc", "Next visit"]];
@@ -88,7 +88,7 @@ export function ClientsSection({ page, workspace, base, can, types, search: word
           {table || board.data?.old ? <>{find("Search name, phone or email")}<LeadsPage workspace={workspace} query={words} refreshKey={refreshKey} onNotice={onNotice} onOpenPerson={open} /></>
             : !board.data ? (board.error ? <StateView state="error" title="The leads didn't load" detail={board.error} onRetry={board.reload} retrying={board.loading} /> : <StateView state="loading" rows={6} />)
             : <>{board.error && <Notice tone="warning" icon="history" role="alert" title="Showing the last leads we loaded" action={<Button variant="outline" onClick={board.reload}>Try again</Button>}>{board.error}</Notice>}
-              <LeadsPath board={board.data} messages={messages} onBook={onBook} canMove={(r) => canEdit && !ui.phone && mayWorkOn(workspace, r.assigned_to, { nobody: true })} onMove={move} onOpen={open} onWrite={(r) => (r.conversation_id ? navigate(`${base}/inbox?open=${r.conversation_id}`) : write(r.id))} onList={() => navigate(`${base}/leads?view=list`)} /></>}
+              <LeadsPath board={board.data} messages={messages} onBook={onBook} canMove={(r) => canEdit && !ui.phone && mayWorkOn(workspace, r.assigned_to, { nobody: true })} onMove={move} onOpen={open} onWrite={(r) => (openTalk(r) ? navigate(`${base}/inbox?open=${openTalk(r)}`) : write(r.id))} onList={() => navigate(`${base}/leads?view=list`)} /></>}
         </>
       ) : (
         <>
