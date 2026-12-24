@@ -27,9 +27,9 @@ export function ComingUp({ id, workspace, refreshKey }) {
     .sort((a, b) => (a.at ? Date.parse(a.at) : Infinity) - (b.at ? Date.parse(b.at) : Infinity)).slice(0, 8);
   if (!next.error && !rows.length) return null;
   return (
-    <Card className="tw:gap-3 tw:p-5"><h2 className="tw:m-0 tw:text-base tw:font-semibold">Coming up</h2>
+    <Card className="tw:gap-3 tw:p-5"><h2 className="tw:m-0 tw:text-base tw:font-semibold">Upcoming</h2>
       {next.error ? <p role="alert" className="tw:m-0 tw:text-sm">This didn't load. <Button variant="link" onClick={next.reload}>Try again</Button></p>
-        : <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">{rows.map((r) => <li key={r.key} className="tw:flex tw:items-start tw:gap-3 tw:text-sm"><Icon name={r.icon} size="sm" /><span className="tw:min-w-0 tw:flex-1 tw:break-words"><span className="tw:block tw:font-medium">{r.title}</span><span className="tw:block tw:text-xs tw:text-muted-foreground">{r.at ? whenWords(r.at, workspace.timezone) : "No day"}</span></span>{r.done && <StatusBadge tone="warning">{r.status[0]}</StatusBadge>}</li>)}</ul>}
+        : <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">{rows.map((r) => <li key={r.key} className="tw:flex tw:items-start tw:gap-3 tw:text-sm"><Icon name={r.icon} size="sm" /><span className="tw:min-w-0 tw:flex-1 tw:break-words"><span className="tw:block tw:font-medium">{r.title}</span><span className="tw:block tw:text-xs tw:text-muted-foreground">{r.at ? whenWords(r.at, workspace.timezone) : "No due date"}</span></span>{r.done && <StatusBadge tone="warning">{r.status[0]}</StatusBadge>}</li>)}</ul>}
     </Card>
   );
 }

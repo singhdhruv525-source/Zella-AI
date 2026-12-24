@@ -19,12 +19,12 @@ const TINTS = ["brand", "info", "warning", "success"];
 export const tintOf = (id) => TINTS[[...String(id ?? "")].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 997, 0) % TINTS.length];
 
 // ---------- The groups on top ----------
-export const GROUPS = [["new", "New this month", "person_add", "info"], ["regular", "Regulars", "favorite", "brand"], ["away", "Not seen for a while", "history", "warning"], ["birthday", "Birthdays this week", "cake", "success"]];
+export const GROUPS = [["new", "New this month", "person_add", "info"], ["regular", "Regular", "favorite", "brand"], ["away", "Inactive", "history", "warning"], ["birthday", "Upcoming birthdays", "cake", "success"]];
 const weekday = (date) => new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 export const birthdayWords = (date, tz, now = new Date()) => { const today = todayInput(tz, now); return date === today ? "today" : date === addDays(today, 1) ? "tomorrow" : `on ${weekday(date)}`; };
 export function groupLine(key, g, tz, now) {
-  if (key === "birthday") return g.first ? `${nameOr(g.first.name, "Someone")} is first, ${birthdayWords(g.first.date, tz, now)}` : "Nobody in the next 7 days";
-  return { new: g.n ? "Say welcome" : "Nobody new yet", regular: g.n ? "They come back the most" : "Shows after 3 visits in a year", away: g.n ? "Used to come, then stopped" : "Nobody stopped coming" }[key];
+  if (key === "birthday") return g.first ? `Next: ${nameOr(g.first.name, "Someone")}, ${birthdayWords(g.first.date, tz, now).replace("on ", "")}` : "None in the next 7 days";
+  return { new: "Added this month", regular: "3 or more visits in 12 months", away: "No visit in over 90 days" }[key];
 }
 
 // ---------- One client in the list ----------
@@ -40,13 +40,13 @@ export function gapWords(days) {
 export function aboutWords(p, tz, now = new Date()) {
   if (p.birthday_soon) return `Birthday ${birthdayWords(p.birthday_soon, tz, now)}`;
   if (p.groups?.includes("away")) return `Last visit ${formatDay(p.last_visit, tz)}`;
-  if (p.gap_days) return `Comes about ${gapWords(p.gap_days)}`;
+  if (p.gap_days) return `Visits ${gapWords(p.gap_days)}`;
   return p.last_visit ? `Last visit ${formatDay(p.last_visit, tz)}` : `Added ${formatDay(p.created_at, tz)}`;
 }
 export function nextBadge(p, tz, now = new Date()) {
   if (p.next_visit?.at) return [whenWords(p.next_visit.at, tz, now), "success"];
-  if (p.groups?.includes("away") && p.last_visit) { const m = Math.floor((now - new Date(p.last_visit)) / 2629800000); return [m > 0 ? `No visit in ${m === 1 ? "a month" : `${m} months`}` : "No visit for a while", "warning"]; }
-  return ["Nothing booked", "neutral"];
+  if (p.groups?.includes("away") && p.last_visit) { const m = Math.floor((now - new Date(p.last_visit)) / 2629800000); return [m > 0 ? `Last visit ${m === 1 ? "1 month" : `${m} months`} ago` : "Inactive", "warning"]; }
+  return ["No upcoming visit", "neutral"];
 }
 export const monthsCount = (months) => [...(months ?? "")].filter((m) => m === "1").length;
 export function monthEnds(tz, now = new Date()) {
@@ -60,7 +60,7 @@ export const canWrite = (p) => Boolean(p) && !p.do_not_contact && ((Boolean(p.ph
 
 // ---------- Leads ----------
 // key, name, what it means, the stage a lead dropped here gets
-export const PATH = [["new", "New", "They asked, nobody answered yet", "new"], ["talking", "Talking", "You are in touch", "contacted"], ["fit", "Good fit", "They want it, not booked yet", "qualified"], ["booked", "Booked", "Won in the last 7 days", "won"]];
+export const PATH = [["new", "New", "Not contacted yet", "new"], ["talking", "Contacted", "In conversation", "contacted"], ["fit", "Qualified", "Ready to book", "qualified"], ["booked", "Booked", "Last 7 days", "won"]];
 export const stepOf = (stage) => ({ contacted: "talking", qualified: "fit", quote_sent: "fit", won: "booked", lost: "lost", unqualified: "lost" })[stage] ?? "new";
 export function ago(at, now = new Date()) {
   const m = Math.max(0, Math.round((now - new Date(at)) / 60000)), h = Math.round(m / 60), d = Math.round(h / 24);
@@ -69,10 +69,10 @@ export function ago(at, now = new Date()) {
 // what the card says about time: a new one waits, the others say who wrote or called last
 export function waitWords(step, r, now = new Date()) {
   if (step === "new") { const min = (now - new Date(r.since)) / 60000; return [`Waiting ${ago(r.since, now)}`, min >= 30 ? "danger" : "warning"]; }
-  if (step === "booked") return [`Won ${ago(r.since, now)} ago`, "success"];
+  if (step === "booked") return [`Booked ${ago(r.since, now)} ago`, "success"];
   if (!r.last_touch?.at) return ["No contact yet", "neutral"];
-  const how = r.last_touch.how === "call" ? "called" : "wrote";
-  return [`${r.last_touch.who === "us" ? "You" : "They"} ${how} ${ago(r.last_touch.at, now)} ago`, r.last_touch.who === "them" ? "warning" : "neutral"];
+  const call = r.last_touch.how === "call", when = `${ago(r.last_touch.at, now)} ago`;
+  return [r.last_touch.who === "us" ? `You ${call ? "called" : "wrote"} ${when}` : `${call ? "Called" : "Messaged"} you ${when}`, r.last_touch.who === "them" ? "warning" : "neutral"];
 }
 export function leadStep(step, r, { messages = false, book = false } = {}) {
   const first = firstOf(r), call = canCall(r) && { do: "call", icon: "call", label: `Call ${first}` }, write = messages && canWrite(r) && { do: "write", icon: "sms", label: `Message ${first}` };
@@ -81,12 +81,11 @@ export function leadStep(step, r, { messages = false, book = false } = {}) {
   return (step === "new" ? call || write : r.conversation_id ? write || call : call || write) || null;
 }
 export function leadsSentence(open, waiting) {
-  if (!open) return "Nobody is waiting to become a client.";
-  return `${open} ${open === 1 ? "person asked and isn't a client" : "people asked and aren't clients"} yet.${waiting ? ` ${waiting} ${waiting === 1 ? "waits" : "wait"} for a first answer.` : ""}`;
+  return open ? `${open} open ${open === 1 ? "lead" : "leads"}${waiting ? `, ${waiting} not contacted yet` : ""}` : "No open leads";
 }
 
 // ---------- One person's story ----------
-export const STORY = [["", "Everything"], ["visits", "Visits"], ["calls", "Calls"], ["messages", "Messages"], ["money", "Money"], ["notes", "Notes"]];
+export const STORY = [["", "All"], ["visits", "Visits"], ["calls", "Calls"], ["messages", "Messages"], ["money", "Payments"], ["notes", "Notes"]];
 const ICONS = { visit: ["event_available", "brand"], call: ["call", "info"], message: ["sms", "info"], payment: ["payments", "success"], refund: ["undo", "warning"], charge: ["receipt_long", "warning"], task: ["task_alt", "brand"], note: ["sticky_note_2", "warning"], file: ["attach_file", "info"], change: ["edit", "brand"], added: ["person_add", "success"] };
 export const storyIcon = (kind) => ICONS[kind] ?? ["history", "brand"];
 export function byDay(rows, tz, now = new Date()) {

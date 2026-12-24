@@ -15,7 +15,7 @@ export const Face = ({ id, name, className = "tw:size-12" }) => <Avatar classNam
 
 export function Groups({ groups, active, onPick, tz }) {
   return (
-    <section aria-label="People to look after" className="tw:grid tw:grid-cols-2 tw:gap-3 tw:sm:gap-4 tw:xl:grid-cols-4">
+    <section aria-label="Groups" className="tw:grid tw:grid-cols-2 tw:gap-3 tw:sm:gap-4 tw:xl:grid-cols-4">
       {GROUPS.map(([key, name, icon, tint]) => { const g = groups[key] ?? { n: 0 }, on = active === key; return (
         <button key={key} type="button" aria-pressed={on} disabled={!g.n && !on} onClick={() => onPick(on ? null : key)} className={`tw:flex tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border-2 tw:p-4 tw:text-left tw:outline-none tw:enabled:cursor-pointer tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring ${on ? "tw:border-primary" : "tw:border-transparent"} ${TINT[tint]}`}>
           <span className="tw:flex tw:min-h-7 tw:items-center tw:justify-between tw:gap-2"><Icon name={on ? "check_circle" : icon} /><span aria-hidden="true" className="tw:flex tw:max-sm:hidden">{(g.names ?? []).map((n, i) => <Avatar key={`${n}${i}`} className="tw:-ms-2 tw:size-7 tw:border-2 tw:border-card tw:first:ms-0"><AvatarFallback className="tw:text-xs">{initials(n)}</AvatarFallback></Avatar>)}</span></span>
