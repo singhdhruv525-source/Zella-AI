@@ -5516,8 +5516,14 @@ approvals and dates of the records; the older `?show=` addresses still open.
   changed and finished it, the notes) and a note for the team.
 - **Changes:** done, dismissed and an approval's answer wait 5 seconds with Undo; a new day or person is saved at once and can be put back. Before
   `sql/zella_task_board.sql` is applied, those that need it say so and change nothing; reading, Done and Add task work without it.
-- **Who may:** staff change their own tasks and nobody's (D-231, D-361), viewers read, the payment stop is read only (R12b). Titles never show a
-  phone number.
+- **Who may:** staff change their own tasks and nobody's (D-231, D-361), viewers read, the payment stop is read only (R12b).
+- **Titles never show a phone number:** `web/src/crm/taskTitle.js` wherever a title is shown, and `sql/zella_task_title_number.sql` (pending) as a
+  task is written, because titles are copied into overdue emails, texts and push. The number stays in the details.
+- **It reads** every open `crm_tasks` row and what was finished today (the finished list by page), `duplicate_reviews` (decided with
+  `zella_resolve_duplicate`) and `zella_workflow_due` (at most 200 of each; not the approvals for a viewer).
+
+Left out of the base because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
+actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
 
 **Messages (REQ-CRM-06, REQ-CRM-14, REQ-CRM-15; D-353, D-367, D-369; approved and built 23 Dec 2026, not deployed).** One page
 (`web/src/messages/`) in the Calls layout: the title and its buttons, the choices as plain words with a line, the list on the left, the
