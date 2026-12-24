@@ -22,20 +22,21 @@ test("a card says the one thing that matters: a birthday, a person who stopped c
   const p = { created_at: "2026-12-01T15:00:00Z", groups: [] };
   assert.equal(aboutWords({ ...p, birthday_soon: "2026-12-27", gap_days: 35 }, TZ, now), "Birthday on Sunday");
   assert.equal(aboutWords({ ...p, groups: ["away"], last_visit: "2026-08-12T15:00:00Z", gap_days: 30 }, TZ, now), "Last visit Wed, Aug 12");
-  assert.equal(aboutWords({ ...p, gap_days: 35, last_visit: "2026-12-12T15:00:00Z" }, TZ, now), "Comes about every 5 weeks");
+  assert.equal(aboutWords({ ...p, gap_days: 35, last_visit: "2026-12-12T15:00:00Z" }, TZ, now), "Visits every 5 weeks");
   assert.equal(aboutWords(p, TZ, now), "Added Tue, Dec 1");
   assert.deepEqual(["2026-12-24", "2026-12-25", "2026-12-27"].map((d) => birthdayWords(d, TZ, now)), ["today", "tomorrow", "on Sunday"]);
-  assert.deepEqual(nextBadge({ groups: ["away"], last_visit: "2026-08-12T15:00:00Z" }, TZ, now), ["No visit in 4 months", "warning"]);
+  assert.deepEqual(nextBadge({ groups: ["away"], last_visit: "2026-08-12T15:00:00Z" }, TZ, now), ["Last visit 4 months ago", "warning"]);
   assert.deepEqual(nextBadge({ next_visit: { at: "2026-12-25T19:00:00Z" } }, TZ, now), ["Tomorrow, 2:00 PM", "success"]);
-  assert.deepEqual(nextBadge({}, TZ, now), ["Nothing booked", "neutral"]);
+  assert.deepEqual(nextBadge({}, TZ, now), ["No upcoming visit", "neutral"]);
   assert.deepEqual(monthEnds(TZ, now), ["January", "December"]);
   assert.deepEqual(monthEnds(TZ, new Date("2026-03-10T17:00:00Z")), ["April", "March"]);
 });
 
 test("the groups say why, and never invent anyone", () => {
-  assert.equal(groupLine("birthday", { n: 1, first: { name: "Leo", date: "2026-12-27" } }, TZ, now), "Leo is first, on Sunday");
-  assert.equal(groupLine("birthday", { n: 0 }, TZ, now), "Nobody in the next 7 days");
-  assert.equal(groupLine("away", { n: 0 }, TZ, now), "Nobody stopped coming");
+  assert.equal(groupLine("birthday", { n: 1, first: { name: "Leo", date: "2026-12-27" } }, TZ, now), "Next: Leo, Sunday");
+  assert.equal(groupLine("birthday", { n: 0 }, TZ, now), "None in the next 7 days");
+  assert.equal(groupLine("new", { n: 14 }, TZ, now), "Since December 1");
+  assert.equal(groupLine("away", { n: 0 }, TZ, now), "No visit in over 90 days");
 });
 
 test("a name that is a phone number never shows as a name; the same person keeps a tint", () => {
@@ -64,11 +65,11 @@ test("each lead's stage has a step, and its next thing to do", () => {
 test("how long a lead waits, and who spoke last", () => {
   assert.deepEqual([0, 1, 42, 90, 60 * 50].map((m) => ago(min(m), now)), ["a moment", "1 minute", "42 minutes", "2 hours", "2 days"]);
   assert.deepEqual([waitWords("new", { since: min(42) }, now), waitWords("new", { since: min(8) }, now)], [["Waiting 42 minutes", "danger"], ["Waiting 8 minutes", "warning"]]);
-  assert.deepEqual(waitWords("talking", { last_touch: { who: "them", how: "sms", at: min(45) } }, now), ["They wrote 45 minutes ago", "warning"]);
-  assert.deepEqual(waitWords("talking", { last_touch: { who: "us", how: "call", at: min(1500) } }, now), ["You called 25 hours ago", "neutral"]);
+  assert.deepEqual(waitWords("talking", { last_touch: { who: "them", how: "sms", at: min(45) } }, now), ["Messaged you 45 minutes ago", "warning"]);
+  assert.deepEqual(waitWords("talking", { last_touch: { who: "us", how: "call", at: min(1500) } }, now), ["You called 1 day ago", "neutral"]);
   assert.deepEqual(waitWords("fit", {}, now), ["No contact yet", "neutral"]);
-  assert.equal(leadsSentence(7, 2), "7 people asked and aren't clients yet. 2 wait for a first answer.");
-  assert.equal(leadsSentence(1, 1), "1 person asked and isn't a client yet. 1 waits for a first answer.");
+  assert.equal(leadsSentence(7, 2), "7 open leads, 2 not contacted yet");
+  assert.equal(leadsSentence(1, 1), "1 open lead, 1 not contacted yet");
 });
 
 test("the story is grouped by the business's own day", () => {
@@ -122,4 +123,8 @@ test("saving someone's details sends only what was changed, and a merge asks fir
 test("money shows only when the server sends it", () => {
   assert.match(page, /\(c\?\.money \?\? \[\]\)\.flatMap/);
   assert.match(page, /k !== "money" \|\| c\?\.money/);
+});
+
+test("professional words only (D-372, docs/WRITING.md)", () => {
+  for (const f of ["clientModel.js", "ClientsHub.jsx", "ClientCards.jsx", "LeadsPath.jsx", "ClientPage.jsx", "ClientPanels.jsx", "ComingUp.jsx"]) assert.doesNotMatch(src(`clients/${f}`).replace(/\/\/.*$/gm, ""), /[">][^"<]*(Nobody|Their story|Good to know|looks after|usually see[^s]|Good fit|Talking|Say welcome|didn't work out)/, f);
 });

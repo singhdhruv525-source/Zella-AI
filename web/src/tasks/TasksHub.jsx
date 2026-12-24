@@ -33,7 +33,7 @@ import { DayPanel, DuplicateDetails, NewTaskModal, TaskDetails, incomingName } f
 import { columnOf, dayOf, inOrder, laterToday, leftSentence, nextStep, nextUp, notYet, viewHref, viewIn, whoHas } from "./tasksModel";
 
 const FACES = 4, DONE_TODAY = 200;
-const NOT_YET = "Changing a task here starts once Zella Voice finishes an update. Nothing was changed.";
+const NOT_YET = "This change is available after the next Zella Voice update. Nothing was changed.";
 
 export function TasksSection({ page, workspace, base, can, types, refreshKey, onNotice, onOpenPerson, onChanged, onGo }) {
   const tz = workspace.timezone, me = workspace.user_id;
@@ -159,12 +159,12 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
     // the keyboard goes on with the next task, not back to the top of the page
     const cards = [...(box.current?.querySelectorAll("[data-task]") ?? [])], at = cards.findIndex((c) => c.dataset.task === t.id), focus = (cards[at + 1] ?? cards[at - 1])?.dataset.task;
     if (!later(t.id, { hidden: true, done: !cancel, at: new Date().toISOString() }, ["zella_complete_task", cancel ? { p_task_id: t.id, p_cancel: true } : { p_task_id: t.id }],
-      cancel ? "Task dismissed" : "Task marked done", `Couldn't ${cancel ? "dismiss it" : "mark it done"}, so it's back on the board.`)) return;
+      cancel ? "Task dismissed" : "Task completed", `Couldn't ${cancel ? "dismiss it" : "complete it"}. The task is back on the board.`)) return;
     setTimeout(() => { if (document.activeElement === document.body) (box.current?.querySelector(`[data-task="${focus}"]`) ?? box.current?.querySelector('[role="tab"][aria-selected="true"]'))?.focus({ preventScroll: true }); }, 0);
   }
   function answer(a, decision) {
     if (later(a.id, { hidden: true }, ["zella_approval_decide", { p_id: a.id, p_decision: decision, p_method: "internal", p_approver_customer_id: null, p_note: null }],
-      decision === "approved" ? "Approved" : "Declined", "Your answer wasn't saved, so it's waiting again.", { back: () => setAnswered((l) => l.filter((x) => x !== a.id)), sent: () => waiting.reload() })) setAnswered((l) => [...l, a.id]);
+      decision === "approved" ? "Approved" : "Declined", "Your decision wasn't saved. Try again.", { back: () => setAnswered((l) => l.filter((x) => x !== a.id)), sent: () => waiting.reload() })) setAnswered((l) => [...l, a.id]);
   }
   // its day, or who has it: shown at once, put back if it can't be saved
   async function change(t, changes, { undo = true } = {}) {
@@ -173,11 +173,11 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
     const { error: failure } = await supabase.rpc("zella_task_change", { p_task_id: t.id, p_changes: changes });
     if (!failure) await todo.reload();
     setMoved((m) => { const rest = { ...m }; delete rest[t.id]; return rest; });
-    if (failure) { ui.toast(notYet(failure) ? NOT_YET : `That wasn't saved, so it's back where it was. ${explain(failure)}`); return false; }
+    if (failure) { ui.toast(notYet(failure) ? NOT_YET : `The change wasn't saved. ${explain(failure)}`); return false; }
     onChanged?.();
     if (openId === t.id) story.reload();
     const before = Object.fromEntries(Object.keys(changes).map((k) => [k, t[k] ?? null])), where = "due_at" in changes ? columnOf({ due_at: changes.due_at }, tz) : null;
-    ui.toast(where ? (where === "today" ? "Moved to today" : "Moved to another day") : changes.assigned_to ? `Given to ${changes.assigned_to === me ? "you" : roster.nameOf[changes.assigned_to] ?? "your teammate"}` : "Nobody has it now", undo ? { undo: () => change({ ...t, ...changes }, before, { undo: false }) } : undefined);
+    ui.toast(where ? (where === "today" ? "Due date set to today" : "Due date changed") : changes.assigned_to ? `Assigned to ${changes.assigned_to === me ? "you" : roster.nameOf[changes.assigned_to] ?? "your team member"}` : "Unassigned", undo ? { undo: () => change({ ...t, ...changes }, before, { undo: false }) } : undefined);
     return true;
   }
   const toToday = (t) => { const at = laterToday(tz); return at ? change(t, { due_at: at }) : setPicking(t); };
@@ -190,8 +190,8 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
   }
   async function reopen(t) {
     const { error: failure } = await supabase.rpc("zella_task_reopen", { p_task_id: t.id });
-    if (failure) { ui.toast(notYet(failure) ? NOT_YET : `It wasn't opened again. ${explain(failure)}`); return false; }
-    saved("The task is open again.");
+    if (failure) { ui.toast(notYet(failure) ? NOT_YET : `The task wasn't reopened. ${explain(failure)}`); return false; }
+    saved("Task reopened.");
     return true;
   }
   const toConversation = (id) => navigate(`${base}/inbox?open=${id}`);
@@ -202,7 +202,7 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
   // a refund is the business's own decision, for a manager or above; any other answer is a customer's, written down in its record
   const approvals = { count: waits.length, first: waits[0], ours: canWrite ? waits.find((a) => a.kind === "refund") : null, answer };
   const pairs = who === null ? (dups.data?.rows ?? []).map((d) => ({ ...d, names: `${taskTitle(incomingName(d) ?? "Unnamed")} and ${taskTitle(personName(dups.data.people[d.customer_id]) ?? "Unnamed")}` })) : [];
-  const faces = team.filter((w) => w.id).slice(0, FACES), only = who === null ? null : who ? roster.nameOf[who] ?? "Team member" : "Nobody";
+  const faces = team.filter((w) => w.id).slice(0, FACES), only = who === null ? null : who ? roster.nameOf[who] ?? "Team member" : "Unassigned";
   const shared = { tz, receptionist, nameOf: roster.nameOf, onOpen: (t) => setOpenId(t.id), onDone: quickDone, onGo: go };
   const main = ["board", "list"].includes(view), nextPerson = next && personOf(next);
   return (
@@ -210,8 +210,8 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
       <div className="tw:flex tw:flex-wrap tw:items-end tw:justify-between tw:gap-4">
         <div>
           {!main && <Button variant="ghost" className="tw:-ms-3" onClick={() => navigate(viewHref(base, "board"))}><Icon name="arrow_back" size="sm" />Back to the board</Button>}
-          <h1 className="tw:m-0 tw:text-2xl tw:font-bold">{view === "follow" ? "Approvals and dates" : view === "done" ? "Finished tasks" : "Tasks"}</h1>
-          <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{view === "follow" ? "From your records: what waits for an answer, what is coming up, and what holds work up" : view === "done" ? "Done or dismissed, the newest first" : `${formatLongDate(new Date(), tz)}. ${todo.data ? leftSentence(day) : ""}`}</p>
+          <h1 className="tw:m-0 tw:text-2xl tw:font-bold">{view === "follow" ? "Approvals and dates" : view === "done" ? "Completed tasks" : "Tasks"}</h1>
+          <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{view === "follow" ? "Pending approvals, upcoming dates and open issues across your records" : view === "done" ? "Completed and dismissed tasks, newest first" : `${formatLongDate(new Date(), tz)} · ${todo.data ? leftSentence(day) : ""}`}</p>
         </div>
         {main && (
           <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:max-sm:w-full">
@@ -229,9 +229,9 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
         : !todo.data ? (todo.error ? <StateView state="error" title="The tasks didn't load" detail={todo.error} onRetry={todo.reload} retrying={todo.loading} /> : <StateView state="loading" rows={6} />) : (
           <>
             {todo.error && <Notice tone="warning" icon="history" role="alert" title="Showing the last list we loaded" action={<Button variant="outline" onClick={todo.reload}>Try again</Button>}>{todo.error}</Notice>}
-            {people.error && <Notice tone="warning" icon="person" role="alert" title="The names didn't load" action={<Button variant="outline" onClick={people.reload}>Try again</Button>}>The tasks below are right; who they are about is missing.</Notice>}
+            {people.error && <Notice tone="warning" icon="person" role="alert" title="The names didn't load" action={<Button variant="outline" onClick={people.reload}>Try again</Button>}>Tasks are up to date, but customer names are missing.</Notice>}
             {dups.error && <Notice tone="warning" icon="group" role="alert" title="Possible duplicates didn't load" action={<Button variant="outline" onClick={dups.reload}>Try again</Button>}>{dups.error}</Notice>}
-            {waiting.error && <Notice tone="warning" icon="approval" role="alert" title="What waits for an OK didn't load" action={<Button variant="outline" onClick={waiting.reload}>Try again</Button>}>{waiting.error}</Notice>}
+            {waiting.error && <Notice tone="warning" icon="approval" role="alert" title="Approvals didn't load" action={<Button variant="outline" onClick={waiting.reload}>Try again</Button>}>{waiting.error}</Notice>}
             {view === "board" && (
               <div className={canWrite ? "tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]" : undefined}>
                 {canWrite && <NextUp task={next} person={nextPerson} about={nextPerson?.created_at ? `added in ${new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: tz }).format(new Date(nextPerson.created_at))}` : ""} story={next && storyFor(nextStory, next.id)} step={next && stepOf(next)} tz={tz} receptionist={receptionist}
@@ -239,7 +239,7 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
                 <Day day={day} who={team} receptionist={receptionist} approvals={approvals} onFollow={follow ? () => navigate(viewHref(base, "follow")) : null} onWho={setWho} />
               </div>
             )}
-            {who !== null && <p role="status" className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm">{who ? `Only what ${only} has` : "Only what nobody has yet"}<Button variant="outline" onClick={() => setWho(null)}>Show everyone</Button></p>}
+            {who !== null && <p role="status" className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm">{who ? `Assigned to ${only}` : "Unassigned tasks"}<Button variant="outline" onClick={() => setWho(null)}>Clear</Button></p>}
             {view === "board" ? <Board columns={columns} doneTotal={doneTotal} dups={pairs} personOf={personOf} stepOf={stepOf} mayChange={(t) => canWrite && mine(t)} canMove={canWrite && !ui.phone} onDrop={drop} onAdd={canWrite ? setAdding : null} onSeeDone={() => { setDonePage(0); navigate(viewHref(base, "done")); }} onReview={setReview} {...shared} />
               : <TaskList columns={columns} personOf={personOf} stepOf={stepOf} phone={ui.phone} canWrite={canWrite} mine={mine} {...shared} />}
           </>

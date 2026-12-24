@@ -22,9 +22,9 @@ export const tintOf = (id) => TINTS[[...String(id ?? "")].reduce((h, c) => (h * 
 export const GROUPS = [["new", "New this month", "person_add", "info"], ["regular", "Regular", "favorite", "brand"], ["away", "Inactive", "history", "warning"], ["birthday", "Upcoming birthdays", "cake", "success"]];
 const weekday = (date) => new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 export const birthdayWords = (date, tz, now = new Date()) => { const today = todayInput(tz, now); return date === today ? "today" : date === addDays(today, 1) ? "tomorrow" : `on ${weekday(date)}`; };
-export function groupLine(key, g, tz, now) {
+export function groupLine(key, g, tz, now = new Date()) {
   if (key === "birthday") return g.first ? `Next: ${nameOr(g.first.name, "Someone")}, ${birthdayWords(g.first.date, tz, now).replace("on ", "")}` : "None in the next 7 days";
-  return { new: "Added this month", regular: "3 or more visits in 12 months", away: "No visit in over 90 days" }[key];
+  return { new: `Since ${new Intl.DateTimeFormat("en-US", { month: "long", timeZone: tz }).format(now)} 1`, regular: "3 or more visits in 12 months", away: "No visit in over 90 days" }[key];
 }
 
 // ---------- One client in the list ----------
@@ -64,7 +64,7 @@ export const PATH = [["new", "New", "Not contacted yet", "new"], ["talking", "Co
 export const stepOf = (stage) => ({ contacted: "talking", qualified: "fit", quote_sent: "fit", won: "booked", lost: "lost", unqualified: "lost" })[stage] ?? "new";
 export function ago(at, now = new Date()) {
   const m = Math.max(0, Math.round((now - new Date(at)) / 60000)), h = Math.round(m / 60), d = Math.round(h / 24);
-  return m < 1 ? "a moment" : m < 60 ? `${m} ${m === 1 ? "minute" : "minutes"}` : h < 36 ? `${h} ${h === 1 ? "hour" : "hours"}` : `${d} days`;
+  return m < 1 ? "a moment" : m < 60 ? `${m} ${m === 1 ? "minute" : "minutes"}` : h < 24 ? `${h} ${h === 1 ? "hour" : "hours"}` : `${d} ${d === 1 ? "day" : "days"}`;
 }
 // what the card says about time: a new one waits, the others say who wrote or called last
 export function waitWords(step, r, now = new Date()) {

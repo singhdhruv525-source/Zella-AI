@@ -49,8 +49,8 @@ export function TaskList({ columns, personOf, stepOf, phone, canWrite, ...row })
   return (
     <div className="tw:flex tw:flex-col tw:gap-5">
       <InputGroup className="tw:h-[var(--zella-tap-min)] tw:max-w-md"><InputGroupAddon><Icon name="search" size="sm" /></InputGroupAddon><InputGroupInput type="search" value={words} onChange={(e) => setWords(e.target.value)} aria-label="Search tasks" placeholder="Search task or name" /></InputGroup>
-      {phone && canWrite && groups.length > 0 && <p className="pn-hint"><Icon name="swipe_left" />Swipe a task left to call back or mark it done</p>}
-      {!groups.length && (words.trim() ? <div className="tw:text-center"><StateView state="empty" title="No matches" detail="No open task has those words." /><Button variant="outline" onClick={() => setWords("")}>Show all</Button></div> : <StateView state="empty" title="All caught up" detail="New tasks from calls, texts and your team show here." />)}
+      {phone && canWrite && groups.length > 0 && <p className="pn-hint"><Icon name="swipe_left" />Swipe left to call back or complete</p>}
+      {!groups.length && (words.trim() ? <div className="tw:text-center"><StateView state="empty" title="No matches" detail="Try a different search." /><Button variant="outline" onClick={() => setWords("")}>Clear</Button></div> : <StateView state="empty" title="No open tasks" detail="New tasks from calls, texts and your team appear here." />)}
       {groups.map(([id, name, tone, rows]) => (
         <section key={id} aria-label={name} className="tw:flex tw:flex-col tw:gap-2">
           <h2 className="tw:m-0 tw:flex tw:items-center tw:gap-2 tw:text-sm tw:font-semibold"><span aria-hidden="true" className={`tw:size-2.5 tw:rounded-full ${DOT[tone]}`} />{name}<span className="tw:font-normal tw:text-muted-foreground tw:tabular-nums">{rows.length}</span></h2>
@@ -65,7 +65,7 @@ export function TaskList({ columns, personOf, stepOf, phone, canWrite, ...row })
 export function DoneList({ done, page, size, onPage, personOf, ...row }) {
   const ready = done.data?.page === page;
   if (!ready) return done.error ? <StateView state="error" title="The tasks didn't load" detail={done.error} onRetry={done.reload} retrying={done.loading} /> : <StateView state="loading" rows={5} />;
-  if (!done.data.rows.length) return <StateView state="empty" title="Nothing done yet" detail="Finished tasks are kept here." />;
+  if (!done.data.rows.length) return <StateView state="empty" title="No completed tasks" detail="Completed tasks are kept here." />;
   return (
     <div aria-busy={done.loading}>
       <ul className={BOX}>{done.data.rows.map((t) => <TaskRow key={t.id} t={t} person={personOf(t)} step={null} phone={false} {...row} />)}</ul>

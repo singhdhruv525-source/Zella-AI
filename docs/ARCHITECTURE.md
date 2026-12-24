@@ -5507,10 +5507,10 @@ its lines show no time and aren't marked while the recording plays; the page alr
 industry, in its own word, with its own look (no page reuses another's layout, D-370). Addresses: `/app/customers`, `/app/leads` (`?view=list` for
 the table), and `?person=<id>` on the first for one person, opened from anywhere in the app. It replaces the clients table and the profile pop up.
 
-- **The list:** groups on top (new this month, regulars, not seen for a while, birthdays this week) that narrow it; then people as cards or as a
+- **The list:** groups on top (new this month, regular, inactive, upcoming birthdays) that narrow it; then people as cards or as a
   table, with the months they came in the last 12, the next visit and who they usually see. Searched, filtered, ordered and paged by the server
   (`zella_clients_list`, `zella_clients_groups`). A list never shows a phone number. A business that books no visits sees no visit parts.
-- **Leads:** four steps, New, Talking, Good fit and Booked (stages new, contacted, qualified or quote sent, won in the last 7 days), with how long
+- **Leads:** four steps, New, Contacted, Qualified and Booked (stages new, contacted, qualified or quote sent, won in the last 7 days), with how long
   each waits or who spoke last, and the next thing to do; never to someone who asked not to be reached that way. A drag, or the buttons on the
   lead's own page, moves it (`zella_set_lead_stage`). The table keeps its filters, bulk changes and follow up plan.
 - **One person:** the next visit, Call, Message, Book and Add task; visits, last visit, paid and owed (only when the server sends money); one story
@@ -5527,16 +5527,16 @@ does not use the Calls and Messages layout (owner). Addresses: `/app/tasks` the 
 approvals and dates of the records; the older `?show=` addresses still open.
 
 - **Next up:** the one task to do now, for the person looking: late before today, theirs before nobody's, never someone else's. With what the call
-  or text said, the newest team note, and the button that does it (Call, Message), Done, Later today and Skip.
-- **The day:** what is done and left today, how many the receptionist added, who has how much, and what waits for an OK. Only a refund is answered
+  or text said, the newest team note, and the button that does it (Call, Message), Complete, Postpone and Skip.
+- **The day:** what is done and left today, how many the receptionist added, who has how much, and what needs approval. Only a refund is answered
   there (the business's own decision, `zella_approval_decide`, method `internal`); any other approval is a customer's answer and is written down in
   its record.
-- **Columns by day,** on the business's own clock: Late, Today, Later (also tasks without a day) and Done today. Urgent first. A card dragged to
-  another column changes its day (Later asks which), or finishes it. The open task does the same for the keyboard and on a phone.
+- **Columns by day,** on the business's own clock: Overdue, Today, Upcoming (also tasks without a due date) and Completed today. Urgent first. A card dragged to
+  another column changes its day (Upcoming asks which), or finishes it. The open task does the same for the keyboard and on a phone.
 - **A card's own next step** (`nextStep` in `tasksModel.js`): the conversation it came from, else what its title says, else its kind; never to
   someone who asked not to be reached that way. Message opens Messages: `/app/inbox?open=<conversation>` or `?to=<person>` (a new message, never
   sent by itself).
-- **An open task** slides in from the side: change the day, give it to someone, the story so far (`zella_task_story`: the message or call, who made,
+- **An open task** slides in from the side: change the due date, assign it, the activity (`zella_task_story`: the message or call, who made,
   changed and finished it, the notes) and a note for the team.
 - **Changes:** done, dismissed and an approval's answer wait 5 seconds with Undo; a new day or person is saved at once and can be put back. Before
   `sql/zella_task_board.sql` is applied, those that need it say so and change nothing; reading, Done and Add task work without it.
