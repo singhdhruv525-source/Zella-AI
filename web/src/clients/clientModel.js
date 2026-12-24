@@ -1,6 +1,8 @@
 // What the Clients page shows and says. Pure: tests/clientsHub.test.mjs. The figures come from sql/zella_clients.sql.
 import { formatDay, formatLongDate, todayInput } from "../businessTime.js";
 import { whenWords } from "../calls/callWords.js";
+import { humanize } from "../copy/labels.js";
+import { taskTitle } from "../crm/taskTitle.js";
 import { addDays, nameOr } from "../home/homeReads.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,7 +88,24 @@ export function leadsSentence(open, waiting) {
 
 // ---------- One person's story ----------
 export const STORY = [["", "All"], ["visits", "Visits"], ["calls", "Calls"], ["messages", "Messages"], ["money", "Payments"], ["notes", "Notes"]];
-const ICONS = { visit: ["event_available", "brand"], call: ["call", "info"], message: ["sms", "info"], payment: ["payments", "success"], refund: ["undo", "warning"], charge: ["receipt_long", "warning"], task: ["task_alt", "brand"], note: ["sticky_note_2", "warning"], file: ["attach_file", "info"], change: ["edit", "brand"], added: ["person_add", "success"] };
+const ICONS = { visit: ["event_available", "brand"], call: ["call", "info"], message: ["sms", "info"], payment: ["payments", "success"], refund: ["undo", "warning"], redemption: ["redeem", "success"], callback: ["phone_callback", "info"], followup: ["schedule_send", "info"], charge: ["receipt_long", "warning"], task: ["task_alt", "brand"], note: ["sticky_note_2", "warning"], file: ["attach_file", "info"], change: ["edit", "brand"], added: ["person_add", "success"] };
+// One line of the story: its title, and what follows the time. The database writes the titles (sql/zella_clients.sql); a status is
+// said only where the title doesn't already say it.
+export function storySays(r, { money = "", length = "" } = {}) {
+  const by = r.by_name ? [r.by_name] : [];
+  switch (r.kind) {
+    case "note": return { title: r.by_name ? `Note by ${r.by_name}` : "Note", more: [] };
+    case "call": return { title: [r.title || "Call", length].filter(Boolean).join(", "), more: by };
+    case "message": return { title: r.title, more: r.many > 1 ? [`${r.many} messages`] : [] };
+    case "callback": return { title: `Callback ${humanize(r.status || "completed").toLowerCase()}`, more: [r.title, ...by].filter(Boolean) };
+    case "followup": return { title: r.title, more: [] };
+    case "task": return { title: taskTitle(r.title), more: by };
+    case "visit": return { title: r.title, more: [r.status && humanize(r.status), r.by_name && `with ${r.by_name}`].filter(Boolean) };
+    default: return { title: [r.title, money].filter(Boolean).join(", "), more: [r.status && humanize(r.status), ...by].filter(Boolean) };
+  }
+}
+// Why leads were lost, as the business wrote it or as a code of ours
+export const lostWords = (reason) => ({ unqualified: "Not a fit", other: "Other reason" })[reason] ?? (reason ? reason[0].toUpperCase() + reason.slice(1) : "No reason given");
 export const storyIcon = (kind) => ICONS[kind] ?? ["history", "brand"];
 export function byDay(rows, tz, now = new Date()) {
   const days = [], today = todayInput(tz, now);

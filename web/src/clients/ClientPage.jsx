@@ -23,7 +23,6 @@ import { formatDay, formatTime } from "../businessTime";
 import { makeTerm } from "../businessWorkspace";
 import { lengthWords, waitsForPerson, whenWords } from "../calls/callWords";
 import { assigneeChoices, canAssignWork, mayWorkOn } from "../crm/assignee";
-import { taskTitle } from "../crm/taskTitle";
 import { formatPhoneUs } from "../lib/format";
 import { humanize } from "../copy/labels";
 import { KIND_LABEL } from "../peopleLogic";
@@ -31,11 +30,12 @@ import { addLeaveGuard, navigate } from "../router";
 import { supabase } from "../supabase";
 import { TINT } from "../tasks/taskLook";
 import { EditClient, LeadPanel, MergeClient, PeoplePanel, PrivacyPanel } from "./ClientPanels";
+import { ClientFiles } from "./ClientFiles";
 import { ComingUp } from "./ComingUp";
-import { PATH, STORY, byDay, canCall, canWrite, firstOf, gapWords, nameOf, notYet, personHref, stepOf, storyIcon } from "./clientModel";
+import { Ask, Box } from "./parts";
+import { PATH, STORY, byDay, canCall, canWrite, firstOf, gapWords, nameOf, notYet, personHref, stepOf, storyIcon, storySays } from "./clientModel";
 
-const SMALL = "tw:text-xs tw:text-muted-foreground", STORY_PAGE = 30;
-const Box = ({ title, action, children }) => <Card className="tw:gap-3 tw:p-5"><div className="tw:flex tw:min-h-9 tw:items-center tw:justify-between tw:gap-2"><h2 className="tw:m-0 tw:text-base tw:font-semibold">{title}</h2>{action}</div>{children}</Card>;
+const SMALL = "tw:text-xs tw:text-muted-foreground", STORY_PAGE = 20;
 const Line = ({ icon, children }) => <li className="tw:flex tw:items-center tw:gap-3"><Icon name={icon} size="sm" /><span className="tw:min-w-0 tw:break-words">{children}</span></li>;
 const calendarDay = (date) => new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 const ALLOW = [["do_not_call", "Calls"], ["do_not_sms", "Texts"], ["do_not_email", "Emails"]];
@@ -43,7 +43,7 @@ const ALLOW = [["do_not_call", "Calls"], ["do_not_sms", "Texts"], ["do_not_email
 export function ClientPage({ id, workspace, base, can, types, visits, messages, canEdit, refreshKey, onBack, onOpen, onNotice, onChanged, onBook, onTask, onWrite }) {
   const tz = workspace.timezone, term = makeTerm(workspace), one = term("customer");
   const roster = useRoster(workspace);
-  const [bump, setBump] = useState(0), [panel, setPanel] = useState(""), [busy, setBusy] = useState(""), [problem, setProblem] = useState(""), [note, setNote] = useState("");
+  const [bump, setBump] = useState(0), [panel, setPanel] = useState(""), [busy, setBusy] = useState(""), [problem, setProblem] = useState(""), [note, setNote] = useState(""), [removing, setRemoving] = useState(null);
   const written = useRef("");
   useEffect(() => { written.current = note; });
   useEffect(() => addLeaveGuard(() => Boolean(written.current.trim())), []);
@@ -60,7 +60,6 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
   useEffect(() => { if (there) { window.scrollTo(0, 0); top.current?.focus({ preventScroll: true }); } }, [there]);
   const card = useLoad(() => rpc("zella_client_card"), [id, refreshKey]);
   const people = useLoad(() => rpc("zella_people_panel", { p_record_id: null }), [id, refreshKey]);
-  const files = useLoad(() => rpc("zella_client_files"), [id, refreshKey]);
   const records = useLoad(async () => orThrow(await supabase.from("crm_records").select("id, type_key, title, status, updated_at").eq("business_id", workspace.id).eq("customer_id", id).is("archived_at", null).order("updated_at", { ascending: false }).limit(20)), [id, refreshKey]);
   // what waits for the team: a caller who asked for a person, a change of phone or email asked for on a call
   const waits = useLoad(async () => {
@@ -81,7 +80,7 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
     setBusy("");
   };
 
-  const refresh = () => { setBump((n) => n + 1); person.reload(); card.reload(); people.reload(); files.reload(); records.reload(); waits.reload(); first.reload(); onChanged?.(); };
+  const refresh = () => { setBump((n) => n + 1); person.reload(); card.reload(); people.reload(); records.reload(); waits.reload(); first.reload(); onChanged?.(); };
   const run = async (name, work, message) => {
     setBusy(name); setProblem("");
     const { error } = await work();
@@ -99,14 +98,10 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
   const mayStage = canEdit && mayWorkOn(workspace, p.assigned_to, { nobody: true });
   const setAllowed = (field, label, on) => run(field, () => changed(supabase.from("customers").update({ [field]: !on, updated_at: new Date().toISOString() }).eq("id", id)), `${label} ${on ? "allowed" : "turned off"} for ${firstOf(p)}.`);
   const facts = [visits && c && ["Visits", c.visits.toLocaleString("en-US"), [c.gap_days && gapWords(c.gap_days), c.no_shows > 0 && `${c.no_shows} ${c.no_shows === 1 ? "no show" : "no shows"}`].filter(Boolean).join(", ")], visits && c?.last_visit && ["Last visit", formatDay(c.last_visit, tz)],
-    ...(c?.money ?? []).flatMap((m) => [["Total paid", showMoney(m.paid_minor, m.currency)], ["Balance due", showMoney(m.owed_minor, m.currency)]]), c?.usual_staff?.name && ["Usually sees", c.usual_staff.name.split(" ")[0]], ["Added", formatDay(p.created_at, tz)]].filter(Boolean).slice(0, 5);
-  const links = { call: can("calls") && ((r) => [["Open call", () => navigate(`${base}/calls?call=${r.link_id ?? r.id}`)]]), message: messages && ((r) => r.link_id && [["Open messages", () => navigate(`${base}/inbox?open=${r.link_id}`)]]) };
+    ...(c?.money ?? []).flatMap((m) => [["Total paid", m.paid_minor], ["Balance due", m.owed_minor]].filter(([, v]) => v !== 0 || c.money.length === 1).map(([l, v]) => [l, showMoney(v, m.currency)])), c?.usual_staff?.name && ["Usually sees", c.usual_staff.name.split(" ")[0]], ["Added", formatDay(p.created_at, tz)]].filter(Boolean).slice(0, 5);
+  const openCall = can("calls") && ((r) => r.link_id && [["Open call", () => navigate(`${base}/calls?call=${r.link_id}`)]]), links = { call: openCall, callback: openCall, message: messages && ((r) => r.link_id && [["Open messages", () => navigate(`${base}/inbox?open=${r.link_id}`)]]) };
   const kin = (people.data?.relationships ?? []).filter((r) => r.state !== "revoked"), groups = [...new Set((records.data ?? []).map((r) => r.type_key))].map((k) => [types?.find((t) => t.key === k), records.data.filter((r) => r.type_key === k)]).filter(([t]) => t);
   const Edit = ({ to, children }) => <Button variant="ghost" onClick={() => setPanel(to)}>{children}</Button>;
-  const openFile = async (f) => {
-    const { data, error } = await supabase.storage.from("record-files").createSignedUrl(f.path, 300, f.kind === "photo" ? undefined : { download: f.file_name });
-    if (error) setProblem("The file didn't open. Try again."); else window.open(data.signedUrl, "_blank", "noopener");
-  };
   return (
     <div className="zv tw:flex tw:flex-col tw:gap-6">
       {goBack}
@@ -158,21 +153,19 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
                 : !story.rows.length ? <StateView state="empty" title="No activity yet" detail="Calls, messages, visits, payments and notes show here." />
                 : byDay([...story.rows, ...more.rows], tz).map(([day, rows]) => (
                   <section key={day} aria-label={day}><h3 className="tw:m-0 tw:pb-3 tw:text-xs tw:font-semibold tw:text-muted-foreground">{day}</h3>
-                    <ol className="tw:m-0 tw:list-none tw:p-0">{rows.map((r, n) => { const [icon, tint] = storyIcon(r.kind), go = links[r.kind] ? links[r.kind](r) : null, money = r.amount_minor != null ? showMoney(r.amount_minor, r.currency) : ""; return (
+                    <ol className="tw:m-0 tw:list-none tw:p-0">{rows.map((r, n) => { const [icon, tint] = storyIcon(r.kind), go = links[r.kind] ? links[r.kind](r) : null, says = storySays(r, { money: r.amount_minor != null ? showMoney(r.amount_minor, r.currency) : "", length: r.seconds ? lengthWords(r.seconds) : "" }); return (
                       <li key={`${r.kind}${r.id}`} className="tw:flex tw:gap-3">
                         <span aria-hidden="true" className="tw:flex tw:flex-col tw:items-center"><span className={`tw:grid tw:size-9 tw:place-items-center tw:rounded-full ${TINT[tint]}`}><Icon name={icon} size="sm" /></span>{n < rows.length - 1 && <span className="tw:w-px tw:flex-1 tw:bg-border" />}</span>
                         <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-wrap tw:items-start tw:gap-2 tw:pb-5"><div className="tw:min-w-0 tw:flex-1 tw:basis-48">
-                          <p className="tw:m-0 tw:text-sm tw:font-semibold tw:break-words">{r.kind === "note" ? r.by_name ? `Note by ${r.by_name}` : "Note" : r.kind === "call" ? `${r.title || "Call"}${r.seconds ? `, ${lengthWords(r.seconds)}` : ""}` : r.kind === "task" ? taskTitle(r.title) : [r.title, money].filter(Boolean).join(", ")}</p>
+                          <p className="tw:m-0 tw:text-sm tw:font-semibold tw:break-words">{says.title}</p>
                           {r.detail && <p className="tw:m-0 tw:text-sm tw:break-words tw:whitespace-pre-line">{r.detail}</p>}
-                          <p className={`tw:m-0 ${SMALL}`}>{[formatTime(r.at, tz), r.status && humanize(r.status), r.kind !== "note" && r.by_name].filter(Boolean).join(", ")}</p></div>
-                          {(go || []).map(([l, on]) => <Button key={l} variant="outline" onClick={on}>{l}</Button>)}</div>
+                          <p className={`tw:m-0 ${SMALL}`}>{[formatTime(r.at, tz), ...says.more].join(", ")}</p></div>
+                          {(go || []).map(([l, on]) => <Button key={l} variant="outline" onClick={on}>{l}</Button>)}{r.kind === "note" && canEdit && (r.mine || manage) && <Button variant="ghost" size="icon" aria-label="Remove this note" onClick={() => setRemoving(r)}><Icon name="delete" size="sm" /></Button>}</div>
                       </li>); })}</ol>
                   </section>))}
               {story && more.next && <Button variant="outline" disabled={busy === "older"} onClick={showOlder}>{busy === "older" ? "Loading…" : "Load more"}</Button>}
             </div>
           </Card>
-          {files.data?.length > 0 && <Box title="Files and photos"><ul className="tw:m-0 tw:grid tw:list-none tw:gap-2 tw:p-0 tw:sm:grid-cols-2">{files.data.map((f) => <li key={f.id}><Button variant="outline" className="tw:w-full tw:justify-start" onClick={() => openFile(f)}><Icon name={f.kind === "photo" ? "image" : "description"} size="sm" /><span className="tw:truncate">{f.caption || f.file_name}</span></Button></li>)}</ul></Box>}
-          {files.error && <Notice tone="warning" icon="attach_file" role="alert" title="Their files didn't load" action={<Button variant="outline" onClick={files.reload}>Try again</Button>}>{files.error}</Notice>}
         </div>
 
         <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
@@ -192,8 +185,10 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
             {people.error ? <p role="alert" className="tw:m-0 tw:text-sm">This didn't load. <Button variant="link" onClick={people.reload}>Try again</Button></p> : !kin.length ? <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">No contacts yet</p>
               : <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-2 tw:p-0 tw:text-sm">{kin.map((r) => <li key={r.id}>{r.person?.id ? <a href={personHref(base, r.person.id)} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button > 0) return; e.preventDefault(); onOpen(r.person.id); }} className="tw:font-semibold tw:text-foreground">{r.person.name || "No name yet"}</a> : <span className="tw:font-semibold">{r.person?.name || "No name yet"}</span>}, {(KIND_LABEL[r.kind] ?? humanize(r.kind)).toLowerCase()}</li>)}</ul>}
           </Box>
+          <ClientFiles id={id} workspace={workspace} tz={tz} canEdit={canEdit} manage={manage} refreshKey={`${refreshKey}:${bump}`} onNotice={onNotice} />
         </div>
       </div>
+      {removing && <Ask title="Remove this note?" yes="Remove" onNo={() => setRemoving(null)} onYes={() => { const n = removing; setRemoving(null); run(n.id, () => supabase.rpc("zella_client_note_remove", { p_id: n.id }), "Note removed."); }}>It is deleted for everyone.</Ask>}
       {panel === "edit" && <EditClient person={p} onClose={() => setPanel("")} onSaved={() => { setPanel(""); onNotice("Details saved."); refresh(); }} />}
       {panel === "people" && <PeoplePanel person={p} workspace={workspace} onNotice={onNotice} onClose={() => { setPanel(""); people.reload(); }} />}
       {panel === "privacy" && <PrivacyPanel person={p} workspace={workspace} onNotice={onNotice} onChanged={refresh} onClose={() => setPanel("")} />}

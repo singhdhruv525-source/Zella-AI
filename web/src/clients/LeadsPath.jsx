@@ -8,7 +8,7 @@ import { Icon } from "@/Icon";
 import { sourceLabel } from "../BusinessShared";
 import { TINT } from "../tasks/taskLook";
 import { Face } from "./ClientCards";
-import { PATH, leadStep, nameOf, waitWords } from "./clientModel";
+import { PATH, leadStep, lostWords, nameOf, waitWords } from "./clientModel";
 
 const SMALL = "tw:text-xs tw:text-muted-foreground";
 const Fact = ({ big, what, when }) => <div className="tw:min-w-52 tw:flex-1"><p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{what}</p><p className="tw:m-0 tw:text-xl tw:font-bold">{big}</p><p className={`tw:m-0 ${SMALL}`}>{when}</p></div>;
@@ -42,7 +42,7 @@ export function LeadsPath({ board, messages, onBook, canMove, onMove, onOpen, on
           </li>); })}
       </ol>
       {lost?.n > 0 && <div className="tw:flex tw:flex-col tw:gap-2"><p className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm tw:text-muted-foreground">{lost.n} {lost.n === 1 ? "lead" : "leads"} lost this month<Button variant="outline" aria-expanded={why} onClick={() => setWhy(!why)}>{why ? "Hide reasons" : "View reasons"}</Button></p>
-        {why && <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-1 tw:p-0 tw:text-sm">{(lost.reasons ?? []).map((r) => <li key={r.reason ?? "none"}><b className="tw:tabular-nums">{r.n}</b> {r.reason || "No reason given"}</li>)}</ul>}</div>}
+        {why && <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-1 tw:p-0 tw:text-sm">{(lost.reasons ?? []).map((r) => <li key={r.reason ?? "none"}><b className="tw:tabular-nums">{r.n}</b> {lostWords(r.reason)}</li>)}</ul>}</div>}
     </>
   );
 }

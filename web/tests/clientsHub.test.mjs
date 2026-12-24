@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { aboutWords, ago, birthdayWords, byDay, canCall, canWrite, gapWords, groupLine, leadStep, leadsSentence, listIn, monthEnds, nameOf, nextBadge, notYet, personHref, personIn, stepOf, tintOf, waitWords } from "../src/clients/clientModel.js";
+import { aboutWords, ago, birthdayWords, byDay, canCall, canWrite, gapWords, groupLine, leadStep, leadsSentence, listIn, lostWords, monthEnds, nameOf, nextBadge, notYet, personHref, personIn, stepOf, storySays, tintOf, waitWords } from "../src/clients/clientModel.js";
 
 const TZ = "America/New_York", now = new Date("2026-12-24T17:00:00Z"), min = (m) => new Date(now.getTime() - m * 60000).toISOString(), ID = "0a000000-0000-4000-8000-000000000001";
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
@@ -127,4 +127,22 @@ test("money shows only when the server sends it", () => {
 
 test("professional words only (D-372, docs/WRITING.md)", () => {
   for (const f of ["clientModel.js", "ClientsHub.jsx", "ClientCards.jsx", "LeadsPath.jsx", "ClientPage.jsx", "ClientPanels.jsx", "ComingUp.jsx"]) assert.doesNotMatch(src(`clients/${f}`).replace(/\/\/.*$/gm, ""), /[">][^"<]*(Nobody|Their story|Good to know|looks after|usually see[^s]|Good fit|Talking|Say welcome|didn't work out)/, f);
+});
+
+test("a line of the story says each thing once, and never a code", () => {
+  assert.deepEqual(storySays({ kind: "visit", title: "Cut", status: "no_show", by_name: "Maya Example" }), { title: "Cut", more: ["No show", "with Maya Example"] });
+  assert.deepEqual(storySays({ kind: "call", title: "Missed call", status: "missed" }), { title: "Missed call", more: [] });
+  assert.deepEqual(storySays({ kind: "message", title: "Text messages", status: "sms", many: 3 }), { title: "Text messages", more: ["3 messages"] });
+  assert.deepEqual(storySays({ kind: "callback", title: "Missed call", status: "completed" }), { title: "Callback completed", more: ["Missed call"] });
+  assert.deepEqual(storySays({ kind: "payment", title: "Payment received", status: "card_terminal", by_name: "Theo" }, { money: "$50.00" }), { title: "Payment received, $50.00", more: ["Card terminal", "Theo"] });
+  assert.deepEqual(storySays({ kind: "note", title: "Note", by_name: "Theo" }), { title: "Note by Theo", more: [] });
+  assert.deepEqual(["too far away", "unqualified", "other", null].map(lostWords), ["Too far away", "Not a fit", "Other reason", "No reason given"]);
+});
+
+test("files: reserved, checked and removed through one path, for a person as for a record", () => {
+  const files = src("clients/ClientFiles.jsx"), records = src("BusinessRecords.jsx"), shared = src("recordFiles.js");
+  assert.match(files, /addFile\(f, \["zella_begin_client_file", \{ p_customer_id: id \}\]\)/);
+  assert.match(records, /addFile\(file, \["zella_begin_record_file", \{ p_record_id: record\.id \}\]/);
+  assert.match(shared, /up\.error[\s\S]*zella_remove_record_file/, "an upload that never arrived gives its place back");
+  assert.match(files, /canEdit && \(manage \|\| /);
 });
