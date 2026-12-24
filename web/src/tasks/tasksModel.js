@@ -18,7 +18,7 @@ export function viewIn(page, search) {
 
 // ---------- The board ----------
 // Late: its time has passed. Today: due later today. Later: after today, or without a day.
-export const COLUMNS = [["late", "Late", "danger"], ["today", "Today", "brand"], ["later", "Later", "info"], ["done", "Done today", "success"]];
+export const COLUMNS = [["late", "Overdue", "danger"], ["today", "Today", "brand"], ["later", "Upcoming", "info"], ["done", "Completed today", "success"]];
 export function columnOf(t, tz, now = new Date()) {
   if (!t.due_at) return "later";
   const due = new Date(t.due_at);
@@ -46,22 +46,18 @@ export function dayOf(open, doneToday, tz, now = new Date()) {
   const left = open.filter((t) => columnOf(t, tz, now) !== "later"), all = [...left, ...doneToday];
   return { done: doneToday.length, left: left.length, late: left.filter((t) => columnOf(t, tz, now) === "late").length, of: all.length, byAi: all.filter((t) => t.source === "ai").length };
 }
-export const dayWords = ({ done, of }) => (!of ? "Nothing planned today" : done === of ? "All done today" : done === 0 ? "Let's start" : done * 2 > of ? "More than halfway" : done * 2 === of ? "Halfway there" : "Good start");
+export const dayWords = ({ done, of }) => (!of ? "No tasks today" : `${Math.round((done / of) * 100)}% complete`);
 
 // Who has how much, the busiest first; nobody's last
 export function whoHas(open, nameOf) {
   const n = new Map();
   for (const t of open) n.set(t.assigned_to ?? "", (n.get(t.assigned_to ?? "") ?? 0) + 1);
-  return [...n].map(([id, count]) => ({ id, name: id ? (nameOf[id] ?? "Team member").split(" ")[0] : "Nobody yet", count })).sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || b.count - a.count || a.name.localeCompare(b.name));
+  return [...n].map(([id, count]) => ({ id, name: id ? (nameOf[id] ?? "Team member").split(" ")[0] : "Unassigned", count })).sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || b.count - a.count || a.name.localeCompare(b.name));
 }
 
-const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-const inWords = (n) => WORDS[n] ?? String(n);
-// "Five things left today, two of them late."
+// "5 tasks due today, 2 overdue"
 export function leftSentence({ left, late }) {
-  if (!left) return "Nothing left for today.";
-  const n = inWords(left);
-  return `${n[0].toUpperCase()}${n.slice(1)} ${left === 1 ? "thing" : "things"} left today${!late ? "" : late === left ? (left === 1 ? ", and it is late" : ", all of them late") : `, ${inWords(late)} of them late`}.`;
+  return left ? `${left} ${left === 1 ? "task" : "tasks"} to do today${late ? `, ${late} overdue` : ""}` : "No tasks due today";
 }
 
 // ---------- Changing a task's day ----------
@@ -96,14 +92,14 @@ export const taskIcon = (t, step) => (step ? [step.icon, step.tint] : t.kind ===
 
 // ---------- The story so far (zella_task_story) ----------
 // { icon, tint, text, at, conversation | call }, oldest first. story is null while it can't be read: then only what the task itself knows.
-const CHANGED = { due_at: "changed the day", assigned_to: "gave it to someone else", priority: "changed how urgent it is", added: "added this task", completed: "finished it", cancelled: "dismissed it", reopened: "opened it again" };
+const CHANGED = { due_at: "changed the due date", assigned_to: "changed the assignee", priority: "changed the priority", added: "created the task", completed: "completed the task", cancelled: "dismissed the task", reopened: "reopened the task" };
 export function storyOf(t, story, { receptionist, person, nameOf }) {
   const who = nameOr(person, "") || "They", items = [];
   if (story?.message) items.push({ icon: "sms", tint: "info", text: story.message.text ? `${who} wrote: "${story.message.text}"` : `${who} wrote`, at: story.message.at, conversation: story.message.conversation_id });
   if (story?.call) items.push({ icon: "call", tint: "info", text: story.call.summary || `A call with ${receptionist}`, at: story.call.at, call: story.call.id });
   const changes = story?.changes ?? [], has = (what) => changes.some((c) => c.what === what), ended = t.status === "done" ? "completed" : "cancelled";
-  if (!has("added")) items.push({ icon: t.source === "ai" ? "support_agent" : t.source === "staff" ? "person" : "bolt", tint: "brand", text: t.source === "ai" ? `${receptionist} made this task` : t.source === "staff" ? "Your team added this task" : "An automation added this task", at: t.created_at });
-  for (const c of changes) items.push({ icon: { added: "person", completed: "check", cancelled: "close" }[c.what] ?? "edit", tint: c.what === "completed" ? "success" : "brand", text: `${c.by_name || "Your team"} ${CHANGED[c.what] ?? "changed this task"}`, at: c.at });
+  if (!has("added")) items.push({ icon: t.source === "ai" ? "support_agent" : t.source === "staff" ? "person" : "bolt", tint: "brand", text: t.source === "ai" ? `${receptionist} created the task` : t.source === "staff" ? "Your team created the task" : "An automation created the task", at: t.created_at });
+  for (const c of changes) items.push({ icon: { added: "person", completed: "check", cancelled: "close" }[c.what] ?? "edit", tint: c.what === "completed" ? "success" : "brand", text: `${c.by_name || "Your team"} ${CHANGED[c.what] ?? "updated the task"}`, at: c.at });
   for (const n of story?.notes ?? t.notes ?? []) items.push({ icon: "sticky_note_2", tint: "warning", text: `${n.by_name || "Your team"}: ${n.text}`, at: n.at });
   if (t.status !== "open" && t.completed_at && !has(ended)) items.push({ icon: ended === "completed" ? "check" : "close", tint: ended === "completed" ? "success" : "brand", text: `${t.completed_by ? assigneeWord(t.completed_by, nameOf) : "Your team"} ${CHANGED[ended]}`, at: t.completed_at });
   return items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -118,7 +114,7 @@ export const notYet = (error) => ["PGRST202", "42883"].includes(error?.code);
 export const cameFrom = (t, receptionist) => (t.source === "staff" ? ["person", "Your team"] : t.source === "ai" ? ["support_agent", t.call_id ? `${receptionist}, from a call` : t.conversation_id ? `${receptionist}, from a text` : receptionist] : ["bolt", "Automation"]);
 export function cardWhen(t, tz, now = new Date()) {
   if (t.status !== "open") return formatTime(t.completed_at, tz);
-  if (!t.due_at) return "No day";
+  if (!t.due_at) return "No due date";
   const day = todayInput(tz, new Date(t.due_at)), today = todayInput(tz, now);
   return day === today ? formatTime(t.due_at, tz) : day === addDays(today, -1) ? "Yesterday" : day === addDays(today, 1) ? "Tomorrow" : formatDay(t.due_at, tz);
 }
@@ -130,11 +126,11 @@ const TASK_KIND = {
 };
 export const kindWord = (kind) => TASK_KIND[kind] ?? "";
 export const sourceWord = (source, receptionist) => (source === "staff" ? "Added by your team" : source === "ai" ? `From ${receptionist}` : "Automation");
-export const assigneeWord = (id, nameOf) => (id ? nameOf[id] ?? "Team member" : "Nobody yet");
+export const assigneeWord = (id, nameOf) => (id ? nameOf[id] ?? "Team member" : "Unassigned");
 export const taskLine = (t, { person, receptionist, nameOf }) => [kindWord(t.kind), nameOr(person, ""), sourceWord(t.source, receptionist), (t.assigned_to || t.status === "open") && assigneeWord(t.assigned_to, nameOf)].filter(Boolean).join(" · ");
 
 export function taskBadge(t, tz, now = new Date()) {
-  if (t.status !== "open") return t.status === "done" ? { label: "Done", tone: "success" } : { label: "Canceled", tone: "neutral" };
+  if (t.status !== "open") return t.status === "done" ? { label: "Completed", tone: "success" } : { label: "Canceled", tone: "neutral" };
   if (t.due_at && new Date(t.due_at) < now) return { label: "Overdue", tone: "danger" };
   if (t.priority === "urgent") return { label: "Urgent", tone: "danger" };
   if (t.due_at && todayInput(tz, new Date(t.due_at)) === todayInput(tz, now)) return { label: "Due today", tone: "warning" };
@@ -147,5 +143,5 @@ export function dueSentence(t, tz, now = new Date()) {
   return t.status === "open" && !t.due_at ? due : `${t.status === "open" ? "Due" : taskBadge(t, tz, now).label} ${due.replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}`;
 }
 
-export const formTitleProblem = (title) => (!title.trim() ? "Give it a short title."
-  : titleNumbers(title).length ? "Leave the phone number out of the title: lists show it to everyone. Choose who the task is about, or add a callback for someone new." : "");
+export const formTitleProblem = (title) => (!title.trim() ? "Enter a task title."
+  : titleNumbers(title).length ? "Remove the phone number from the title. Select the customer instead, or add a callback for a new one." : "");

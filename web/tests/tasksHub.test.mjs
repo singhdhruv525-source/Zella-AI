@@ -35,10 +35,10 @@ test("next up: late before today, mine before nobody's, never someone else's or 
 test("how the day goes, and who has what", () => {
   const day = dayOf(T, [{ id: "d", source: "ai" }], TZ, now);
   assert.deepEqual(day, { done: 1, left: 3, late: 1, of: 4, byAi: 1 });
-  assert.equal(leftSentence(day), "Three things left today, one of them late.");
-  assert.deepEqual([{ left: 0, late: 0 }, { left: 1, late: 0 }, { left: 1, late: 1 }, { left: 2, late: 2 }, { left: 12, late: 0 }].map(leftSentence), ["Nothing left for today.", "One thing left today.", "One thing left today, and it is late.", "Two things left today, all of them late.", "12 things left today."]);
-  assert.deepEqual([[0, 0], [0, 3], [1, 4], [2, 4], [4, 4]].map(([done, of]) => dayWords({ done, of })), ["Nothing planned today", "Let's start", "Good start", "More than halfway", "All done today"].map((w, i) => (i === 3 ? "Halfway there" : w)));
-  assert.deepEqual(whoHas(T, { me: "Maya Example" }).map((w) => [w.name, w.count]), [["Maya", 2], ["Team", 1], ["Nobody yet", 2]], "nobody's last");
+  assert.equal(leftSentence(day), "3 tasks to do today, 1 overdue");
+  assert.deepEqual([{ left: 0, late: 0 }, { left: 1, late: 0 }, { left: 1, late: 1 }, { left: 2, late: 2 }, { left: 12, late: 0 }].map(leftSentence), ["No tasks due today", "1 task to do today", "1 task to do today, 1 overdue", "2 tasks to do today, 2 overdue", "12 tasks to do today"]);
+  assert.deepEqual([[0, 0], [0, 3], [1, 4], [2, 4], [4, 4]].map(([done, of]) => dayWords({ done, of })), ["No tasks today", "0% complete", "25% complete", "50% complete", "100% complete"]);
+  assert.deepEqual(whoHas(T, { me: "Maya Example" }).map((w) => [w.name, w.count]), [["Maya", 2], ["Team", 1], ["Unassigned", 2]], "unassigned last");
 });
 
 test("a new day: later today only while there is one, tomorrow, next Monday", () => {
@@ -69,15 +69,15 @@ test("a task's next step: call or message, never someone who asked not to be rea
 test("the story so far: in order, in words, and only what the task knows while the rest can't be read", () => {
   const t = { source: "ai", status: "done", created_at: at(-5), completed_at: at(-1), completed_by: "u1" }, x = { receptionist: "Nora", person: "Mia Example", nameOf: { u1: "Theo Example" } };
   const story = { message: { conversation_id: "c", text: "It is for four people", at: at(-6) }, notes: [{ by_name: "Theo Example", text: "Use the new list", at: at(-3) }], changes: [{ what: "due_at", by_name: "Maya Example", at: at(-4) }, { what: "a_new_code", at: at(-2) }] };
-  assert.deepEqual(storyOf(t, story, x).map((i) => i.text), ['Mia Example wrote: "It is for four people"', "Nora made this task", "Maya Example changed the day", "Theo Example: Use the new list", "Your team changed this task", "Theo Example finished it"]);
+  assert.deepEqual(storyOf(t, story, x).map((i) => i.text), ['Mia Example wrote: "It is for four people"', "Nora created the task", "Maya Example changed the due date", "Theo Example: Use the new list", "Your team updated the task", "Theo Example completed the task"]);
   const twice = storyOf({ ...t, source: "staff" }, { changes: [["completed", -1], ["reopened", -2], ["completed", -3], ["added", -5]].map(([what, h]) => ({ what, by_name: "Maya Example", at: at(h) })) }, x);
-  assert.deepEqual(twice.map((i) => i.text), ["added this task", "finished it", "opened it again", "finished it"].map((w) => `Maya Example ${w}`), "each once, with who did it");
-  assert.deepEqual(storyOf({ source: "staff", status: "open", created_at: at(-5) }, null, x).map((i) => i.text), ["Your team added this task"]);
+  assert.deepEqual(twice.map((i) => i.text), ["created the task", "completed the task", "reopened the task", "completed the task"].map((w) => `Maya Example ${w}`), "each once, with who did it");
+  assert.deepEqual(storyOf({ source: "staff", status: "open", created_at: at(-5) }, null, x).map((i) => i.text), ["Your team created the task"]);
   assert.doesNotMatch(storyOf(t, { message: { text: "Hi", at: at(-6) } }, { ...x, person: "+15555550101" })[0].text, /555/, "a name that is a number is left out");
 });
 
 test("a card's words, and the search", () => {
-  assert.deepEqual([at(2), at(-20), at(20), at(100), null].map((due_at) => cardWhen({ status: "open", due_at }, TZ, now)), ["4:05 PM", "Yesterday", "Tomorrow", "Sat, Dec 26", "No day"]);
+  assert.deepEqual([at(2), at(-20), at(20), at(100), null].map((due_at) => cardWhen({ status: "open", due_at }, TZ, now)), ["4:05 PM", "Yesterday", "Tomorrow", "Sat, Dec 26", "No due date"]);
   assert.deepEqual([{ source: "ai", call_id: "c" }, { source: "ai", conversation_id: "c" }, { source: "ai" }, { source: "staff" }, { source: "automation" }].map((t) => cameFrom(t, "Nora")[1]), ["Nora, from a call", "Nora, from a text", "Nora", "Your team", "Automation"]);
   assert.ok(matches({ title: "Order color" }, "Ana Example", " ana ") && matches({ title: "Order color" }, null, "COLOR") && !matches({ title: "Order color" }, "Ana Example", "ben"));
 });
@@ -95,7 +95,7 @@ test("one badge says what matters most, with its word", () => {
   assert.equal(b({ due_at: at(2), priority: "high" }), "Due today");
   assert.equal(b({ due_at: at(48), priority: "high" }), "High priority");
   assert.equal(b({ due_at: null }), "Open");
-  assert.equal(b({ status: "done", due_at: at(-1) }), "Done");
+  assert.equal(b({ status: "done", due_at: at(-1) }), "Completed");
   assert.equal(b({ status: "cancelled" }), "Canceled", "US spelling");
 });
 
@@ -110,10 +110,10 @@ test("when: today, tomorrow or the day", () => {
 test("the small line: what kind, who it is about, where it came from, who has it", () => {
   const line = (t, person) => taskLine({ status: "open", ...t }, { person, receptionist: "Nora", nameOf: { u1: "Sam" } });
   assert.equal(line({ kind: "quote_review", source: "automation", assigned_to: "u1" }, "Ana Example"), "Open quote · Ana Example · Automation · Sam");
-  assert.equal(line({ kind: "follow_up", source: "ai" }), "Follow up · From Nora · Nobody yet");
-  assert.equal(line({ kind: "follow_up", source: "ai", status: "done" }), "Follow up · From Nora", "nobody to name once it is done");
+  assert.equal(line({ kind: "follow_up", source: "ai" }), "Follow up · From Nora · Unassigned");
+  assert.equal(line({ kind: "follow_up", source: "ai", status: "done" }), "Follow up · From Nora", "nobody to name once it is completed");
   assert.equal(line({ kind: "a_new_code", source: "staff", assigned_to: "gone" }), "Added by your team · Team member", "never a code or an id");
-  assert.equal(line({ kind: "follow_up", source: "staff" }, "+1 555 555 0100"), "Follow up · Added by your team · Nobody yet", "a name that is a number is left out");
+  assert.equal(line({ kind: "follow_up", source: "staff" }, "+1 555 555 0100"), "Follow up · Added by your team · Unassigned", "a name that is a number is left out");
 });
 
 test("a title never shows a phone number, however it was written; other numbers stay", () => {
@@ -128,8 +128,8 @@ test("a title never shows a phone number, however it was written; other numbers 
 });
 
 test("a new task with a number in its title is stopped, with what to do instead", () => {
-  assert.equal(formTitleProblem("  "), "Give it a short title.");
-  assert.match(formTitleProblem("Call 555-555-0101"), /Leave the phone number out of the title/);
+  assert.equal(formTitleProblem("  "), "Enter a task title.");
+  assert.match(formTitleProblem("Call 555-555-0101"), /Remove the phone number from the title/);
   assert.equal(formTitleProblem("Order color stock"), "");
 });
 
@@ -154,7 +154,7 @@ test("one title and one row of tabs; the menu says the page has its own", () => 
 test("a card changes its day by a drag, and by the keyboard and on a phone in the open task", () => {
   assert.match(src("tasks/TaskBoard.jsx"), /draggable=\{canMove \|\| undefined\}/);
   assert.match(src("tasks/TasksHub.jsx"), /canMove=\{canWrite && !ui\.phone\}/);
-  assert.match(src("tasks/TaskPanel.jsx"), /Change the day/);
+  assert.match(src("tasks/TaskPanel.jsx"), /Change due date/);
 });
 
 test("only a refund is answered on the board: every other approval is a customer's own answer", () => {
@@ -164,4 +164,8 @@ test("only a refund is answered on the board: every other approval is a customer
 test("only owners, admins and managers give a task to someone (D-91)", () => {
   assert.match(src("tasks/TaskPanel.jsx"), /const gives = canAssignWork\(workspace\.role\);/);
   assert.match(src("tasks/TaskPanel.jsx"), /\{gives && Part\(\{ id: "who"/);
+});
+
+test("professional words only (owner, 24 Dec 2026): no small talk on the page", () => {
+  for (const f of ["tasksModel.js", "TaskBoard.jsx", "TaskList.jsx", "TaskPanel.jsx", "TasksHub.jsx"]) assert.doesNotMatch(src(`tasks/${f}`).replace(/\/\/.*$/gm, "").replace(/\{\/\*.*?\*\/\}/g, ""), /[">][^"<]*(Nobody|enjoy the quiet|Let's start|Good start|story so far|Who has what|Give to someone|has it yet)/, f);
 });

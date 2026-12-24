@@ -56,20 +56,20 @@ export function FollowThrough({ workspace, types, refreshKey, can, onGo }) {
       <div className="tw:flex tw:flex-col tw:gap-3 tw:px-4 tw:pb-4">
         <ChipSelect label="Dates in the next" value={String(days)} onChange={(v) => setDays(Number(v))} lead={<Icon name="date_range" size="sm" />} options={[7, 14, 30, 60, 90].map((n) => [String(n), `${n} days`])} />
         {due.error && d && <Notice tone="warning" icon="history" role="alert" title="Showing the last list we loaded" action={<Button variant="outline" onClick={due.reload}>Try again</Button>}>{due.error}</Notice>}
-        {d && !d.can_work && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">You can see this list but not change it: open a record to see the details.</p>}
+        {d && !d.can_work && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">View only. Open a record for details.</p>}
       </div>
-      {!d ? <div className="tw:border-t tw:border-border tw:px-4">{due.error ? <StateView state="error" title="Follow through didn't load" detail={due.error} onRetry={due.reload} retrying={due.loading} /> : <StateView state="loading" rows={4} />}</div> : (
+      {!d ? <div className="tw:border-t tw:border-border tw:px-4">{due.error ? <StateView state="error" title="Approvals and dates didn't load" detail={due.error} onRetry={due.reload} retrying={due.loading} /> : <StateView state="loading" rows={4} />}</div> : (
         <>
           {d.approvals !== null && (
-            <Part title="Waiting for approval" rows={d.approvals} empty="Nothing is waiting for an answer.">
+            <Part title="Pending approvals" rows={d.approvals} empty="No pending approvals">
               {(a) => <Row key={a.id} title={a.title} {...where(a)} note={`${APPROVAL_LABEL[a.kind] ?? humanize(a.kind)}${a.amount_minor ? `, ${showMoney(a.amount_minor, a.currency)}` : ""}, asked ${timeAgo(a.requested_at)}`}
                 badge={a.expired ? ["Expired", "danger"] : a.expires_on ? [`Answer by ${day(a.expires_on)}`, "warning"] : null} />}
             </Part>
           )}
-          <Part title="Dates coming up" rows={d.milestones} empty={`Nothing is due in the next ${d.days} days.`}>
+          <Part title="Upcoming dates" rows={d.milestones} empty={`No dates in the next ${d.days} days`}>
             {(m) => <Row key={m.id} title={m.title} {...where(m)} note={`${MILESTONE_LABEL[m.kind] ?? humanize(m.kind)}${m.staff ? `, ${m.staff}` : ""}`} badge={[dueText(m.due_on, today), m.overdue ? "danger" : m.due_on === today ? "warning" : "neutral"]} />}
           </Part>
-          <Part title="Problems holding work up" rows={d.exceptions} empty="No problems are flagged.">
+          <Part title="Open issues" rows={d.exceptions} empty="No open issues">
             {(e) => <Row key={e.id} title={EXCEPTION_LABEL[e.kind] ?? humanize(e.kind)} {...where(e)} note={`${e.detail ? `${e.detail}, ` : ""}opened ${timeAgo(e.opened_at)}`} badge={e.expected_by ? (e.late ? ["Late", "danger"] : [`Expected ${day(e.expected_by)}`, "warning"]) : null} />}
           </Part>
         </>

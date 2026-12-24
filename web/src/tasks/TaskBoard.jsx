@@ -40,14 +40,14 @@ function Ring({ done, of }) {
 // story: what the call or text said, read for this one task (zella_task_story); about: "client since ..." words
 export function NextUp({ task, person, about, story, step, tz, canChange, busy, onGo, onDone, onLater, onSkip, onOpen, receptionist }) {
   if (!task) return (
-    <Card className="tw:justify-center tw:gap-3 tw:border-0 tw:bg-[var(--zella-primary-soft)] tw:p-6 tw:text-center"><span className="tw:mx-auto"><Icon name="task_alt" /></span><h2 className="tw:m-0 tw:text-xl tw:font-bold">Nothing left for you today</h2><p className="tw:m-0 tw:text-sm">New tasks from calls, texts and your team show up here.</p></Card>
+    <Card className="tw:justify-center tw:gap-3 tw:border-0 tw:bg-[var(--zella-primary-soft)] tw:p-6 tw:text-center"><span className="tw:mx-auto"><Icon name="task_alt" /></span><h2 className="tw:m-0 tw:text-xl tw:font-bold">No tasks for you today</h2><p className="tw:m-0 tw:text-sm">New tasks from calls, texts and your team appear here.</p></Card>
   );
   const badge = taskBadge(task, tz), name = person ? callerName(personName(person)) : null;
-  const said = story?.message?.text ? [`"${story.message.text}"`, `What ${name ?? "they"} wrote`] : story?.call?.summary ? [story.call.summary, `From the call with ${receptionist}`] : task.body ? [task.body, null] : null;
+  const said = story?.message?.text ? [`"${story.message.text}"`, `Message from ${name ?? "the customer"}`] : story?.call?.summary ? [story.call.summary, `From the call with ${receptionist}`] : task.body ? [task.body, null] : null;
   const note = story?.notes?.at(-1);
   return (
     <Card aria-label="Next up" className="tw:justify-between tw:gap-4 tw:border-0 tw:bg-[var(--zella-primary-soft)] tw:p-6">
-      <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:font-semibold"><Icon name="bolt" size="sm" />Next up</span><StatusBadge tone={badge.tone}>{badge.label === "Overdue" ? `Waiting since ${cardWhen(task, tz).replace("Yesterday", "yesterday")}` : cardWhen(task, tz)}</StatusBadge></div>
+      <div className="tw:flex tw:items-center tw:justify-between tw:gap-3"><span className="tw:flex tw:items-center tw:gap-2 tw:text-sm tw:font-semibold"><Icon name="bolt" size="sm" />Next up</span><StatusBadge tone={badge.tone}>{badge.label === "Overdue" ? `Overdue since ${cardWhen(task, tz).replace("Yesterday", "yesterday")}` : cardWhen(task, tz)}</StatusBadge></div>
       <div className="tw:flex tw:flex-wrap tw:items-start tw:gap-4">
         {name && <Avatar className="tw:size-14" aria-hidden="true"><AvatarFallback className="tw:bg-card tw:text-lg">{initials(name)}</AvatarFallback></Avatar>}
         <div className="tw:flex tw:min-w-0 tw:flex-1 tw:basis-64 tw:flex-col tw:gap-3">
@@ -59,7 +59,7 @@ export function NextUp({ task, person, about, story, step, tz, canChange, busy, 
       <div className="tw:flex tw:flex-wrap tw:gap-2">
         {step && <Step step={step} onGo={onGo} />}
         {canChange && <Button variant={step ? "outline" : "default"} disabled={busy} onClick={() => onDone(task)}><Icon name="check" size="sm" />Done</Button>}
-        {canChange && onLater && <Button variant="ghost" disabled={busy} onClick={() => onLater(task)}><Icon name="schedule" size="sm" />Later today</Button>}
+        {canChange && onLater && <Button variant="ghost" disabled={busy} onClick={() => onLater(task)}><Icon name="schedule" size="sm" />Postpone</Button>}
         <Button variant="ghost" onClick={() => onSkip(task)}>Skip</Button>
       </div>
     </Card>
@@ -71,27 +71,27 @@ export function Day({ day, who, receptionist, approvals, onFollow, onWho }) {
   const most = Math.max(1, ...who.map((w) => w.count)), ours = approvals?.ours;
   return (
     <Card aria-label="Your day" className="tw:gap-4 tw:p-5">
-      <div className="tw:flex tw:items-center tw:gap-4"><Ring done={day.done} of={day.of} /><div><h2 className="tw:m-0 tw:text-base tw:font-semibold">{dayWords(day)}</h2><p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{day.of ? `${day.done} done, ${day.left} to go.${day.byAi ? ` ${receptionist} added ${day.byAi} of them.` : ""}` : "Add a task, or enjoy the quiet."}</p></div></div>
+      <div className="tw:flex tw:items-center tw:gap-4"><Ring done={day.done} of={day.of} /><div><h2 className="tw:m-0 tw:text-base tw:font-semibold">{dayWords(day)}</h2><p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{day.of ? `${day.done} completed, ${day.left} remaining${day.byAi ? `, ${day.byAi} from ${receptionist}` : ""}` : "Tasks due today appear here."}</p></div></div>
       {approvals?.count > 0 && (
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:border-t tw:border-border tw:pt-4">
           <Tile icon="approval" tint="warning" />
-          <div className="tw:min-w-0 tw:flex-1 tw:basis-32"><p className="tw:m-0 tw:text-sm tw:font-semibold">{ours ? "Waiting for your OK" : "Waiting for an answer"}</p><p className={`tw:m-0 ${SMALL}`}>{(ours ?? approvals.first).title}{approvals.count > 1 ? `, and ${approvals.count - 1} more` : ""}</p></div>
-          {ours ? <><Button variant="outline" disabled={approvals.busy} onClick={() => approvals.answer(ours, "declined")}>No</Button><Button disabled={approvals.busy} onClick={() => approvals.answer(ours, "approved")}>OK</Button></> : <Button variant="outline" onClick={onFollow}>See</Button>}
+          <div className="tw:min-w-0 tw:flex-1 tw:basis-32"><p className="tw:m-0 tw:text-sm tw:font-semibold">{ours ? "Approval needed" : "Waiting for approval"}</p><p className={`tw:m-0 ${SMALL}`}>{(ours ?? approvals.first).title}{approvals.count > 1 ? `, and ${approvals.count - 1} more` : ""}</p></div>
+          {ours ? <><Button variant="outline" disabled={approvals.busy} onClick={() => approvals.answer(ours, "declined")}>Decline</Button><Button disabled={approvals.busy} onClick={() => approvals.answer(ours, "approved")}>Approve</Button></> : <Button variant="outline" onClick={onFollow}>View</Button>}
         </div>
       )}
       {who.length > 0 && (
         <div className="tw:flex tw:flex-col tw:border-t tw:border-border tw:pt-3">
-          <h3 className="tw:m-0 tw:pb-1 tw:text-sm tw:font-semibold">Who has what</h3>
+          <h3 className="tw:m-0 tw:pb-1 tw:text-sm tw:font-semibold">Workload</h3>
           {who.slice(0, 5).map((w) => <button key={w.id || "nobody"} type="button" aria-label={`${w.name}: ${plural(w.count, "open task")}. Show only these`} onClick={() => onWho(w.id)} className="tw:grid tw:min-h-8 tw:cursor-pointer tw:grid-cols-[84px_minmax(0,1fr)_24px] tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-sm)] tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:text-foreground tw:outline-none tw:pointer-coarse:min-h-[var(--zella-tap-min)] tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring"><span className="tw:truncate">{w.name}</span><span aria-hidden="true" className="tw:h-2 tw:rounded-full tw:bg-secondary"><span className={`tw:block tw:h-2 tw:rounded-full ${w.id ? "tw:bg-primary" : "tw:bg-[var(--zella-warning)]"}`} style={{ width: `${(w.count / most) * 100}%` }} /></span><span className="tw:text-right tw:tabular-nums">{w.count}</span></button>)}
         </div>
       )}
-      {onFollow && <Button variant="link" className="tw:self-start tw:px-0" onClick={onFollow}>Approvals and dates in your records</Button>}
+      {onFollow && <Button variant="link" className="tw:self-start tw:px-0" onClick={onFollow}>View approvals and dates</Button>}
     </Card>
   );
 }
 
-const Owner = ({ id, nameOf }) => id ? <Avatar className="tw:size-7" role="img" aria-label={`${assigneeWord(id, nameOf)} has it`} title={assigneeWord(id, nameOf)}><AvatarFallback className="tw:text-xs">{initials(assigneeWord(id, nameOf))}</AvatarFallback></Avatar>
-  : <span role="img" aria-label="Nobody has it yet" title="Nobody has it yet" className="tw:grid tw:size-7 tw:place-items-center tw:rounded-full tw:border tw:border-dashed tw:border-muted-foreground tw:text-muted-foreground"><Icon name="person_add" size="sm" /></span>;
+const Owner = ({ id, nameOf }) => id ? <Avatar className="tw:size-7" role="img" aria-label={`Assigned to ${assigneeWord(id, nameOf)}`} title={assigneeWord(id, nameOf)}><AvatarFallback className="tw:text-xs">{initials(assigneeWord(id, nameOf))}</AvatarFallback></Avatar>
+  : <span role="img" aria-label="Unassigned" title="Unassigned" className="tw:grid tw:size-7 tw:place-items-center tw:rounded-full tw:border tw:border-dashed tw:border-muted-foreground tw:text-muted-foreground"><Icon name="person_add" size="sm" /></span>;
 
 function TaskCard({ t, person, step, tz, receptionist, nameOf, canChange, canMove, dragging, onDrag, onOpen, onDone, onGo }) {
   const title = taskTitle(t.title), [icon, tint] = taskIcon(t, step), [fromIcon, from] = cameFrom(t, receptionist), late = columnOf(t, tz) === "late";
@@ -135,9 +135,9 @@ export function Board({ columns, doneTotal, dups, personOf, stepOf, mayChange, c
               <span aria-hidden="true" className={`tw:size-2.5 tw:rounded-full ${DOT[tone]}`} /><h2 className="tw:m-0 tw:text-sm tw:font-semibold">{name}</h2>
               <Badge variant="outline" className="tw:bg-card tw:tabular-nums">{id === "done" ? doneTotal : rows.length + pairs.length}</Badge><span className="tw:ms-auto" />
               {onAdd && ["today", "later"].includes(id) && <Button variant="ghost" size="icon" aria-label={`Add a task for ${name.toLowerCase()}`} onClick={() => onAdd(id)}><Icon name="add" size="sm" /></Button>}
-              {id === "done" && <Button variant="ghost" onClick={onSeeDone}>See all</Button>}
+              {id === "done" && <Button variant="ghost" onClick={onSeeDone}>View all</Button>}
             </div>
-            {target && <p className="tw:m-0 tw:rounded-[var(--zella-radius-md)] tw:bg-card tw:p-3 tw:text-center tw:text-sm tw:font-medium">{id === "later" ? "Drop it here, then pick the day" : id === "done" ? "Drop it here to finish it" : "Drop it here to do it today"}</p>}
+            {target && <p className="tw:m-0 tw:rounded-[var(--zella-radius-md)] tw:bg-card tw:p-3 tw:text-center tw:text-sm tw:font-medium">{id === "later" ? "Drop here to choose a date" : id === "done" ? "Drop here to complete" : "Drop here to move to today"}</p>}
             <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">
               {id === "done" ? shown.map((t) => (
                 <li key={t.id} className="tw:relative tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:px-3 tw:py-2">
@@ -147,11 +147,11 @@ export function Board({ columns, doneTotal, dups, personOf, stepOf, mayChange, c
               )) : shown.map((t) => <TaskCard key={t.id} t={t} person={personOf(t)} step={stepOf(t)} canChange={mayChange(t)} canMove={canMove && mayChange(t)} dragging={drag?.id === t.id} onDrag={setDrag} onOpen={onOpen} onDone={onDone} {...card} />)}
               {pairs.map((d) => (
                 <li key={d.id} className="tw:flex tw:flex-col tw:gap-3 tw:rounded-[var(--zella-radius-lg)] tw:border tw:border-border tw:bg-card tw:p-3 tw:shadow-xs">
-                  <div className="tw:flex tw:items-start tw:gap-3"><Tile icon="group" tint="brand" /><div className="tw:min-w-0"><h3 className="tw:m-0 tw:text-sm tw:font-semibold">Is this the same person twice?</h3><p className={`tw:m-0 ${SMALL}`}>{d.names}</p></div></div>
+                  <div className="tw:flex tw:items-start tw:gap-3"><Tile icon="group" tint="brand" /><div className="tw:min-w-0"><h3 className="tw:m-0 tw:text-sm tw:font-semibold">Possible duplicate</h3><p className={`tw:m-0 ${SMALL}`}>{d.names}</p></div></div>
                   <Button variant="outline" onClick={() => onReview(d)}><Icon name="compare_arrows" size="sm" />Compare</Button>
                 </li>
               ))}
-              {!rows.length && !pairs.length && !target && <li className={`tw:px-1 tw:pb-2 ${SMALL}`}>{{ late: "Nothing is late.", today: "Nothing else today.", later: "Nothing planned after today.", done: "Finished tasks land here." }[id]}</li>}
+              {!rows.length && !pairs.length && !target && <li className={`tw:px-1 tw:pb-2 ${SMALL}`}>{{ late: "No overdue tasks", today: "No tasks due today", later: "No upcoming tasks", done: "No completed tasks yet" }[id]}</li>}
             </ul>
             {rows.length > shown.length && <Button variant="ghost" onClick={() => setMore({ ...more, [id]: true })}>Show {rows.length - shown.length} more</Button>}
           </section>

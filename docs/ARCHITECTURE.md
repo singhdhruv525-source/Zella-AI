@@ -5508,16 +5508,16 @@ does not use the Calls and Messages layout (owner). Addresses: `/app/tasks` the 
 approvals and dates of the records; the older `?show=` addresses still open.
 
 - **Next up:** the one task to do now, for the person looking: late before today, theirs before nobody's, never someone else's. With what the call
-  or text said, the newest team note, and the button that does it (Call, Message), Done, Later today and Skip.
-- **The day:** what is done and left today, how many the receptionist added, who has how much, and what waits for an OK. Only a refund is answered
+  or text said, the newest team note, and the button that does it (Call, Message), Complete, Postpone and Skip.
+- **The day:** what is done and left today, how many the receptionist added, who has how much, and what needs approval. Only a refund is answered
   there (the business's own decision, `zella_approval_decide`, method `internal`); any other approval is a customer's answer and is written down in
   its record.
-- **Columns by day,** on the business's own clock: Late, Today, Later (also tasks without a day) and Done today. Urgent first. A card dragged to
-  another column changes its day (Later asks which), or finishes it. The open task does the same for the keyboard and on a phone.
+- **Columns by day,** on the business's own clock: Overdue, Today, Upcoming (also tasks without a due date) and Completed today. Urgent first. A card dragged to
+  another column changes its day (Upcoming asks which), or finishes it. The open task does the same for the keyboard and on a phone.
 - **A card's own next step** (`nextStep` in `tasksModel.js`): the conversation it came from, else what its title says, else its kind; never to
   someone who asked not to be reached that way. Message opens Messages: `/app/inbox?open=<conversation>` or `?to=<person>` (a new message, never
   sent by itself).
-- **An open task** slides in from the side: change the day, give it to someone, the story so far (`zella_task_story`: the message or call, who made,
+- **An open task** slides in from the side: change the due date, assign it, the activity (`zella_task_story`: the message or call, who made,
   changed and finished it, the notes) and a note for the team.
 - **Changes:** done, dismissed and an approval's answer wait 5 seconds with Undo; a new day or person is saved at once and can be put back. Before
   `sql/zella_task_board.sql` is applied, those that need it say so and change nothing; reading, Done and Add task work without it.
