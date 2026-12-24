@@ -4,7 +4,8 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-mkdir -p "$T/tests/lib"; cp "$REPO/tests/run_all.sh" "$T/tests/"; cp "$REPO/tests/lib/isolated_guard.sh" "$T/tests/lib/"
+mkdir -p "$T/tests/lib" "$T/tests/not_run"; echo "process.exit(Number(process.env.LOST || 0))" > "$T/tests/not_run/find.mjs"   # what it finds has its own test
+cp "$REPO/tests/run_all.sh" "$T/tests/"; cp "$REPO/tests/lib/isolated_guard.sh" "$T/tests/lib/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$T/tests/lib/build_live.sh"; chmod +x "$T/tests/lib/build_live.sh"
 mk() { mkdir -p "$T/tests/$1"; printf '#!/usr/bin/env bash\nREPO=%q\n%s\n' "$REPO" "$2" > "$T/tests/$1/run.sh"; }
 note='"$REPO/tests/lib/pending_note.sh"'
@@ -31,8 +32,10 @@ is "a suite with both parts and nothing pending is plain green" "$(row partsplai
 is "a note of an earlier run that clashed doesn't mark the run that counts" "$(row clash)" "green|"
 is "nothing red: the run passes" "$RC" 0
 grep -qE '^green 4, green\* 2, red 0, not run 1; ' <<< "$O" && ok "the end counts them apart" || bad "end: $(grep -m1 '^green [0-9]*,' <<< "$O")"
-grep -A2 '^green\*, passed only with files production does not have yet:$' <<< "$O" | grep -c '^  \(parts\|quiet\): zella_made_up_[ab]$' | grep -qx 2 && ok "and lists each with its files" || bad "list: $O"
-grep -A1 '^production now not checked, by design:$' <<< "$O" | grep -qx '  design: NOT RUN: a test reason' && ok "a part that means nothing on production now is still listed with its reason" || bad "by design: $O"
+is "and lists each with its files" "$(grep -A2 '^green\*, passed only with files production does not have yet:$' <<< "$O" | grep -c '^  \(parts\|quiet\): zella_made_up_[ab]$')" 2
+is "a part that means nothing on production now is still listed with its reason" "$(grep -A1 '^production now not checked, by design:$' <<< "$O" | tail -1)" "  design: NOT RUN: a test reason"
+LOST=1 run plain
+is "a script nothing runs fails a run whose suites are green" "$RC|$(row plain)" "1|green|"
 run redpend
 is "a failing suite stays red, its pending file named" "$RC|$(row redpend)" "1|red|production now + pending zella_made_up_c: FAILED; FAIL y"
 echo "$fails failed"; [ $fails = 0 ]

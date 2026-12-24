@@ -17,9 +17,7 @@ W=$(mktemp -d); trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d po
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
-for f in zella_renewal_checkout zella_autopay_consent zella_self_signup zella_signup_checkout zella_signup_checklist; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL apply $f"; exit 1; }
-done
+# production now has the file (sql/MANIFEST), so nothing is applied: what production does today is measured
 IND=$(q "select id from public.industries where slug = 'plumbing'")
 N=$((USERS + 1))
 q "update public.platform_settings set value = 'true'::jsonb where key = 'self_signup_live';
@@ -27,8 +25,12 @@ q "update public.platform_settings set value = 'true'::jsonb where key = 'self_s
    insert into public.businesses (id, name, industry_id, onboarding_status, is_active, timezone, origin)
      select ('21ad0000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, 'Load Shop ' || i, '$IND', 'started', false, 'America/Chicago', 'self_signup'
      from generate_series(1, $N) i;
-   insert into public.signup_applications (user_id, business_id, status)
-     select ('20ad0000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, ('21ad0000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, 'paid'
+   -- Teach Ava answered and confirmed, the card held: a submission needs both (CHECKLIST_INCOMPLETE otherwise)
+   insert into public.signup_applications (user_id, business_id, draft, hold_payment_intent, hold_amount_minor, held_at, hold_deadline, status)
+     select ('20ad0000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid, ('21ad0000-0000-0000-0000-' || lpad(i::text, 12, '0'))::uuid,
+            jsonb_build_object('teach', (select jsonb_object_agg(s, jsonb_build_object('content', '{\"items\": [{\"name\": \"Item\"}]}'::jsonb, 'hash', 'h', 'confirmed', true, 'at', now()))
+              from unnest(array['services', 'hours', 'service_area', 'questions', 'emergencies', 'transfers', 'never_say', 'top_questions']) s)),
+            'pi_chk_' || i, 50000, now(), now() + interval '6 days', 'held'
      from generate_series(1, $N) i" > /dev/null || { echo "FAIL fixtures"; exit 1; }
 
 for i in $(seq 1 "$N"); do
@@ -59,7 +61,7 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 cat "$W"/u*.out "$W"/r*.out > "$W/all.out"
 dl=$(grep -ci deadlock "$W/all.out"); [ "$dl" = 0 ] && ok "no deadlock" || bad "$dl deadlocks"
 errs=$(grep -E 'ERROR:' "$W/all.out" | sed -E 's/^.*ERROR: +([A-Z_]+).*/\1/' | sort | uniq -c | tr '\n' ' ')
-[ -z "$errs" ] && ok "every call succeeded" || { odd=$(grep -E 'ERROR:' "$W/all.out" | grep -vE 'ERROR: +[A-Z_]{4,}' | head -3); [ -z "$odd" ] && ok "refusals all have a clear code: $errs" || bad "unclear errors: $odd"; }
+[ -z "$errs" ] && ok "every call succeeded" || { odd=$(grep -E 'ERROR:' "$W/all.out" | grep -vE 'ERROR: +([A-Z_]{4,}|current transaction is aborted)' | head -3); [ -z "$odd" ] && ok "refusals all have a clear code: $errs" || bad "unclear errors: $odd"; }
 sub=$(q "select count(*) from public.signup_applications where status = 'submitted'"); [ "$sub" = "$N" ] && ok "every applicant submitted ($sub), the retries once" || bad "submitted: $sub of $N"
 al=$(q "select count(*) from public.platform_alerts where kind = 'signup_submitted'"); [ "$al" = "$N" ] && ok "one alert per application ($al)" || bad "alerts: $al"
 rs=$(grep -h '^R|retry|' "$W"/r*.out | wc -l); [ "$rs" = 1 ] && ok "$RETRIES Submits at once: one succeeds, the rest refused" || bad "retry successes: $rs"

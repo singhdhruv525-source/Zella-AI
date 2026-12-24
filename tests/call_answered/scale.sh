@@ -16,7 +16,8 @@ exec {run_lock}> "$LOCKS/$DB.run.lock" && flock "$run_lock" || { echo "FAIL coul
 [ "$DB" = "$ZPG_TEMPLATE" ] && { echo "FAIL DB must not be the build template ($DB)"; exit 1; }
 export PGOPTIONS='-c client_min_messages=warning'
 P="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB"
-"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+# both files are applied (sql/MANIFEST): the comparison starts from production just before them
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_call_answered || { echo "FAIL build"; exit 1; }
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
 setup() { $P -c "$1" > /dev/null || { echo "FAIL fixture setup: ${1:0:60}..."; exit 1; }; }
 $P -c "alter table public.calls add column if not exists caller_spoke boolean" > /dev/null   # part 1 adds it; the "before" reads ignore it

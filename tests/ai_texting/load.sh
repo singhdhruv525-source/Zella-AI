@@ -10,10 +10,10 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTEST_DB:-zt_ai_texting_load}
 NB=${BUSINESSES:-50}; NT=${TEXTS:-4}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || exit 1
-"$REPO/tests/lib/pending_until.sh" "$DB" zella_ai_texting > /dev/null || { echo "FAIL the pending files before this one"; exit 1; }
+# production now has the file (sql/MANIFEST), so nothing is applied: what production does today is measured
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-"${P[@]}" -f "$REPO/sql/zella_ai_texting.sql" > /dev/null || { echo "FAIL apply"; exit 1; }
 CV=$("${P[@]}" -c "select version from public.pricing_catalog_versions where is_current")
 # fixtures (test rows only): the price list's ai_texting rows, one industry, NB Apex businesses with their own number,
 # an approved registration, AI texting on, NT customers each; both switches on inside this throwaway copy only
