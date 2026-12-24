@@ -25,8 +25,8 @@ for (const n of files) {
 for (const f of fns) {
   const calls = [...f.body.matchAll(/\b([a-z][a-z0-9_]+)\s*\(/g)].map((c) => c[1]);
   if (f.mine || /\bplatform_admins\b/.test(f.body) || calls.some((c) => ours.has(c))) {
-    // a word an action is only compared with is read, not written (writers.sql says the same)
-    for (const w of f.body.replace(/\b(where|and|or)\s+[a-z_]+\.action\s*(=|<>)\s*'[^']*'/gi, " ").matchAll(/'([a-z][a-z_]*(?:[._][a-z_]*)+)'/g)) out.add(`${f.name} ${w[1]}`);
+    // a word an action is only compared with (where, and, or; when … then) is read, not written (writers.sql says the same)
+    for (const w of f.body.replace(/\b(where|and|or)\s+[a-z_]+\.action\s*(=|<>)\s*'[^']*'|\bwhen\s+'[^']*'\s+then\b/gi, " ").matchAll(/'([a-z][a-z_]*(?:[._][a-z_]*)+)'/g)) out.add(`${f.name} ${w[1]}`);
   }
 }
 console.error(`${read} functions in ${files.length} files`);
