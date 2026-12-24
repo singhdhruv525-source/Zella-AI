@@ -1,2 +1,0 @@
-# calls_view asks who may read once for each business, not for each call. Independent of the other pending files.
-sql: sql/zella_calls_view_fast.sql
