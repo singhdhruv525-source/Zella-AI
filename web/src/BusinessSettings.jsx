@@ -3,22 +3,16 @@ import { exportCsv } from "./csvExport";
 import { zoneDay } from "./lib/time";
 import { templatesForBusiness } from "./templatePrecedence.js";
 import { supabase } from "./supabase";
-import { Icon } from "./BusinessUI";
 import { friendly, orThrow } from "./BusinessShared";
-import { TimeZoneSelect } from "./formFields";
-import { ReviewLinkPanel } from "./BusinessDrafts";
 import { makeTerm } from "./businessWorkspace";
-import { moduleName } from "./industryModules";
 import { DATA_RIGHTS_ROLES, DataRightsList } from "./BusinessDataRights";
 import { emergencyFact } from "./emergencyPolicy.js";
 import { receptionistName } from "./receptionistName.js";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
-import { HoursSection } from "./BusinessHours";
-import { AccessPage, ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
+import { ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
 import NumberMovesPanel from "./settings/NumberMovesPanel";
 import TextingRegistrationCard from "./settings/TextingRegistrationCard";
 import SupportAccessPanel from "./settings/SupportAccessPanel";
-import { TeamPage } from "./BusinessTeam";
 import DeleteAccount from "./settings/DeleteAccount";
 import { RecordSettingsPage } from "./BusinessRecords";
 import { IntegrationsPage, LeadSourcesPage, ReportsPage } from "./BusinessMore";
@@ -29,9 +23,9 @@ import { LanguagePanel } from "./settings/LanguagePanel";
 import { CrossSellPanel } from "./settings/CrossSellPanel";
 import { MessagesPage } from "./messages/MessagesPage";
 import { SendingFailed } from "./messages/SendingFailed";
-import SettingsWorkspace from "./settings/SettingsWorkspace";
+import { SettingsHub } from "./settings/crm/SettingsHub";
 import { refusedFor, settingsFor } from "./settings/settingsAccess";
-import { AccountSecurityPanel, MyProfilePanel, SignOutPanel, uploadImage } from "./settings/PersonalPanels";
+import { AccountSecurityPanel, MyProfilePanel, SignOutPanel } from "./settings/PersonalPanels";
 import { AppearancePanel } from "./settings/AppearancePanel";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, Needs, Pill, SaveBar, Table, useAsync, useForm, when, words } from "./settings/SettingsKit";
 import { usePlatformInfo } from "./platformInfo";
@@ -40,17 +34,15 @@ import { heldRequest, requestOnce } from "./settings/supportRequest";
 import { BusinessModulesPanel } from "./settings/BusinessModulesPanel";
 import { BusinessEmailPanel } from "./settings/BusinessEmailPanel";
 import TicketThread from "./settings/panels/TicketThread";
-import { CallContentAccess, CapabilitiesPanel } from "./settings/CapabilitiesPanel";
+import { CapabilitiesPanel } from "./settings/CapabilitiesPanel";
 import { BusinessCallingUsage } from "./settings/CallingUsagePanels";
 import { AutoReloadPanel, BillingBalancesPanel, BillingPlanPanel, PaymentsSettingsPanel, SpendCapPanel } from "./settings/BillingPanels";
-import { AssignmentSettings, BusinessOffersSettings, LeadQuestions, LeadRules, WebsiteForms, WebsiteSources } from "./settings/BusinessLeadPanels";
+import { AssignmentSettings, BusinessOffersSettings, WebsiteSources } from "./settings/BusinessLeadPanels";
 import { formatTimeZone } from "./lib/format";
 import PlanChangesPanel from "./settings/PlanChangesPanel";
 
-// Business Settings: one Settings item in the CRM sidebar opens this workspace,
-// with 16 categories at /app/settings/<category>/<page>. Everything saves
-// through database functions or row-level-secured tables that check this
-// person's membership and role; nothing here reaches another business.
+// The pages behind Settings and their addresses, /app/settings/<category>/<page>. Settings itself is settings/crm/SettingsHub.jsx (D-385): a page here is either part of one of its tabs or opens
+// from one, with Back. Everything saves through database functions or row-level-secured tables that check this person's membership and role; nothing here reaches another business.
 
 const MANAGE = ["owner", "admin"];
 const LEAD = ["owner", "admin", "manager"];
@@ -75,237 +67,8 @@ async function rpc(name, args) {
 // looks twice itself, so the client's own retries, 7 seconds more, are off)
 const requestIo = (w, more) => ({ say, call: (name, args) => supabase.rpc(name, args),
   find: (ref) => supabase.from("support_tickets").select("id").eq("business_id", w.id).eq("metadata->details->>ref", ref).limit(1).retry(false), ...more });
-const settingsOf = (w) => rpc("zella_business_settings", { p_business_id: w.id });
 const entitlementsOf = (w) => rpc("zella_business_entitlements", { p_business_id: w.id });
 const noRole = (who = "an owner or admin") => <Banner tone="warn">Only {who} can change this. You can see it.</Banner>;
-
-/* ---------- Daily report schedule (sql/zella_report_schedules.sql) ---------- */
-
-const HOURS_OF_DAY = Array.from({ length: 24 }, (_, h) => [h, `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`]);
-const REPORT_STATUS = { sent: "Sent", nothing_to_report: "Nothing to report", failed: "Failed", missed: "Missed (Zella Voice was not running at that time)" };
-
-function ReportSchedule({ w }) {
-  // the server shows the schedule to owners, admins and managers (only owners and admins change it); staff and
-  // viewers get the explanation, not a failed load
-  const canSee = roleIn(w, LEAD);
-  const state = useAsync(() => (canSee ? rpc("zella_report_schedules", { p_business_id: w.id }) : Promise.resolve([])), [w.id, canSee]);
-  if (!canSee) return <Card title="Daily report" sub="Sent in the CRM once a day, in your business time zone."><Banner tone="warn">Only owners, admins and managers can see the daily report.</Banner></Card>;
-  return (
-    <LoadState state={state}>{(rows) => <ReportScheduleForm w={w} row={(rows ?? []).find((r) => r.kind === "daily_summary")} onSaved={state.reload} />}</LoadState>
-  );
-}
-
-function ReportScheduleForm({ w, row, onSaved }) {
-  const canEdit = roleIn(w, MANAGE);
-  const form = useForm({
-    enabled: row?.enabled === true,
-    hour: Number.isInteger(row?.local_hour) ? String(row.local_hour) : "",
-    roles: row?.recipient_roles ?? ["owner"],
-    period: row?.period ?? "yesterday",
-  });
-  const v = form.values;
-  const toggleRole = (role) => form.setValues((f) => ({ ...f, roles: f.roles.includes(role) ? f.roles.filter((r) => r !== role) : [...f.roles, role] }));
-  const fmtWhen = (t) => t ? new Date(t).toLocaleString([], { timeZone: row?.timezone, dateStyle: "medium", timeStyle: "short" }) : "";
-  return (
-    <Card title="Daily report" sub={`Sent in the CRM once a day at the time you choose, in your business time zone${row?.timezone ? ` (${row.timezone})` : ""}.`}>
-      {!canEdit && noRole()}
-      <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0 }}>
-        <div className="zs-grid">
-          <Field label="Send the daily report"><label><input type="checkbox" checked={v.enabled} onChange={form.set("enabled")} /> On</label></Field>
-          <Field label="Time" hint={v.enabled && v.hour === "" ? "Choose a time to switch it on." : "Business time."}>
-            <select value={v.hour} onChange={form.set("hour")}>
-              <option value="">Choose a time</option>
-              {HOURS_OF_DAY.map(([h, label]) => <option key={h} value={String(h)}>{label}</option>)}
-            </select>
-          </Field>
-          <Field label="Covers">
-            <select value={v.period} onChange={form.set("period")}>
-              <option value="yesterday">The previous day</option>
-              <option value="last_24_hours">The last 24 hours</option>
-            </select>
-          </Field>
-          <Field label="Who receives it" full>
-            {[["owner", "Owners"], ["admin", "Admins"], ["manager", "Managers"]].map(([role, label]) => (
-              <label key={role} style={{ marginRight: 14 }}><input type="checkbox" checked={v.roles.includes(role)} onChange={() => toggleRole(role)} /> {label}</label>
-            ))}
-          </Field>
-        </div>
-      </fieldset>
-      <Facts rows={[
-        ["Next report", row?.enabled && row?.next_run_at ? fmtWhen(row.next_run_at) : "Not scheduled"],
-        ["Last report", row?.last_run ? `${REPORT_STATUS[row.last_run.status] ?? row.last_run.status}, ${row.last_run.date}${row.last_run.error ? ` (${row.last_run.error})` : ""}` : "None yet"],
-      ]} />
-      {canEdit && <SaveBar form={form} disabled={(v.enabled && v.hour === "") || !v.roles.length} onSave={() => form.save(async (x) => {
-        const patch = { enabled: x.enabled, recipient_roles: x.roles, period: x.period };
-        if (x.hour !== "") patch.local_hour = Number(x.hour);
-        await rpc("zella_set_report_schedule", { p_business_id: w.id, p_kind: "daily_summary", p_patch: patch });
-        onSaved();
-      })} />}
-    </Card>
-  );
-}
-
-/* ---------- 1. Business profile ---------- */
-
-function ProfileForm({ w, initial, fields, render, title, sub }) {
-  const canEdit = roleIn(w, MANAGE);
-  const form = useForm(Object.fromEntries(fields.map((k) => [k, initial[k] ?? ""])));
-  return (
-    <Card title={title} sub={sub}>
-      {!canEdit && noRole()}
-      <fieldset disabled={!canEdit} style={{ border: 0, padding: 0, margin: 0 }}>{render(form)}</fieldset>
-      {canEdit && <SaveBar form={form} onSave={() => form.save(async (v) => {
-        const all = { ...initial, ...v };
-        await rpc("zella_save_business_profile", { p_business_id: w.id, p_fields: all });
-      })} />}
-    </Card>
-  );
-}
-
-function BusinessInfo({ w, onReload }) {
-  const state = useAsync(() => settingsOf(w), [w.id]);
-  const [logo, setLogo] = useState({ busy: false, error: "", url: null });
-  return (
-    <LoadState state={state}>{(s) => (
-      <>
-        <ProfileForm w={w} initial={s.business} title="Business information" sub="Your AI receptionist and your messages use these details."
-          fields={["name", "legal_name", "business_type", "description", "website", "email", "phone", "alternate_phone"]}
-          render={(f) => (
-            <div className="zs-grid">
-              <Field label="Business name"><input value={f.values.name} onChange={f.set("name")} maxLength={200} /></Field>
-              <Field label="Legal business name"><input value={f.values.legal_name} onChange={f.set("legal_name")} maxLength={200} /></Field>
-              <Field label="Industry" hint="Set by the Zella Voice team when your workspace was created."><input value={s.business.industry ?? w.industry ?? ""} disabled readOnly /></Field>
-              <Field label="Business type" hint="For example: family clinic, 24 hour plumbing."><input value={f.values.business_type} onChange={f.set("business_type")} maxLength={80} /></Field>
-              <Field label="Description" full hint="One or two sentences about what you do."><textarea rows={3} value={f.values.description} onChange={f.set("description")} maxLength={1000} /></Field>
-              <Field label="Website"><input value={f.values.website} onChange={f.set("website")} inputMode="url" placeholder="https://" /></Field>
-              <Field label="Business email"><input type="email" value={f.values.email} onChange={f.set("email")} /></Field>
-              <Field label="Primary phone" hint="With country code."><input value={f.values.phone} onChange={f.set("phone")} inputMode="tel" placeholder="+15551234567" /></Field>
-              <Field label="Alternate phone"><input value={f.values.alternate_phone} onChange={f.set("alternate_phone")} inputMode="tel" placeholder="+15551234567" /></Field>
-            </div>
-          )} />
-        <Card title="Business logo" sub="PNG, JPEG or WebP, up to 2 MB. Shown in your workspace.">
-          {(() => { const url = logo.url ?? s.business.logo_url; return url ? <img src={url} alt="Business logo" style={{ maxHeight: 64 }} /> : <Empty>No logo yet.</Empty>; })()}
-          {roleIn(w, MANAGE) && <p style={{ marginTop: 10 }}>
-            <label className="zs-btn sm">{logo.busy ? "Uploading…" : "Upload logo"}
-              <input type="file" hidden accept="image/png,image/jpeg,image/webp" disabled={logo.busy} onChange={async (e) => {
-                const file = e.target.files?.[0]; if (!file) return;
-                setLogo({ busy: true, error: "", url: null });
-                try { const url = await uploadImage(`business/${w.id}/logo`, file); await rpc("zella_set_business_logo", { p_business_id: w.id, p_url: url }); setLogo({ busy: false, error: "", url }); onReload?.(); }
-                catch (err) { setLogo({ busy: false, error: err.message, url: null }); }
-              }} />
-            </label>
-          </p>}
-          <Banner tone="error">{logo.error}</Banner>
-        </Card>
-      </>
-    )}</LoadState>
-  );
-}
-
-function BusinessAddress({ w }) {
-  const state = useAsync(() => settingsOf(w), [w.id]);
-  return (
-    <LoadState state={state}>{(s) => (
-      <>
-        <ProfileForm w={w} initial={s.business} title="Business address" fields={["address_line_1", "address_line_2", "city", "state", "postal_code", "country"]}
-          render={(f) => (
-            <div className="zs-grid">
-              <Field label="Street address" full><input value={f.values.address_line_1} onChange={f.set("address_line_1")} autoComplete="address-line1" /></Field>
-              <Field label="Suite or unit" full><input value={f.values.address_line_2} onChange={f.set("address_line_2")} autoComplete="address-line2" /></Field>
-              <Field label="City"><input value={f.values.city} onChange={f.set("city")} /></Field>
-              <Field label="State"><input value={f.values.state} onChange={f.set("state")} /></Field>
-              <Field label="ZIP code"><input value={f.values.postal_code} onChange={f.set("postal_code")} inputMode="numeric" /></Field>
-              <Field label="Country" hint="Two letters, like US."><input value={f.values.country} maxLength={2} onChange={(e) => f.set("country")(e.target.value.toUpperCase())} /></Field>
-            </div>
-          )} />
-        <Needs title="Service areas aren't available yet." have="Add the areas you cover to Knowledge so your AI receptionist can answer questions about them." />
-      </>
-    )}</LoadState>
-  );
-}
-
-function BusinessHours({ w }) {
-  const state = useAsync(() => settingsOf(w), [w.id]);
-  return (
-    <>
-      <LoadState state={state}>{(s) => <HoursSection key={JSON.stringify(s.hours) + JSON.stringify(s.closures)} workspace={w} settings={s} onSaved={state.reload} />}</LoadState>
-      <Card title="Breaks and emergencies">
-        <Facts rows={[["Break periods", "Add a second time range on the same day, for example 9 to 12 and 1 to 5"], ["Emergency calls", "AI receptionist, Escalation and fallback decides who is alerted at once"]]} />
-      </Card>
-    </>
-  );
-}
-
-/* ---------- Services the AI receptionist offers ---------- */
-// Read and saved with zella_business_services_get / _save (sql/zella_voice_assistant.sql). The receptionist lists
-// them on calls, asks which one the caller wants and books it with its length; a price is only quoted when given.
-const blankService = () => ({ name: "", duration_minutes: "", price: "", description: "" });
-const asRow = (s) => ({ name: s.name ?? "", duration_minutes: s.duration_minutes ? String(s.duration_minutes) : "", price: s.price ?? "", description: s.description ?? "" });
-
-function ServicesPanel({ w }) {
-  const state = useAsync(() => rpc("zella_business_services_get", { p_business_id: w.id }), [w.id]);
-  return <LoadState state={state}>{(d) => <ServicesEditor key={JSON.stringify(d.services)} w={w} data={d} />}</LoadState>;
-}
-
-function ServicesEditor({ w, data }) {
-  const form = useForm({ rows: (data.services ?? []).map(asRow) });
-  const rows = form.values.rows;
-  const edit = data.can_edit;
-  const setRow = (i, key) => (e) => form.setValues((v) => ({ rows: v.rows.map((r, j) => (j === i ? { ...r, [key]: e.target.value } : r)) }));
-  const badLength = (r) => r.duration_minutes !== "" && !(/^\d{1,3}$/.test(r.duration_minutes) && Number(r.duration_minutes) >= 5 && Number(r.duration_minutes) <= 480);
-  const invalid = rows.some(badLength) || rows.some((r) => !r.name.trim() && (r.price || r.description || r.duration_minutes));
-  async function save() {
-    await form.save(async (v) => {
-      const next = await rpc("zella_business_services_save", { p_business_id: w.id, p_services: v.rows.filter((r) => r.name.trim()).map((r) => ({
-        name: r.name.trim(), duration_minutes: r.duration_minutes ? Number(r.duration_minutes) : null, price: r.price.trim(), description: r.description.trim(),
-      })) });
-      return { rows: (next.services ?? []).map(asRow) };
-    }, "Saved. The AI receptionist uses these the next time its settings are sent to the phone line.");
-  }
-  return (
-    <Card title="Services" sub="What callers can ask about and book. Your AI receptionist names these services, asks which one the caller wants, and books it for the right length. It quotes a price only when you enter one.">
-      {!edit && <Banner tone="warn">Only an owner or admin can change services. You can see them.</Banner>}
-      {rows.length === 0 && <Empty title="No services yet">Add the services callers can book, like "Haircut, 30 minutes".</Empty>}
-      {rows.map((r, i) => (
-        <div key={i} className="zs-grid" style={{ marginBottom: 12, paddingBottom: 12, borderBottom: "1px solid var(--zs-line, rgba(0,0,0,.08))" }}>
-          <Field label="Service name"><input value={r.name} onChange={setRow(i, "name")} maxLength={120} disabled={!edit} placeholder={i === 0 ? "Haircut" : ""} /></Field>
-          <Field label="Length (minutes)" error={badLength(r) ? "Between 5 and 480." : ""}><input value={r.duration_minutes} onChange={setRow(i, "duration_minutes")} inputMode="numeric" maxLength={3} disabled={!edit} placeholder={i === 0 ? "30" : ""} /></Field>
-          <Field label="Price (optional)" hint="Leave empty if the AI receptionist shouldn't quote one."><input value={r.price} onChange={setRow(i, "price")} maxLength={60} disabled={!edit} placeholder={i === 0 ? "$25" : ""} /></Field>
-          <Field full label="Description (optional)"><input value={r.description} onChange={setRow(i, "description")} maxLength={600} disabled={!edit} placeholder={i === 0 ? "Wash, cut and style" : ""} /></Field>
-          {edit && <div className="zs-actions"><button type="button" className="zs-btn sm danger-outline" onClick={() => form.setValues((v) => ({ rows: v.rows.filter((_, j) => j !== i) }))}>Remove service</button></div>}
-        </div>
-      ))}
-      {edit && rows.length < 100 && <div className="zs-actions" style={{ marginBottom: 10 }}><button type="button" className="zs-btn" onClick={() => form.setValues((v) => ({ rows: [...v.rows, blankService()] }))}>Add a service</button></div>}
-      {edit && <SaveBar form={form} onSave={save} disabled={invalid} />}
-    </Card>
-  );
-}
-
-function TimezoneLocale({ w }) {
-  const state = useAsync(() => settingsOf(w), [w.id]);
-  return (
-    <LoadState state={state}>{(s) => (
-      <>
-        <ProfileForm w={w} initial={s.business} title="Time zone" sub="Appointments, hours, reminders and reports all use this time zone." fields={["timezone"]}
-          render={(f) => <div className="zs-field"><span>Business time zone</span><TimeZoneSelect label="Business time zone" value={f.values.timezone || w.timezone} onChange={f.set("timezone")} /></div>} />
-        <Card title="Formats"><Facts rows={[["Date format", "Oct 26, 2026"], ["Time format", "3:04 PM"], ["Language", "English (US)"], ["Currency", "USD"]]} /></Card>
-        <Needs title="Other languages, formats and currencies aren't available yet." have="Everything is in US English and US formats." />
-      </>
-    )}</LoadState>
-  );
-}
-
-function Branding({ w, onGo }) {
-  return (
-    <>
-      <Card title="How customers see you">
-        <Facts rows={[["Brand name", w.name], ["Text messages", `Sent as ${w.name}`], ["Emails", `Sent with ${w.name} as the sender name`], ["Logo", "Business information"]]} />
-      </Card>
-      <LinkRows rows={[{ title: "Change the logo or name", detail: "Business information", onClick: () => onGo("settings/profile/info") }]} />
-      <Needs title="Brand colors and branded emails aren't available yet." have="Your name and logo are used. Zella Voice's own branding never replaces yours." />
-    </>
-  );
-}
 
 /* ---------- 2. Team ---------- */
 
@@ -366,6 +129,10 @@ function ReceptionistOverview({ w }) {
   );
 }
 
+// people, their hours, time off and access are changed on the Staff page (D-383), so there is one place for them
+function OnStaffPage({ w, onGo, title, detail, to = "team" }) {
+  return <LinkRows rows={[{ title, detail, label: `Open ${makeTerm(w)("staff_plural")}`, onClick: () => onGo(to) }]} />;
+}
 // how the receptionist sounds and answers is changed on its own page (D-380), so there is one place for it
 function OnItsPage({ w, onGo, title, detail, to = "receptionist" }) {
   return <LinkRows rows={[{ title, detail, label: `Open ${receptionistName(w)}`, onClick: () => onGo(to) }]} />;
@@ -459,18 +226,6 @@ function UsageCard({ e }) {
       <Facts rows={[["AI voice minutes", of("voice_minutes", "min")], ["Texts sent", of("sms_messages", "")], ["Phone numbers", of("phone_numbers", "")], ["Team seats", of("team_members", "")],
         ["Active automations", of("automations", "")], ["Estimated extra charges", "None: Zella Voice doesn't charge for extra usage yet"]]} />
     </Card>
-  );
-}
-
-function Recording({ w }) {
-  return (
-    <>
-      <Card title="Recordings and transcripts">
-        <Facts rows={[["Who can listen and read", "Owners, admins and managers, and staff if you allow it below (Zella Voice checks this on every change)"], ["Kept", "With the call, until the customer is erased"], ["Your role", words(w.role)]]} />
-      </Card>
-      <CallContentAccess w={w} />
-      <Needs title="Turning recording off and the spoken disclosure aren't settings yet." have="Recording follows the voice provider's setting for your number.">Laws on recording calls differ by state; some need everyone's consent. Check what applies to you.</Needs>
-    </>
   );
 }
 
@@ -777,56 +532,7 @@ function Communication({ w }) {
   );
 }
 
-/* ---------- 8. Industry ---------- */
-
-const TERM_KEYS = [["customer", "One customer"], ["customers", "Customers"], ["appointment", "One appointment"], ["appointments", "Appointments"], ["staff", "One team member"], ["staff_plural", "Team members"],
-  ["service", "One service"], ["services", "Services"], ["job", "One job"], ["jobs", "Jobs"]];
-
-function Terminology({ w, onReload }) {
-  const term = makeTerm(w);
-  const form = useForm(Object.fromEntries(TERM_KEYS.map(([k]) => [k, term(k)])));
-  const canEdit = roleIn(w, MANAGE);
-  return (
-    <Card title="Words your workspace uses" sub={`Starting words come from ${w.industry ?? "your industry"}. Changes show everywhere after saving.`}>
-      {!canEdit && noRole()}
-      <div className="zs-grid">{TERM_KEYS.map(([k, label]) => <Field key={k} label={label}><input value={form.values[k]} onChange={form.set(k)} maxLength={40} disabled={!canEdit} /></Field>)}</div>
-      {canEdit && <SaveBar form={form} onSave={() => form.save(async (v) => { await rpc("zella_save_terminology", { p_business_id: w.id, p_words: v }); onReload?.(); })} />}
-    </Card>
-  );
-}
-
-function IndustryProfile({ w }) {
-  return (
-    <Card title="Industry profile">
-      <Facts rows={[["Industry", w.industry ?? "None"], ["Modules switched on", (w.modules ?? []).map(moduleName).filter(Boolean).join(", ") || "None"], ["Words", "Industry and workflows, Terminology"], ["Setup", words(w.onboarding_status ?? "")]]} />
-    </Card>
-  );
-}
-
 /* ---------- 12. Notifications ---------- */
-
-function TeamNotificationRules({ onGo }) {
-  return (
-    <>
-      <Card title="Who is told">
-        <Facts rows={[["Business wide alerts", "Owners and admins"], ["Assigned work", "The person it's assigned to"], ["Escalations", "Owners and admins, urgent"], ["Each automation", "Its own 'Tell the owner by' choice (text, email or both)"]]} />
-      </Card>
-      <LinkRows rows={[{ title: "Per automation choices", detail: "Automations", onClick: () => onGo("settings/automations/library") }]} />
-    </>
-  );
-}
-
-function UsageNotifications({ w, onGo }) {
-  const state = useAsync(() => rpc("zella_usage_preferences", { p_business_id: w.id }), [w.id]);
-  return (
-    <LoadState state={state}>{(p) => (
-      <>
-        <Card title="Usage notices"><Facts rows={[["AI minutes", `At ${p.notify_thresholds.join(", ")}% of your allowance`], ["Who", "Owners"], ["Failed payments", "Sent by the payment provider once billing is connected"]]} /></Card>
-        <LinkRows rows={[{ title: "Change thresholds", detail: "Billing and subscription, AI usage protection", onClick: () => onGo("settings/billing/protection") }]} />
-      </>
-    )}</LoadState>
-  );
-}
 
 function NotificationHistory({ w }) {
   const state = useAsync(() => supabase.from("staff_notifications").select("id, kind, severity, title, delivery_status, created_at, read_at").eq("business_id", w.id).order("created_at", { ascending: false }).limit(50).then(orThrow), [w.id]);
@@ -944,12 +650,14 @@ function Privacy({ w, onOpenPerson, onNotice }) {
           ["If you cancel", "Records kept 30 days after you cancel, then scheduled for deletion."],
           ["If you delete your account", "Frozen at once, then deleted 30 days after Zella Voice confirms, unless you cancel"]]} />
       </Card>
-      {roleIn(w, DATA_RIGHTS_ROLES) ? <DataRightsList workspace={w} onOpenPerson={onOpenPerson} onNotice={onNotice} /> : <p className="zs-muted">Owners and admins handle customer data requests.</p>}
+      <Requests w={w} onOpenPerson={onOpenPerson} onNotice={onNotice} />
       <LegalDocs w={w} />
       <DeleteAccount w={w} />
     </>
   );
 }
+
+const Requests = ({ w, onOpenPerson, onNotice }) => (roleIn(w, DATA_RIGHTS_ROLES) ? <DataRightsList workspace={w} onOpenPerson={onOpenPerson} onNotice={onNotice} /> : <p className="zs-muted">Owners and admins handle customer data requests.</p>);
 
 function LegalDocs({ w }) {
   const state = useAsync(async () => {
@@ -976,141 +684,140 @@ function LegalDocs({ w }) {
 
 /* ---------- Registry ---------- */
 
-const page = (key, label, render, keywords = "") => ({ key, label, render, keywords });
-const lazyNeeds = (title, have, body) => () => <BillingNeeds title={title} have={have}>{body}</BillingNeeds>;
+// render: the page itself, or the tab of Settings that has it now (settings/crm/settingsModel.js)
+const page = (key, label, render) => ({ key, label, render });
 
 function registry(w) {
   const lead = roleIn(w, LEAD); const manage = roleIn(w, MANAGE);
   const only = (ok, el) => (ok ? el : <Banner tone="warn">Your role can't open this. Ask an owner or admin.</Banner>);
   return [
     { key: "profile", label: "Business profile", icon: "storefront", items: [
-      page("info", "Business information", (c) => <BusinessInfo w={w} onReload={c.onReload} />, "name legal description industry type website email phone logo"),
-      page("address", "Business address", () => <BusinessAddress w={w} />, "street suite city state zip country service area"),
-      page("hours", "Business hours", () => <BusinessHours w={w} />, "open close holidays breaks special emergency"),
-      page("locale", "Time zone and locale", () => <TimezoneLocale w={w} />, "timezone date time format language currency"),
-      page("branding", "Branding", (c) => <Branding w={w} onGo={c.onGo} />, "logo colors brand email"),
+      page("info", "Business information", "business"),
+      page("address", "Business address", "business"),
+      page("hours", "Business hours", "hours"),
+      page("locale", "Time zone and locale", "business"),
+      page("branding", "Branding", "business"),
     ] },
     { key: "team", label: "Team and access", icon: "badge", items: [
-      page("members", "Team members", (c) => only(manage, <AccessPage workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} />), "invite remove role status"),
-      page("roles", "Roles and permissions", () => <RolesPermissions />, "owner admin manager staff viewer"),
-      page("invitations", "Team invitations", (c) => only(manage, <AccessPage workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} />), "resend revoke expired"),
-      page("availability", "Staff availability", (c) => <TeamPage workspace={w} email={c.email} refreshKey={0} onNotice={c.onNotice} />, "working hours time off"),
-      page("assignment", "Work assignment", () => <AssignmentSettings w={w} />, "round robin least busy share leads callbacks unassigned alert"),
-      page("security", "Team security", (c) => only(manage, <><SecurityLogPage workspace={w} refreshKey={0} /><ApprovalsPage workspace={w} refreshKey={0} onNotice={c.onNotice} /></>), "access review role history"),
+      page("members", "Team members", (c) => only(manage, <OnStaffPage w={w} onGo={c.onGo} title="Your team and their access" detail="Invite, change a role, reassign work or remove access" />)),
+      page("roles", "Roles and permissions", () => <RolesPermissions />),
+      page("invitations", "Team invitations", (c) => only(manage, <OnStaffPage w={w} onGo={c.onGo} title="Pending invitations" detail="Send an invitation again or cancel it" />)),
+      page("availability", "Staff availability", (c) => <OnStaffPage w={w} onGo={c.onGo} to="team?tab=schedule" title="Working hours, time off and on call" detail="Who works when, and who can be booked" />),
+      page("assignment", "Default lead routing", () => <AssignmentSettings w={w} />),
+      page("security", "Team security", (c) => only(manage, <><SecurityLogPage workspace={w} refreshKey={0} /><ApprovalsPage workspace={w} refreshKey={0} onNotice={c.onNotice} /></>)),
     ] },
     { key: "receptionist", label: "AI receptionist", icon: "record_voice_over", items: [
-      page("overview", "AI receptionist overview", () => <ReceptionistOverview w={w} />, "status phone version"),
-      page("voice", "Voice and personality", (c) => only(lead, <OnItsPage w={w} onGo={c.onGo} title="Voice, greeting and tone" detail="How your AI receptionist sounds to callers" />), "greeting tone personality instructions voice language"),
-      page("languages", "Languages", (c) => <LanguagePanel w={w} onGo={c.onGo} />, "language spanish hindi french multilingual greeting support"),
-      page("services", "Services", () => <ServicesPanel w={w} />, "services prices duration length menu treatments book"),
-      page("knowledge", "Business knowledge", (c) => <OnItsPage w={w} onGo={c.onGo} to="knowledge" title="Knowledge base" detail="Unanswered questions and approved answers" />, "faq policies questions answers"),
-      page("website", "Website knowledge sources", () => <WebsiteSources w={w} />, "website crawl sitemap pages read approve"),
-      page("calls", "Call handling", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r) => callHandling(r)} />, "after hours transfer message callback missed"),
-      page("escalation", "Escalation and fallback", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r, _config, policy) => escalation(r, policy)} />, "emergency human handoff voicemail fallback"),
-      page("booking", "Appointment booking", (c) => <Booking w={w} onGo={c.onGo} onNotice={c.onNotice} />, "book schedule notice duration"),
-      page("testing", "AI testing", () => <AiTesting w={w} />, "test scenarios validation"),
-      page("versions", "Version history", (c) => only(lead, <OnItsPage w={w} onGo={c.onGo} to="receptionist?tab=versions" title="Versions" detail="What was published, by whom, and Restore" />), "versions restore"),
+      page("overview", "AI receptionist overview", () => <ReceptionistOverview w={w} />),
+      page("voice", "Voice and personality", (c) => only(lead, <OnItsPage w={w} onGo={c.onGo} title="Voice, greeting and tone" detail="How your AI receptionist sounds to callers" />)),
+      page("languages", "Languages", (c) => <LanguagePanel w={w} onGo={c.onGo} />),
+      page("services", "Services", "services"),
+      page("knowledge", "Business knowledge", (c) => <OnItsPage w={w} onGo={c.onGo} to="knowledge" title="Knowledge base" detail="Unanswered questions and approved answers" />),
+      page("website", "Website sources", () => <WebsiteSources w={w} />),
+      page("calls", "Call handling", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r) => callHandling(r)} />),
+      page("escalation", "Escalation and fallback", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r, _config, policy) => escalation(r, policy)} />),
+      page("booking", "Booking rules", (c) => <Booking w={w} onGo={c.onGo} onNotice={c.onNotice} />),
+      page("testing", "AI receptionist testing", () => <AiTesting w={w} />),
+      page("versions", "Version history", (c) => only(lead, <OnItsPage w={w} onGo={c.onGo} to="receptionist?tab=versions" title="Versions" detail="What was published, by whom, and Restore" />)),
     ] },
     { key: "phone", label: "Phone system", icon: "call", items: [
-      page("numbers", "Phone numbers", () => <PhoneNumbers w={w} />, "number provider routing"),
-      page("setup", "Phone setup", () => <PhoneSetup w={w} />, "forwarding test call"),
-      page("routing", "Call routing", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r, _config, policy) => [...callHandling(r).slice(0, 2), ...escalation(r, policy).slice(0, 2)]} />, "after hours emergency transfer"),
-      page("usage", "Voice usage", () => <VoiceUsage w={w} />, "minutes charges"),
-      page("recording", "Call recording and privacy", () => <Recording w={w} />, "recording transcript consent"),
-      page("troubleshooting", "Troubleshooting", () => <PhoneTroubleshooting w={w} />, "status failed calls"),
+      page("numbers", "Phone numbers", () => <PhoneNumbers w={w} />),
+      page("setup", "Phone setup", () => <PhoneSetup w={w} />),
+      page("routing", "Call routing", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r, _config, policy) => [...callHandling(r).slice(0, 2), ...escalation(r, policy).slice(0, 2)]} />),
+      page("usage", "Voice usage", () => <VoiceUsage w={w} />),
+      page("recording", "Call recording and privacy", "communication"),
+      page("troubleshooting", "Connection status", () => <PhoneTroubleshooting w={w} />),
     ] },
     { key: "billing", label: "Billing and subscription", icon: "credit_card", items: [
-      page("plan", "Current plan", (c) => <CurrentPlan w={w} onReload={c.onReload} />, "plan renewal status"),
-      page("usage", "Usage and charges", () => <VoiceUsage w={w} />, "usage sms voice charges"),
-      page("calling", "Calling usage", () => <BusinessCallingUsage w={w} />, "calling minutes calls call time usage history corrections allowance"),
-      page("protection", "AI usage protection", () => <UsageProtection w={w} />, "pay as you go spending limit 80 100 fallback"),
-      page("invoices", "Invoices and payments", () => <PaymentsSettingsPanel w={w} />, "invoices pay now payment card update renewal auto charge buy pack receipt"),
-      page("balances", "Balances and packs", () => <BillingBalancesPanel w={w} />, "rollover reset remaining packs top up minutes texts emails expiry"),
-      page("spend-cap", "Spend cap", () => <SpendCapPanel w={w} />, "spend cap monthly spending limit raise lower charges above plan"),
-      page("auto-reload", "Auto reload", () => <AutoReloadPanel w={w} />, "auto reload top up pack spending cap limit"),
-      page("offers", "Offers and promo codes", () => <BusinessOffersSettings w={w} />, "offer promo code discount deal claim"),
-      page("payment-methods", "Payment methods", lazyNeeds("Payment methods aren't managed in Zella Voice yet", "Nothing is charged from Zella Voice today.", "Adding a card needs the payment provider's secure page; Zella Voice never stores card numbers.")),
-      page("changes", "Plan changes", (c) => <PlanChangesPanel w={w} onGo={c.onGo} />, "upgrade downgrade compare switch plan core nova apex"),
-      page("cancellation", "Cancellation", (c) => <Cancellation w={w} userId={c.userId} />, "cancel"),
+      page("plan", "Current plan", (c) => <CurrentPlan w={w} onReload={c.onReload} />),
+      page("usage", "Usage and charges", () => <VoiceUsage w={w} />),
+      page("calling", "Calling usage", () => <BusinessCallingUsage w={w} />),
+      page("protection", "AI usage protection", () => <UsageProtection w={w} />),
+      page("invoices", "Invoices and payments", () => <PaymentsSettingsPanel w={w} />),
+      page("balances", "Balances and packs", () => <BillingBalancesPanel w={w} />),
+      page("spend-cap", "Spend cap", () => <SpendCapPanel w={w} />),
+      page("auto-reload", "Auto reload", () => <AutoReloadPanel w={w} />),
+      page("offers", "Offers and promo codes", () => <BusinessOffersSettings w={w} />),
+      page("changes", "Plan changes", (c) => <PlanChangesPanel w={w} onGo={c.onGo} />),
+      page("cancellation", "Cancellation", (c) => <Cancellation w={w} userId={c.userId} />),
     ] },
     { key: "calendar", label: "Calendar and appointments", icon: "calendar_today", items: [
-      page("connections", "Calendar connections", () => <CalendarConnections w={w} />, "google outlook sync"),
-      page("settings", "Appointment settings", (c) => <AppointmentSettings onGo={c.onGo} />, "duration buffer notice"),
-      page("types", "Appointment types", lazyNeeds("Appointment types aren't available yet.", "Each booking has its own title and length.")),
-      page("rules", "Scheduling rules", () => <Card title="How scheduling works"><Facts rows={[["Double booking", "Prevented: overlapping appointments and blocked times are refused"], ["Staff", "Only during each person's working hours"], ["Time zone", formatTimeZone(w.timezone)], ["Holidays", "Closed days from Business hours"]]} /></Card>, "conflicts holidays"),
-      page("notifications", "Appointment notifications", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "reminder confirmation"),
+      page("connections", "Calendar connections", () => <CalendarConnections w={w} />),
+      page("settings", "Appointment settings", (c) => <AppointmentSettings onGo={c.onGo} />),
+      page("rules", "Scheduling rules", () => <Card title="How scheduling works"><Facts rows={[["Double booking", "Prevented: overlapping appointments and blocked times are refused"], ["Staff", "Only during each person's working hours"], ["Time zone", formatTimeZone(w.timezone)], ["Holidays", "Closed days from Business hours"]]} /></Card>),
+      page("notifications", "Appointment notifications", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />),
     ] },
     { key: "crm", label: "CRM and customers", icon: "group", items: [
-      page("records", "Customer records", (c) => <CustomerRecords w={w} records={c.records} onNotice={c.onNotice} />, "fields duplicate status"),
-      page("leads", "Lead management", () => only(manage, <LeadSourcesPage workspace={w} refreshKey={0} />), "sources"),
-      page("forms", "Website forms", () => only(manage, <WebsiteForms w={w} />), "website form contact embed code key allowed websites"),
-      page("assignment", "Lead assignment rules", () => <LeadRules w={w} />, "assign route priority urgent keyword source rule"),
-      page("questions", "Qualifying questions", () => <LeadQuestions w={w} />, "qualify qualification questions required answer"),
-      page("pipeline", "Pipeline", lazyNeeds("Pipeline stages aren't editable yet.", "Leads move through the fixed stages on the Leads page; changing stage never changes the customer's details.")),
-      page("fields", "Custom fields", (c) => <RecordSettingsPage workspace={w} types={c.records.types} canManage={lead} onNotice={c.onNotice} onChanged={c.records.reload} loadError={c.records.error} />, "field type required"),
-      page("export", "Import and export", () => <><DataExport w={w} /><BillingNeeds title="Importing isn't available yet." have="Add people one at a time, or ask the Zella Voice team to import a file for you." /></>, "csv import export"),
-      page("communication", "Customer communication", () => <Communication w={w} />, "consent unsubscribe opt out"),
+      page("records", "Records and duplicates", (c) => <CustomerRecords w={w} records={c.records} onNotice={c.onNotice} />),
+      page("leads", "Lead source report", () => only(manage, <LeadSourcesPage workspace={w} refreshKey={0} />)),
+      page("forms", "Website forms", "leads"),
+      page("assignment", "Lead assignment rules", "leads"),
+      page("questions", "Qualifying questions", "leads"),
+      page("fields", "Custom fields", (c) => <RecordSettingsPage workspace={w} types={c.records.types} canManage={lead} onNotice={c.onNotice} onChanged={c.records.reload} loadError={c.records.error} />),
+      page("export", "Import and export", () => <><DataExport w={w} /><BillingNeeds title="Importing isn't available yet." have="Add people one at a time, or ask the Zella Voice team to import a file for you." /></>),
+      page("communication", "Consent and opt outs", () => <Communication w={w} />),
     ] },
     { key: "industry", label: "Industry and workflows", icon: "tune", items: [
-      page("profile", "Industry profile", () => <IndustryProfile w={w} />, "industry modules"),
-      page("tables", "Tables and seating", (c) => <TableSetup workspace={w} onNotice={c.onNotice} />, "tables seating floor plan sections combinations restaurant party"),
-      page("capabilities", "What your business does", (c) => <CapabilitiesPanel w={w} onReload={c.onReload} />, "capabilities bookings scheduling check ins waitlist dispatch classes orders estimates invoices deposits access codes"),
-      page("terminology", "Terminology", (c) => <Terminology w={w} onReload={c.onReload} />, "words patients customers jobs"),
-      page("fields", "Industry fields", (c) => <RecordSettingsPage workspace={w} types={c.records.types} canManage={lead} onNotice={c.onNotice} onChanged={c.records.reload} loadError={c.records.error} />, "fields"),
-      page("workflows", "Workflow rules", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "rules status follow up"),
-      page("services", "Service catalog", () => <ServicesPanel w={w} />, "services prices duration"),
-      page("modules", "Modules", (c) => <BusinessModulesPanel w={w} onGo={c.onGo} />, "modules industry enabled disabled available operations records"),
+      page("profile", "Industry profile", "business"),
+      page("tables", "Tables and seating", (c) => <TableSetup workspace={w} onNotice={c.onNotice} />),
+      page("capabilities", "Business capabilities", (c) => <CapabilitiesPanel w={w} onReload={c.onReload} />),
+      page("terminology", "Terminology", "business"),
+      page("fields", "Industry fields", (c) => <RecordSettingsPage workspace={w} types={c.records.types} canManage={lead} onNotice={c.onNotice} onChanged={c.records.reload} loadError={c.records.error} />),
+      page("workflows", "Workflow rules", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />),
+      page("services", "Service catalog", "services"),
+      page("modules", "Modules", (c) => <BusinessModulesPanel w={w} onGo={c.onGo} />),
     ] },
     { key: "automations", label: "Automations", icon: "bolt", items: [
-      page("library", "Automation library", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "templates active disabled"),
-      page("events", "Event based automations", () => <Card title="What starts an automation"><Facts rows={[["New lead", "Fast callback, follow ups"], ["Missed call", "Callback and text when allowed"], ["Appointment booked or moved", "Confirmation and reminders"], ["Appointment canceled", "Waitlist offer"], ["Follow up due", "Quote and lead follow ups"], ["Status changes", "Industry rules"]]} /></Card>, "trigger event"),
-      page("history", "Automation history", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "runs executions"),
-      page("suggestions", "You might also need", () => <CrossSellPanel w={w} />, "cross sell upsell suggest offer after service follow up"),
-      page("recovery", "Failure recovery", (c) => only(lead, <Card title="Failure recovery"><SendingFailed workspace={w} refreshKey={0} onNotice={c.onNotice} /></Card>), "failed retry"),
+      page("library", "Automation library", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />),
+      page("events", "Event based automations", () => <Card title="What starts an automation"><Facts rows={[["New lead", "Fast callback, follow ups"], ["Missed call", "Callback and text when allowed"], ["Appointment booked or moved", "Confirmation and reminders"], ["Appointment canceled", "Waitlist offer"], ["Follow up due", "Quote and lead follow ups"], ["Status changes", "Industry rules"]]} /></Card>),
+      page("history", "Automation history", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />),
+      page("suggestions", "Service recommendations", () => <CrossSellPanel w={w} />),
+      page("recovery", "Failure recovery", (c) => only(lead, <Card title="Failure recovery"><SendingFailed workspace={w} refreshKey={0} onNotice={c.onNotice} /></Card>)),
     ] },
     // hidden below Admin (ARCHITECTURE §27): the server refuses their changes too
     manage && { key: "integrations", label: "Integrations", icon: "extension", items: [
-      page("available", "Integrations", (c) => <IntegrationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "google outlook connected accounts health reconnect"),
-      page("calendar", "Calendar accounts", () => <CalendarConnections w={w} />, "calendar"),
-      page("health", "Integration health", () => <PhoneTroubleshooting w={w} />, "errors sync"),
+      page("available", "Integrations", (c) => <IntegrationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />),
+      page("calendar", "Calendar accounts", () => <CalendarConnections w={w} />),
+      page("health", "Connection status", () => <PhoneTroubleshooting w={w} />),
     ] },
     { key: "messages", label: "SMS, email and messages", icon: "forum", items: [
-      page("config", "Messaging setup", (c) => <MessagingSetup w={w} onGo={c.onGo} />, "provider sender texting registration carriers 10dlc send again"),
-      page("business-email", "Business email address", () => <BusinessEmailPanel w={w} />, "email address sender gmail outlook domain dns verify mailbox from"),
-      page("templates", "Message templates", () => <Templates w={w} />, "sms email templates"),
-      page("rules", "Communication rules", () => <Card title="Rules every message follows"><Facts rows={[["Consent", "Checked before every text and email"], ["Opt out", "STOP, unsubscribe links"], ["Quiet hours", "No texts late at night, business time"], ["Duplicates", "The same message isn't sent twice"]]} /></Card>, "consent quiet hours"),
-      page("reviews", "Review link", (c) => <><ReviewLinkPanel workspace={w} /><LinkRows rows={[{ title: "Offers and promo codes", detail: "Billing and subscription", onClick: () => c.onGo("settings/billing/offers") }]} /></>, "review link google offers"),
-      page("history", "Delivery history", (c) => <MessagesPage embedded key={w.id} workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} onOpenPerson={c.onOpenPerson} />, "delivered failed"),
+      page("config", "Text messaging", (c) => <MessagingSetup w={w} onGo={c.onGo} />),
+      page("business-email", "Email address", () => <BusinessEmailPanel w={w} />),
+      page("templates", "Message templates", () => <Templates w={w} />),
+      page("rules", "Sending rules", () => <Card title="Rules every message follows"><Facts rows={[["Consent", "Checked before every text and email"], ["Opt out", "STOP, unsubscribe links"], ["Quiet hours", "No texts late at night, business time"], ["Duplicates", "The same message isn't sent twice"]]} /></Card>),
+      page("reviews", "Review link", "communication"),
+      page("history", "Delivery history", (c) => <MessagesPage embedded key={w.id} workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} onOpenPerson={c.onOpenPerson} />),
     ] },
     { key: "notifications", label: "Notifications", icon: "notifications", items: [
-      page("team", "Team notification rules", (c) => <TeamNotificationRules onGo={c.onGo} />, "roles escalation"),
-      page("usage", "Usage notifications", (c) => <UsageNotifications w={w} onGo={c.onGo} />, "70 90 100"),
-      page("history", "Notification history", () => <NotificationHistory w={w} />, "read delivered"),
+      page("team", "Team notification rules", "notifications"),
+      page("usage", "Usage notifications", "notifications"),
+      page("history", "Notification history", () => <NotificationHistory w={w} />),
     ] },
     { key: "security", label: "Security and privacy", icon: "shield", items: [
-      page("account", "Account security", (c) => <AccountSecurityPanel email={c.email} />, "password mfa sessions"),
-      page("team", "Team access", (c) => only(manage, <AccessPage workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} />), "roles revoke"),
-      page("privacy", "Privacy", (c) => <Privacy w={w} onOpenPerson={c.onOpenPerson} onNotice={c.onNotice} />, "recordings export delete policy"),
-      page("audit", "Audit history", () => only(manage, <><SupportAccessPanel w={w} /><SecurityLogPage workspace={w} refreshKey={0} /></>), "changes log support access end"),
-      page("data", "Data management", () => <DataExport w={w} />, "export retention deletion"),
+      page("account", "Account security", (c) => <AccountSecurityPanel email={c.email} />),
+      page("team", "Team access", (c) => only(manage, <OnStaffPage w={w} onGo={c.onGo} title="Your team and their access" detail="Invite, change a role or remove access" />)),
+      page("privacy", "Data retention", (c) => <Privacy w={w} onOpenPerson={c.onOpenPerson} onNotice={c.onNotice} />),
+      page("requests", "Data requests", (c) => <Requests w={w} onOpenPerson={c.onOpenPerson} onNotice={c.onNotice} />),
+      page("legal", "Legal documents", () => <LegalDocs w={w} />),
+      page("delete", "Delete business", () => <DeleteAccount w={w} />),
+      page("audit", "Security log", () => only(manage, <><SupportAccessPanel w={w} /><SecurityLogPage workspace={w} refreshKey={0} /></>)),
+      page("data", "Data management", () => <DataExport w={w} />),
     ] },
     { key: "reports", label: "Reports and preferences", icon: "monitoring", items: [
-      page("dashboard", "Dashboard preferences", lazyNeeds("Dashboard preferences aren't available yet.", "Today opens first; each report remembers its period while you're on it.")),
-      page("reporting", "Reporting preferences", () => <ReportSchedule key={`${w.id}:${roleIn(w, LEAD)}`} w={w} />, "daily report summary time recipients schedule"),
-      page("performance", "Business performance", () => only(lead, <ReportsPage workspace={w} refreshKey={0} />), "calls leads appointments"),
-      page("export", "Data export", () => <DataExport w={w} />, "csv"),
+      page("reporting", "Reporting preferences", "notifications"),
+      page("performance", "Business performance", () => only(lead, <ReportsPage workspace={w} refreshKey={0} />)),
+      page("export", "Data export", () => <DataExport w={w} />),
     ] },
     { key: "help", label: "Help and support", icon: "help", items: [
-      page("center", "Help center", () => <HelpCenter />, "docs guides"),
-      page("tickets", "Support requests", (c) => <SupportTickets w={w} userId={c.userId} />, "ticket"),
-      page("status", "System status", () => <SystemStatus w={w} />, "status"),
-      page("feedback", "Feedback", (c) => <SupportTickets w={w} userId={c.userId} kind="feedback" />, "feature issue"),
+      page("center", "Help center", () => <HelpCenter />),
+      page("tickets", "Support requests", (c) => <SupportTickets w={w} userId={c.userId} />),
+      page("status", "System status", () => <SystemStatus w={w} />),
+      page("feedback", "Feedback", (c) => <SupportTickets w={w} userId={c.userId} kind="feedback" />),
     ] },
     { key: "me", label: "Personal profile", icon: "person", items: [
-      page("profile", "My profile", (c) => <MyProfilePanel email={c.email} />, "name picture"),
-      page("security", "Personal security", (c) => <AccountSecurityPanel email={c.email} />, "password mfa"),
-      page("appearance", "Appearance", () => <AppearancePanel />, "sidebar dock notification sound chime"),
-      page("logout", "Sign out", (c) => <SignOutPanel who="you" onSignOut={c.onSignOut} signOutError={c.signOutError} />, "logout"),
+      page("profile", "My profile", (c) => <MyProfilePanel email={c.email} />),
+      page("security", "Personal security", (c) => <AccountSecurityPanel email={c.email} />),
+      page("appearance", "Appearance", () => <AppearancePanel />),
+      page("logout", "Sign out", (c) => <SignOutPanel who="you" onSignOut={c.onSignOut} signOutError={c.signOutError} />),
     ] },
   ].filter(Boolean);
 }
@@ -1161,14 +868,8 @@ function Templates({ w }) {
   );
 }
 
-export function BusinessSettingsPage({ workspace, email, userId, records, onSignOut, signOutError, section, sub, onGo, onReload, onOpenPerson, onNotice }) {
+export function BusinessSettingsPage({ workspace, email, userId, records, onSignOut, signOutError, section, sub, base, onGo, onReload, onOpenPerson, onNotice, onTest }) {
   const all = registry(workspace);
-  return (
-    <SettingsWorkspace
-      description={`${workspace.name}, signed in as ${words(workspace.role).toLowerCase()}`}
-      registry={settingsFor(workspace.role, all)} refused={refusedFor(workspace.role, all, section, sub)} category={section} item={sub} base={window.location.pathname.startsWith("/app/preview") ? "/app/preview/settings" : "/app/settings"}
-      go={(path) => onGo(path.replace(/^\/app(\/preview)?\//, ""))}
-      Icon={({ name }) => <Icon name={name} size="sm" />}
-      context={{ email, userId, records, onSignOut, signOutError, onGo, onReload, onOpenPerson, onNotice }} />
-  );
+  return <SettingsHub workspace={workspace} registry={settingsFor(workspace.role, all)} refused={refusedFor(workspace.role, all, section, sub)} section={section} sub={sub} base={base} onTest={onTest}
+    context={{ email, userId, records, onSignOut, signOutError, onGo, onReload, onOpenPerson, onNotice }} />;
 }

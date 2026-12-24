@@ -37,7 +37,7 @@ async function oldRange(businessId, from, to, who, tz) {
   const start = dayStart(from, tz).toISOString(), end = dayStart(addDays(to, 1), tz).toISOString();
   let q = supabase.from("appointments").select(NAME).eq("business_id", businessId).gte("start_time", start).lt("start_time", end).order("start_time").limit(1000);
   if (who) q = q.eq("staff_id", who);
-  const [rows, blocks] = await Promise.all([q, supabase.from("blocked_times").select("*").eq("business_id", businessId).lt("start_time", end).gt("end_time", start).order("start_time")]);
+  const [rows, blocks] = await Promise.all([q, supabase.from("blocked_times").select("id, title, reason, start_time, end_time, all_day, staff_id, resource_id, source").eq("business_id", businessId).lt("start_time", end).gt("end_time", start).order("start_time")]);
   const bookings = orThrow(rows), people = await loadPeople(bookings.map((b) => b.customer_id)), days = [];
   for (let d = from; d <= to; d = addDays(d, 1)) days.push({ day: d, closed: false, opens: null, closes: null, label: null });
   return { old: true, days, more: bookings.length === 1000, calendars: [], blocks: orThrow(blocks).map((b) => ({ ...b, from_calendar: ["google", "outlook"].includes(b.source) ? b.source : null })),

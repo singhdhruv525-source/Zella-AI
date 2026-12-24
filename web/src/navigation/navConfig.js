@@ -100,18 +100,20 @@ export const NAV_ITEMS = [
     { id: "reports", label: "Reports and analytics", icon: "monitoring", page: "reports", roles: LEAD_ROLES },
     { id: "lead-sources", label: "Lead sources", icon: "hub", page: "lead-sources", roles: MANAGE_ROLES },
     { id: "reviews", label: "Reviews", icon: "rate_review", page: "reviews", roles: LEAD_ROLES },
+    { id: "scorecards", label: "Scorecards", icon: "leaderboard", page: "scorecards" },
   ] },
 
   { id: "money", group: "business", label: "Money", icon: "payments", pages: [
     { id: "money", label: "Money", icon: "payments", page: "money", capability: "money", capabilityRequired: true, roles: WORK_ROLES },
   ] },
-  { id: "team", group: "business", label: "Team", icon: "badge", pages: [
-    { id: "team", label: (term) => term("staff_plural"), icon: "groups", page: "team", roles: MANAGE_ROLES },
-    { id: "scorecards", label: "Scorecards", icon: "leaderboard", page: "scorecards" },
+  // one page (staff/StaffHub, D-383), named by the industry: people, schedule, time off and on call. A team member sees the schedule and their own time off.
+  // The old Team access address opens the same page
+  { id: "team", group: "business", label: "Team", icon: "badge", ownTabs: true, pages: [
+    { id: "team", label: (term) => term("staff_plural"), icon: "groups", page: "team", roles: WORK_ROLES },
     { id: "access", label: "Team access", icon: "admin_panel_settings", page: "access", roles: MANAGE_ROLES },
-    { id: "approvals", label: "Approvals", icon: "verified_user", page: "approvals", roles: MANAGE_ROLES },
   ] },
-  { id: "settings", group: "business", label: "Settings", icon: "settings", pages: [
+  // Settings has its own tabs (settings/crm/SettingsHub, D-385); Integrations, Approvals and Security log open the tab that has them, and Spam protection and Customize records are linked from it
+  { id: "settings", group: "business", label: "Settings", icon: "settings", ownTabs: true, pages: [
     // below Admin it isn't in the menu, but the address works: everyone's own profile and sign in are there (BusinessApp)
     { id: "settings", label: "Settings", icon: "settings", page: "settings", roles: MANAGE_ROLES },
     { id: "integrations", label: "Integrations", icon: "extension", page: "integrations", roles: MANAGE_ROLES },
@@ -119,6 +121,7 @@ export const NAV_ITEMS = [
     { id: "spam", label: "Spam protection", icon: "gpp_maybe", page: "spam", roles: LEAD_ROLES },
     // only with industry records to customize (buildNavigation)
     { id: "record-settings", label: "Customize records", icon: "tune", page: "record-settings", roles: LEAD_ROLES },
+    { id: "approvals", label: "Approvals", icon: "verified_user", page: "approvals", roles: MANAGE_ROLES },
     { id: "security", label: "Security log", icon: "history", page: "security", roles: MANAGE_ROLES },
   ] },
 ];

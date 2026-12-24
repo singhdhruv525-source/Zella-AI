@@ -11,7 +11,7 @@ const NOT_CHECKED = "Couldn't check for blocked times, so nothing was saved. Try
 
 // { refused }: can't be. { ask }: they may still say yes.
 async function check({ workspace, staff, start, end, staffId, resourceIds }) {
-  const { data, error } = await supabase.from("blocked_times").select("*").eq("business_id", workspace.id).lt("start_time", end.toISOString()).gt("end_time", start.toISOString());
+  const { data, error } = await supabase.from("blocked_times").select("title, start_time, end_time, staff_id, resource_id").eq("business_id", workspace.id).lt("start_time", end.toISOString()).gt("end_time", start.toISOString());
   if (error || !data) return { refused: NOT_CHECKED };   // a failed check is never "no conflicts"
   const refused = resourceRefusal({ blocks: data, start, end, resourceIds });
   if (refused) return { refused };

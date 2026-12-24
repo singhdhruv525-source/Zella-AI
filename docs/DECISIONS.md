@@ -371,6 +371,9 @@ Not found (no record anywhere).
 | [D-379](#d-379) | 24 Dec 2026 | Decided (not built) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05 |
 | [D-380](#d-380) | 24 Dec 2026 | Decided (built, not deployed) | The Siva page is built like the other CRM pages: overview, call rules, knowledge base, versions | UX-3, AI-4 |
 | [D-382](#d-382) | 24 Dec 2026 | Decided (built, not deployed) | A business never sees the name of the company behind a voice; the admin dashboard does | PRV-8 |
+| [D-383](#d-383) | 24 Dec 2026 | Decided (built, not deployed) | The Staff page is the UI Kit's Users list, and one person is the kit's Profile page | REQ-CRM-23 |
+| [D-384](#d-384) | 24 Dec 2026 | Decided (built, not applied) | An opt out holds for every record in the business with the same number or address, in sending too | `sql/zella_shared_opt_outs.sql`; ARCHITECTURE §18.4b |
+| [D-385](#d-385) | 24 Dec 2026 | Decided (built, not deployed) | Settings has eight tabs across the top, no second sidebar, with what a setting does beside it | `web/src/settings/crm/`; ARCHITECTURE §18.4b |
 
 ## Each decision
 
@@ -3140,3 +3143,34 @@ not be opened from here. Its disclosure page says end users are told, before the
 and may be shared with Cartesia and its AI partners: whether the second part applies through Vapi is a question for counsel, with the recording wording.
 Nothing in the greeting changed.
 _(24 Dec 2026; Decided; rules: PRV-8; `web/src/settings/VoiceSelect.jsx`, `showProvider`; built, not deployed)_
+
+### D-383
+
+**The Staff page is the UI Kit's Users list (owner, 24 Dec 2026: "there is a users page in shadcn ui kit", then "approve but make sure about words and
+sentence").** Two looks were turned down first: a table of hours ("too plain") and a page of cards and a timeline. The approved page has four tabs:
+**People** (the Users list: job title, status, appointments, access; an invitation waiting is a row in the same list), **Schedule** (the day as a timeline
+or the week as shifts), **Time off** and **On call**. One person is the kit's Profile page. Its title is the industry's own word. Time off, On call, the row menu
+and the Add panel were approved the same day ("Approve and build"). A person on the schedule and their sign in are one record, and the owner changes roles.
+Our reading, for the owner to know: the page opens for managers (hours and time off) and for team members (the schedule and their own time off), where the
+menu showed Team to owners and admins only, because time off had nobody who could ask for it; a team member sees when a colleague is booked, never with whom;
+why somebody is off is read by those who decide and the person only (every member could read it, and it was sent to the whole team); Scorecards is under
+Reports and Approvals under Settings in the menu; time a member blocks in the Calendar still needs no approval.
+The owner then asked "why youre making box around everything?", so sections on this page have no frame, fill or shadow: a heading, the content and space, rows with a
+line between them. Only what is pressed or typed in has an outline. New pages start this way.
+_(24 Dec 2026; Decided; rules: UX-3, TEN-9; mock-ups `/dev/mockups/staff-page`, `-person`, `-schedule`, `-week`, `-menu`, `-add`, `-timeoff`, `-oncall`; built, not deployed)_
+
+### D-384
+
+**An opt out holds for everyone who shares the number or address (owner, 24 Dec 2026).** "Fix sending gap". Turning off calls, texts, email or all contact on one
+customer record now also stops them through any other record of that business with the same number (calls, texts, WhatsApp) or the same address (email). Often it is
+the same person twice; a family who shares a phone is closed together. Turning it off again on the record that has it opens the others. Never across businesses
+(`REQ-COM-ISO-03`). A no kept in the other record's consent counts like a switch, and a call is checked by the number it really goes to, whoever it is for. The buttons (`zella_contact_choices`) and sending (`zella_can_contact`) give the same answer.
+
+### D-385
+
+**Settings: eight tabs, no second sidebar (owner, 24 Dec 2026: "Approve both").** Business profile, Hours, Services, Communication, Leads, Integrations, Notifications and Security, on
+the UI Kit's settings cards, with what a setting does beside it (the public profile, today's hours, a call, a message). The owner had refused two drawings before: "no second sidebar" and
+"again yore using words and sentence like these", so the menu is gone and every label is the standard term (D-372). It replaces a menu of 16 groups and 96 pages. Plan, usage and
+invoices go to Billing (D-379) and stay reachable from here until it is built; team and access are on Staff (D-383), voice and call rules on the receptionist's page (D-380), profile,
+password, appearance and help in the menu under the picture. Pages that only said "not available yet" are gone. Every old address still opens.
+_(24 Dec 2026; Decided; rules: UX-1, UX-3, UX-11; mock-ups `/dev/mockups/settings-business`, `-hours`, `-services`, `-phone`, `-customers`, `-integrations`, `-notifications`, `-security`; built, not deployed)_

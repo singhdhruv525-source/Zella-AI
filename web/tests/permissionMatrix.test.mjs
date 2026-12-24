@@ -22,8 +22,8 @@ test("each role's menu has the approved pages (D-352): transcripts, the receptio
   const shown = (role) => gated.filter((p) => pages(role).has(p));
   assert.deepEqual(shown("owner"), gated);
   assert.deepEqual(shown("admin"), gated);
-  assert.deepEqual(shown("manager"), ["transcripts", "receptionist", "automations"]);
-  assert.deepEqual(shown("staff"), ["transcripts"]);
+  assert.deepEqual(shown("manager"), ["transcripts", "receptionist", "automations", "team"]);   // D-383: hours and time off
+  assert.deepEqual(shown("staff"), ["transcripts", "team"]);   // the schedule and their own time off
   assert.deepEqual(shown("viewer"), []);
 });
 
@@ -58,14 +58,14 @@ test("a manager retries a failed run but has no switches or options for automati
 test("settings: integrations are left out below admin; website forms, lead management and exports are for an owner or admin", () => {
   const s = src("BusinessSettings.jsx");
   assert.match(s, /manage && \{ key: "integrations"/); assert.match(s, /\]\.filter\(Boolean\);\n\}/);
-  assert.match(s, /only\(manage, <WebsiteForms/); assert.match(s, /only\(manage, <LeadSourcesPage/); assert.match(s, /only\(lead, <ReportsPage/);
+  assert.match(src("settings/crm/LeadsTab.jsx"), /\{ctx\.manage && <Sources ctx=\{ctx\} \/>\}\{ctx\.manage && <Forms ctx=\{ctx\} \/>\}/); assert.match(s, /only\(manage, <LeadSourcesPage/); assert.match(s, /only\(lead, <ReportsPage/);
   assert.match(s, /const allowed = roleIn\(w, MANAGE\);/);
   assert.match(s, /\["Change automations, hours, services, AI receptionist", \["owner", "admin"\]\]/);
   assert.match(src("BusinessDataRights.jsx"), /DATA_RIGHTS_ROLES = \["owner", "admin"\]/);
 });
 
 test("no screen tells a manager they can change what the server refuses", () => {
-  for (const f of ["BusinessHours.jsx", "BusinessControls.jsx", "BusinessOnCall.jsx", "siva/Overview.jsx", "siva/CallRules.jsx", "siva/Versions.jsx", "siva/BookingRules.jsx", "siva/sivaModel.js", "settings/VoicePanel.jsx", "settings/CrossSellPanel.jsx", "settings/voiceChoices.js"])
+  for (const f of ["settings/crm/SettingsHub.jsx", "settings/crm/HoursTab.jsx", "settings/crm/ServicesTab.jsx", "settings/crm/CommunicationTab.jsx", "settings/crm/LeadsTab.jsx", "settings/crm/SecurityTab.jsx", "BusinessControls.jsx", "staff/StaffHub.jsx", "staff/OnCall.jsx", "staff/Panels.jsx", "staff/staffModel.js", "siva/Overview.jsx", "siva/CallRules.jsx", "siva/Versions.jsx", "siva/BookingRules.jsx", "siva/sivaModel.js", "settings/VoicePanel.jsx", "settings/CrossSellPanel.jsx", "settings/voiceChoices.js"])
     assert.doesNotMatch(src(f), /(owners?, admins? (and|or) managers?|owner or manager) can change/i, f);
 });
 

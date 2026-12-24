@@ -5170,7 +5170,7 @@ record type definitions (REQ-IND-07).
 | REQ-CRM-20 | **Outreach settings** | Lead calls and missed-call follow-up | §13.3 and REQ-MC-09 settings | edit (owner/admin) | owner/admin | — |
 | REQ-CRM-21 | **Lead sources** | Connect sources | forms, Google keys, Meta pages, imports | create keys, connect, test | owner/admin | A4 |
 | REQ-CRM-22 | **Integrations** | Calendars, store, reviews | connection health | connect, reconnect, disconnect | owner/admin | A21 |
-| REQ-CRM-23 | **Team** | People and access | members, invites, roles, on-call; who receives urgent texts (the owner decides, a member can't opt out; there is no notification preferences page, §28) | invite, change role, remove | owner/admin | — |
+| REQ-CRM-23 | **Team** (the Staff page, D-383) | People and access | members, invites, roles, schedule, time off, on-call; who receives urgent texts (the owner decides, a member can't opt out; there is no notification preferences page, §28) | invite, change role, remove | owner/admin | — |
 | REQ-CRM-24 | **Settings** | Business profile, hours, services, policies, templates, appearance | — | edit | owner/admin | — |
 | REQ-CRM-25 | **Billing** | Plan and usage | plan, usage vs limits, invoices | change plan, payment portal, cancel | owner | §17 |
 | REQ-CRM-26 | **Support** | Get help | tickets | open, reply | owner/admin | — |
@@ -5566,10 +5566,48 @@ the table), and `?person=<id>` on the first for one person, opened from anywhere
 - **Who reads the settings:** owners, admins and managers (row level security on `ai_agent_configs` and `agent_config_versions`). Every member could before.
 - **Emergencies have no switch** (`AI-4`). Whether calls can use the receptionist is said as before (D-107).
 
+**The Staff page (D-383; approved and built 24 Dec 2026, not deployed; `web/src/staff/`).** One item, two addresses: `/app/team` and the old `/app/access`; `?tab=` People,
+Schedule, Time off or On call, `?person=` one person. `sql/zella_staff_page.sql`: `staff_members.user_id` links a person on the schedule to the member they sign in as (one each,
+never written by the app itself), `business_invitations.staff_id` says whose an invitation is, and joining links them. Reads: `zella_staff_page`, `zella_staff_schedule` (up to 8
+days, with the Calendar's `zella_calendar_hours`), `zella_staff_person`, `zella_time_off_list`.
+
+| | Owner | Admin | Manager | Staff | Viewer |
+|---|---|---|---|---|---|
+| Everyone's details, access, results | ✓ | ✓ | ✓ | their own | no |
+| The schedule | ✓ | ✓ | ✓ | when others are booked, never with whom | no |
+| Hours, adding, time off, answering requests | ✓ | ✓ | ✓ | asks for their own time off | no |
+| Deactivating (`zella_staff_leave_guard`, on the table itself) | ✓ | ✓ (never the owner, an Admin or themselves; a place not linked yet is known by its email address) | ✓ (the same) | no | no |
+| Inviting, linking, removing access, on call | ✓ | ✓ (never an Admin's) | no | no | no |
+| Changing a role | ✓ | no | no | no | no |
+
+During a payment stop (`REQ-BIL-33`, R12b) the page is read only, a panel that was already open included: its button stops saving when the stop begins, and the database refuses every write with `PAYMENT_REQUIRED`. What takes access away stays possible for an owner or Admin (D-132): Remove access and Cancel invitation.
+
+Approved time off blocks the days and sends the appointments in them to Tasks to be rescheduled (`zella_handle_staff_unavailable`). Why somebody is off is read by those who
+decide and the person only: it stays on the request, and is never in a notification, on the calendar's block or in an appointment's notes.
+
+**Settings (D-385; approved and built 24 Dec 2026, not deployed; `web/src/settings/crm/`).** Eight tabs across the top and no menu beside them: `/app/settings/<tab>`, `business`,
+`hours`, `services`, `communication`, `leads`, `integrations`, `notifications`, `security`. No new table or function: it uses the ones the page had.
+
+- **Addresses.** `BusinessSettings.jsx` keeps the registry of every older page (`/app/settings/<category>/<page>`). `placeOf` (`settingsModel.js`) opens each one: as the tab that has it
+  now, or as a page of its own with Back to its tab. Google, Outlook and Gmail send people back to `calendar/connections` and `messages/business-email`, so these two never move. `/app/integrations`,
+  `/app/approvals` and `/app/security` open their tab.
+- **Billing, My account, Help, Automations and Reports** are pages with their own tabs until each has its place (Billing: D-379).
+- **Who:** owners and admins change everything here; managers see it without Integrations (its addresses, calendar connections included, say the role can't open them), change routing rules, questions and custom fields, and see no log, approvals, forms or lead
+  sources; staff and viewers open their own account, notifications and help. The database refuses the rest (`UX-3`).
+- **Somebody else's change is kept:** the profile is saved over what the database has at that moment, only the fields that changed; a field, the hours or the services that somebody
+  changed meanwhile are refused, and the newest is shown. The page checks this just before it saves, so two saves in the same instant can still cross; closing that needs a version on
+  the three save functions, as the receptionist's has (`CHANGED_SINCE`). Not built.
+- **Shown, not offered:** message templates, notification rules, usage alerts, retention periods and languages can't be changed here yet, so they have no switch or Edit. The
+  notification rules say what the server does (`zella_notify`, `zella_claim_notification_emails`), and the page says when email sending is off (`UX-1`).
+
 **Calling, texting and emailing from the team's own device (NN-8; built 24 Dec 2026, not deployed).** Every such link in the CRM is a `ContactLink`
 (`web/src/crm/ContactLink.jsx`). It is a link only once `zella_contact_choices` (`sql/zella_contact_choices.sql`) said this customer, or this number, may be
 reached that way: the switches, then the consent record, as for sending, and also closed when another customer with the same number or address opted out. Until then, when they opted out and when the read failed, the same button is greyed out, and pressing it says why in a small popup
 above it (D-378); a failed read can be tried again there.
+
+**An opt out holds for the number and the address (D-384, NN-8; built 24 Dec 2026, not applied: `sql/zella_shared_opt_outs.sql`).** The switches and the consent record of one customer also
+close calls, texts and WhatsApp for every record of that business with the same number, and email for every one with the same address. `zella_can_contact` asks
+`zella_shared_opt_out`, so every send, claim and suggestion does; `zella_send_refused`, the last check before a provider, asks it too for the number a call really goes to, when that is on nobody's name or not the customer's own.
 
 **Calendar (REQ-CRM-08; D-376, approved and built 24 Dec 2026, not deployed; `web/src/calendar/`).** One page for every industry, from the kit's
 event calendar. Address: `/app/calendar?view=day|week|month|list&day=&who=`. Resources, Recurring visits, Check ins and Waitlist stay its links on top
@@ -5893,7 +5931,7 @@ setup and Refresh into Manage when compact or on a phone, and uses the WAI-ARIA 
 horizontal). Used by one business's page (`BusinessDetails.jsx`; `business/sections.js` keeps the groups and hints), the
 setup wizard (`CreateBusinessWizard.jsx`, steps from `wizard/groups.js` railGroups), the price list
 (`admin/PriceList.jsx`), plan detail (`admin/PlansHome.jsx`) and Industry configuration (an industry picker). The
-admin's Settings no longer uses `SettingsWorkspace` (the business CRM keeps its tree): since 20 Dec 2026 it is the
+admin's Settings no longer uses `SettingsWorkspace` (deleted 24 Dec 2026, when the CRM's Settings got its tabs, D-385): since 20 Dec 2026 it is the
 owner's UI Kit settings page, a side menu of six sections and settings cards (`web/src/settings/kit/`, owner), with no
 change to any read, write or server check. `PillTabs` and
 `PillNav` restyle the rows that were already tabs (AI and phone, Security and abuse, `adminOps.jsx` Tabs). Layout only:

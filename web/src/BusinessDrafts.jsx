@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal } from "./BusinessUI";
-import { Notice, friendly, useLoad } from "./BusinessShared";
+import { friendly, useLoad } from "./BusinessShared";
 
-// The review link and live notices ("full tonight"). Suggested messages are a tab of Messages (messages/Suggested.jsx).
+// Live notices ("full tonight"). The review link is on Settings, Communication (settings/crm/CommunicationTab.jsx). Suggested messages are a tab of Messages (messages/Suggested.jsx).
 // Every action goes through a Supabase function that checks the person's role itself.
 
 const ERRORS = {
@@ -16,45 +16,6 @@ const say = (error) => {
   const code = Object.keys(ERRORS).find((k) => (error?.message ?? "").includes(k));
   return code ? ERRORS[code] : friendly(error);
 };
-
-/* ---------- Review link (Settings) ---------- */
-export function ReviewLinkPanel({ workspace }) {
-  const canEdit = ["owner", "admin"].includes(workspace.role);
-  const { data, error, reload } = useLoad(async () => {
-    const { data: link, error: e } = await supabase.rpc("zella_get_review_link", { p_business_id: workspace.id });
-    if (e) throw e;
-    return link ?? "";
-  }, [workspace.id]);
-  const [value, setValue] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const shown = value ?? data ?? "";
-
-  async function save() {
-    setBusy(true); setMessage("");
-    const { error: e } = await supabase.rpc("zella_set_review_link", { p_business_id: workspace.id, p_url: shown });
-    setBusy(false);
-    if (e) return setMessage(say(e));
-    setValue(null); reload();
-    setMessage(shown.trim() ? "Saved. Customers get this link two days after a visit." : "Removed. Review requests stop until you add a link.");
-  }
-
-  return (
-    <section className="ba-panel">
-      <div className="ba-panel-head"><div className="ba-panel-title"><div><h2>Review link</h2><p>Where happy customers leave a review, for example your Google review page.</p></div></div></div>
-      <div className="ba-panel-body">
-        <Notice error={error} onRetry={reload} />
-        <Field label="Link" hint="Review requests are only sent when a link is saved.">
-          <input type="url" inputMode="url" placeholder="https://" value={shown} disabled={!canEdit} onChange={(e) => setValue(e.target.value)} />
-        </Field>
-        {message && <p className="ba-muted" role="status">{message}</p>}
-      </div>
-      {canEdit && (
-        <div className="ba-panel-foot"><span /><button type="button" className="ba-btn primary" onClick={save} disabled={busy || value === null}>{busy ? "Saving…" : "Save link"}</button></div>
-      )}
-    </section>
-  );
-}
 
 /* ---------- Live notices ---------- */
 const KINDS = [

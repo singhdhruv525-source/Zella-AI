@@ -31,7 +31,7 @@ const LIST = { total: 3, page: 0, size: 25, sort: "newest", unavailable: [], ind
 const PAGES = [
   { app: "crm", url: "/app", name: "crm-home", ready: ".ba-content" },
   { app: "crm", url: "/app/calls", name: "crm-calls", ready: ".ba-content" },
-  { app: "crm", url: "/app/settings/profile/info", name: "crm-settings", ready: ".zs-card" },
+  { app: "crm", url: "/app/settings/profile/info", name: "crm-settings", ready: "[data-settings] [data-slot=card]" },
   { app: "crm", url: "/app/settings/me/appearance", name: "crm-appearance", ready: ".zs-look-grid" },
   { app: "admin", url: "/", name: "admin-overview", ready: ".owner-content" },
   { app: "admin", url: "/businesses", name: "admin-businesses", ready: ".owner-content" },
