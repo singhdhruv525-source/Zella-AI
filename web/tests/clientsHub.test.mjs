@@ -125,7 +125,10 @@ test("honest states: a failed refresh keeps the list and says so, a failed first
 });
 
 test("a phone number never shows in a list, only on the person's own page", () => {
-  for (const s of [hub, cards, path]) assert.doesNotMatch(s, /formatPhone|(?<!\$)\{(p|r)\.phone\}/);
+  // (ui.phone is the small screen) the one place a list may hold a number: a Call button's link. Anything else is refused, however it is written
+  const shows = (s) => /formatPhone|(?<!\bui)\.phone\b/.test(s.replace(/href=\{`tel:\$\{[pr]\.phone\}`\}/g, ""));
+  for (const [name, s] of Object.entries({ hub, cards, path })) assert.equal(shows(s), false, name);
+  for (const bad of ["{p.phone}", "{`Call ${p.phone}`}", "title={`${r.phone}`}", "{p?.phone ?? null}", "aria-label={`tel:${p.phone}`}"]) assert.ok(shows(bad), bad);
   assert.match(page, /formatPhoneUs\(p\.phone\)/);
 });
 
@@ -180,4 +183,13 @@ test("a lead's open conversation is used only while neither texts nor emails are
   assert.equal(openTalk(r), ID); assert.equal(openTalk({}), null);
   for (const off of ["do_not_sms", "do_not_email", "do_not_contact"]) assert.equal(openTalk({ ...r, [off]: true }), null, off);
   assert.match(hub, /openTalk\(r\) \? navigate/);
+});
+
+test("one gate to a person's page, whoever opens it: Leads too (review of #1002)", () => {
+  const app = readFileSync(new URL("../src/BusinessApp.jsx", import.meta.url), "utf8");
+  assert.equal((app.match(/personHref\(base/g) ?? []).length, 1, "only openPerson goes there");
+  assert.match(app, /if \(!canGo\("customers"\)\) \{ setNotice\([^\n]*return false; \}/);
+  assert.match(app, /<ClientsSection [^\n]*onOpenPerson=\{openPerson\}/);
+  assert.doesNotMatch(hub, /personHref/, "the section never opens a person by itself");
+  assert.match(hub, /person = page === "customers" \? personIn\(place\.search\) : null/, "and an address under Leads opens none");
 });

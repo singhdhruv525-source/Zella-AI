@@ -325,8 +325,13 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     return () => clearInterval(timer);
   }, [countAttention, refreshKey]);
 
-  // someone's page opens from anywhere, at its own address (D-371)
-  const openPerson = (id) => { if (!id) return; if (canGo("customers")) navigate(personHref(base, id)); else setNotice("That page isn't available with your access. Ask an owner or admin if you need it."); };
+  // someone's page opens from anywhere, at its own address (D-371), and only through here. Answers whether it opened
+  const openPerson = (id) => {
+    if (!id) return false;
+    if (!canGo("customers")) { setNotice("That page isn't available with your access. Ask an owner or admin if you need it."); return false; }
+    navigate(personHref(base, id));
+    return true;
+  };
 
   function saved(message) {
     setModal(null);
@@ -460,7 +465,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         />
       )}
       {CLIENT_PAGES.includes(key) && (
-        <ClientsSection key={workspace.id} page={key} workspace={workspace} industry={nav.data?.industry?.slug} base={base} can={canGo} types={records.types} search={search} onSearch={setSearch} refreshKey={refreshKey} onNotice={setNotice} onChanged={countAttention}
+        <ClientsSection key={workspace.id} page={key} onOpenPerson={openPerson} workspace={workspace} industry={nav.data?.industry?.slug} base={base} can={canGo} types={records.types} search={search} onSearch={setSearch} refreshKey={refreshKey} onNotice={setNotice} onChanged={countAttention}
           onBook={canBook ? (customer) => openBooking({ customer }) : null} onAddLead={() => setModal("lead")} onTask={(about) => { setTaskAbout(about); setModal("task"); }} />
       )}
       {key === "money" && <MoneyPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}

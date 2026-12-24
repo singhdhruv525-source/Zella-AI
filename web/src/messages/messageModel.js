@@ -218,6 +218,22 @@ export function latestConsents(rows, now = Date.now()) {
   return latest;
 }
 
+// { call, sms, email }: each channel read by itself, so many records of one never push out another's opt out. Throws when a read
+// fails, or was cut short before a record that counts: a caller never takes either for "no opt out".
+const CONSENTS = 50;
+export async function readConsents(client, businessId, person, now = Date.now()) {
+  if (!person) return null;
+  const reads = await Promise.all(["call", "sms", "email"].map(async (channel) => {
+    const { data, error } = await client.from("contact_consents").select("channel, status, recorded_at, evidence").eq("business_id", businessId).eq("purpose", "transactional")
+      .eq("channel", channel).or(consentRows(person)).order("recorded_at", { ascending: false }).order("status", { ascending: false }).limit(CONSENTS);
+    if (error) throw error;
+    const latest = latestConsents(data, now);
+    if (!latest[channel] && data?.length === CONSENTS) throw new Error("The consent records were cut short.");
+    return latest;
+  }));
+  return Object.assign({}, ...reads);
+}
+
 // ---------- Consent, in words ----------
 // flags: the customer's own switches; latest: the newest consent record for the channel, or null.
 export function consentWords(channel, person, latest) {

@@ -366,6 +366,7 @@ Not found (no record anywhere).
 | [D-374](#d-374) | 24 Dec 2026 | Decided (built, not deployed) | Typed texts and emails, and the AI's own texts, get their own sender | ARCHITECTURE §18.4b; `sql/zella_typed_sends.sql` |
 | [D-375](#d-375) | 24 Dec 2026 | Decided (built, not deployed) | The Customers page uses each industry's own words, and shows regulars, birthdays and the months only where they mean something | ARCHITECTURE §18.4b; `web/src/clients/clientModel.js` |
 | [D-376](#d-376) | 24 Dec 2026 | Decided (built, not deployed) | The Calendar is one page for every industry: the week with how full each day is, then the day by person or by table, week, month and list | ARCHITECTURE §18.4b; `sql/zella_calendar_page.sql` |
+| [D-377](#d-377) | 24 Dec 2026 | Decided (built, not deployed) | An open task stays closable after its customer is erased; finishing any task needs the two step code | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 
 ## Each decision
 
@@ -2944,7 +2945,7 @@ _(24 Dec 2026; Decided; rules: UX-3, REQ-CRM-07; built, not deployed)_
 ### D-376
 
 **The Calendar (owner, 24 Dec 2026).** "ohk so now comes the claender"; the mock-up was drawn for a salon, a plumber and a restaurant and approved
-("Approve Calendar"). One page for every industry, in its own words. Asked whether Zella Voice can book in their calendar: the CRM's calendar is the
+("Approve Calendar"); the built page and its words were approved the same day ("Calendar is good"). One page for every industry, in its own words. Asked whether Zella Voice can book in their calendar: the CRM's calendar is the
 one bookings are made in; a connected Google or Outlook calendar gets the bookings and its busy times close those hours. Connecting is an integration
 (Settings, Integrations); the page works without it. Our reading, for the owner to know: canceling asks first; "anyone available" gives the booking to
 the first free person; a request whose time is taken gets another time, agreed with the customer by the team (nothing is sent to suggest one); booking
@@ -3092,3 +3093,10 @@ replaces Ava everywhere the product names its own receptionist: the CRM's menu a
 up, sign in, the Help library, the voice previews and the notices. (Lez was chosen for a few hours the same day and was never
 released.) A business that named its receptionist keeps that name, and help articles and chat questions a person has edited
 are left for the team to change. The name is kept in one place, so another change is one line and one database file.
+
+### D-377
+
+**A task stays closable after its customer is erased (owner, 24 Dec 2026, recorded from the pull request session).** Erasing a customer
+leaves their open task on the board, titled "[removed]", with none of their words. The team can still complete or dismiss it;
+refusing would leave it there for good. Nothing else about it can be changed. Completing or dismissing any task needs the two
+step code, like every other change to one (`zella_complete_task`).

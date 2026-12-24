@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { messagesWaiting } from "../src/home/homeReads.js";
 import { notThereYet, readOldList } from "../src/messages/oldList.js";
 import { receptionistName } from "../src/receptionistName.js";
-import { goesAt, sentWords, answering, clearDraft, consentRows, consentWords, latestConsents, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
+import { goesAt, sentWords, answering, clearDraft, consentRows, consentWords, latestConsents, readConsents, deliveryOf, draftKey, isUnread, listName, listTime, mergeMessages, messageTime, needsPerson, ownWords, openRow, pageTab, lengthHint, readDraft, rowBadge, textParts, saveDraft, sendDraft, sendOutcome, threadItems, sendWords, tabPage, tabsFor } from "../src/messages/messageModel.js";
 
 const keys = (role, over = {}) => tabsFor({ role, ...over }).map((t) => t.key);
 
@@ -288,4 +288,21 @@ test("whose consent records: the customer's own, and their number's and address'
   assert.equal(consentRows({ id: "c1", phone: "+1 (555) 555-0101", email: "Ana@Example.com" }), 'customer_id.eq.c1,phone_digits.eq.5555550101,email_lower.eq."ana@example.com"');
   assert.equal(consentRows({ id: "c1", phone: "", email: null }), "customer_id.eq.c1");
   assert.equal(consentRows({ id: "c1", email: 'a"b\\,c@example.com' }), 'customer_id.eq.c1,email_lower.eq."a\\"b\\\\,c@example.com"', "an address can't end the filter early");
+});
+
+test("each channel's consent is read by itself, so records of one never hide another's opt out; a read cut short is never a yes", async () => {
+  const row = (channel, status, day, more) => ({ channel, status, recorded_at: new Date(Date.UTC(2026, 0, day)).toISOString(), evidence: {}, ...more });
+  // the tables' own answer, made up: what was asked for, newest first, at most the limit
+  const client = (rows, error = null) => ({ from: () => { const eq = {}; let max = Infinity; const order = []; const b = {
+    select: () => b, or: () => b, eq: (k, v) => { eq[k] = v; return b; }, in: (k, v) => { eq[k] = v; return b; }, order: (k, o) => { order.push([k, o.ascending]); return b; }, limit: (n) => { max = n; return b; },
+    then: (ok, no) => Promise.resolve({ error, data: error ? null : rows.filter((r) => [eq.channel].flat().includes(r.channel)).sort((x, y) => { for (const [k] of order) { if (x[k] !== y[k]) return x[k] < y[k] ? 1 : -1; } return 0; }).slice(0, max) }).then(ok, no) }; return b; } });
+  const read = (rows, error) => readConsents(client(rows, error), "b1", { id: "c1", phone: "+15555550101" }, Date.UTC(2026, 11, 24));
+  const calls = Array.from({ length: 300 }, (_, i) => row("call", "opted_in", 10 + (i % 300)));
+  assert.deepEqual(await read([row("sms", "opted_out", 1), ...calls]), { call: "opted_in", sms: "opted_out" });
+  assert.deepEqual(await read([]), {});
+  assert.equal((await read([row("sms", "opted_in", 5), row("sms", "opted_out", 5)])).sms, "opted_out", "the same moment");
+  const later = Array.from({ length: 300 }, (_, i) => row("sms", "opted_in", 400 + i));   // all dated in the future: none counts, and older ones weren't read
+  await assert.rejects(read([row("sms", "opted_out", 1), ...later]), /cut short/);
+  await assert.rejects(read([], new Error("down")), /down/);
+  assert.equal(await readConsents(client([]), "b1", null), null);
 });
