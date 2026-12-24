@@ -6,7 +6,7 @@ import { formatInstant } from "../lib/time";
 import { resourceRefusal, scheduleError } from "../schedulingLogic";
 import { supabase } from "../supabase";
 
-export const TAKEN = "That time overlaps another booking, or the gap kept between bookings. Choose another time.";
+export const TAKEN = "This time overlaps another booking or its buffer time. Choose another time.";
 const NOT_CHECKED = "Couldn't check for blocked times, so nothing was saved. Try again.";
 
 // { refused }: can't be. { ask }: they may still say yes.
@@ -26,8 +26,8 @@ function sayTaken(error, overlap) {
     if (/table/.test(detail)) return { refused: explain(error) };
     return overlap ? { ask: `${TAKEN.split(". ")[0]}.`, taken: true } : { refused: TAKEN };
   }
-  if (/RECORD_OTHER_CUSTOMER/.test(text)) return { refused: "That record belongs to someone else. Choose theirs, or change the person." };
-  if (/BAD_RECORD/.test(text)) return { refused: "That record can't be booked for. Choose another, or none." };
+  if (/RECORD_OTHER_CUSTOMER/.test(text)) return { refused: "This record belongs to another person. Choose a different record." };
+  if (/BAD_RECORD/.test(text)) return { refused: "This record can't be used for a booking. Choose a different record." };
   return { refused: /PARTY_SIZE_REQUIRED/.test(text) ? explain(error) : friendly(error) };
 }
 

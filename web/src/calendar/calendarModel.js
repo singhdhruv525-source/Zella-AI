@@ -1,4 +1,4 @@
-// What the Calendar shows and says. Pure: tests/calendarHub.test.mjs. The figures and open times come from sql/zella_calendar.sql.
+// What the Calendar shows and says. Pure: tests/calendarHub.test.mjs. The figures and open times come from sql/zella_calendar_page.sql.
 import { dayRange, formatDay, formatLongDate, formatTime, todayInput, zonedDateTime } from "../businessTime.js";
 import { addDays, nameOr } from "../home/homeReads.js";
 import { bookingFields, todayConfig } from "../todayConfig.js";
@@ -76,7 +76,7 @@ export function stateOf(b, arrived = "Arrived") {
   if (b.status === "no_show") return ["cancelled", "No show", "danger"];
   if (b.status === "completed") return ["done", "Completed", "neutral"];
   if (b.booking_state === "requested") return ["request", "Requested", "warning"];
-  if (b.booking_state === "tentative") return ["request", b.planned ? "Planned" : "Held", "warning"];
+  if (b.booking_state === "tentative") return ["request", b.planned ? "Planned" : "On hold", "warning"];
   if (b.checked_in_at) return ["arrived", arrived, "success"];
   return b.status === "confirmed" ? ["booked", "Confirmed", "info"] : ["booked", "Booked", "info"];
 }
@@ -95,7 +95,7 @@ export function aboutOf(b, industry, guests) {
   return [personOf(b) ? b.appointment_type || b.title : b.appointment_type, keys.includes("party_size") && b.party_size && `${b.party_size} ${b.party_size === 1 ? guests.one : guests.many}`, ...(b.resources ?? [])].filter(Boolean).join(", ");
 }
 export const showsPlace = (industry) => bookingFields(industry, "").some(([, k]) => k === "address");
-export const asked = (how) => ({ call: "Asked on a call", website: "Asked on your website", text: "Asked by text" })[how] ?? "Asked for this time";
+export const asked = (how) => ({ call: "Requested by phone", website: "Requested online", text: "Requested by text" })[how] ?? "Booking request";
 
 // ---------- The board ----------
 // bookings at the same time stand side by side
@@ -122,7 +122,7 @@ export function offHours(member, day, from, to) {
   const w = worksOn(member, day);
   if (!w) return [[from, to, day.closed ? day.label || "Closed" : "Day off"]];
   if (w.unknown) return [];
-  return [w.from > from && [from, Math.min(w.from, to), member ? `Starts at ${clockWords(clockOf(w.from))}` : `Opens at ${clockWords(clockOf(w.from))}`], w.rest && w.rest[1] > w.rest[0] && [Math.max(from, w.rest[0]), Math.min(to, w.rest[1]), "Break"], w.to < to && [Math.max(from, w.to), to, member ? `Finished at ${clockWords(clockOf(w.to))}` : `Closed at ${clockWords(clockOf(w.to))}`]].filter((x) => x && x[1] > x[0]);
+  return [w.from > from && [from, Math.min(w.from, to), member ? `Starts at ${clockWords(clockOf(w.from))}` : `Opens at ${clockWords(clockOf(w.from))}`], w.rest && w.rest[1] > w.rest[0] && [Math.max(from, w.rest[0]), Math.min(to, w.rest[1]), "Break"], w.to < to && [Math.max(from, w.to), to, member ? `Ends at ${clockWords(clockOf(w.to))}` : `Closes at ${clockWords(clockOf(w.to))}`]].filter((x) => x && x[1] > x[0]);
 }
 export const workWords = (member, day) => { const w = worksOn(member, day); return !w ? (day.closed ? "Closed" : "Day off") : w.unknown ? "" : `${clockWords(clockOf(w.from))} to ${w.to === 1440 ? "midnight" : clockWords(clockOf(w.to))}`; };
 // the hours on the board: the working day, stretched to whatever is booked outside it
@@ -133,7 +133,8 @@ export function hoursShown(days, staff, bookings, tz) {
   for (const b of bookings) { const d = todayInput(tz, new Date(b.start_time)); from = Math.min(from, minuteOf(b.start_time, d, tz)); to = Math.max(to, minuteOf(b.end_time, d, tz) || 1440); }
   return [Math.floor(from / 60) * 60, Math.min(1440, Math.ceil(to / 60) * 60)];
 }
-export const blockFor = (block, staffId) => (!block.staff_id && !block.resource_id) || (Boolean(block.staff_id) && block.staff_id === staffId);
+export const forAll = (b) => !b.staff_id && !b.resource_id && !b.table_id;
+export const blockFor = (block, staffId) => forAll(block) || (Boolean(block.staff_id) && block.staff_id === staffId);
 export const blockWords = (b) => (b.from_calendar ? `Busy in ${b.from_calendar === "outlook" ? "Outlook" : "Google"}` : b.title);
 // what a drop means: the column's person or day, on the quarter hour, kept inside the board
 export const dropAt = (y, grab, length, [from, to]) => Math.min(Math.max(Math.round((from + (y / HOUR) * 60 - grab) / SNAP) * SNAP, from), Math.max(from, to - length));
@@ -163,7 +164,7 @@ export const count = (n, one, many) => `${n.toLocaleString("en-US")} ${n === 1 ?
 export function sumWords(bookings, openings, { words, guests, past }) {
   const live = bookings.filter(isLive), n = count(live.length, words.one, words.many);
   if (guests) return `${n}, ${count(live.reduce((s, b) => s + (b.party_size ?? 0), 0), guests.one, guests.many)}`;
-  return openings && !past ? `${n}, ${openings.length ? count(openings.length, "open time", "open times") : "no open times"}` : n;
+  return openings && !past ? `${n}, ${openings.length ? count(openings.length, "available time", "available times") : "no availability"}` : n;
 }
 export const loadWords = (d) => (d.closed && !d.booked ? (d.label || "Closed") : `${d.booked.toLocaleString("en-US")} booked`);
 

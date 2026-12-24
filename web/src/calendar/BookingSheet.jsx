@@ -42,17 +42,17 @@ function When({ workspace, b, staff, tables, term, overlap, asked, onDone, onClo
     const start = zonedDateTime(day, time, tz), end = new Date(start.getTime() + minutes * 60000), free = times.data?.find((t) => t.at === start.toISOString()), fine = agreed || (yes && !said?.taken);
     setBusy(true); setAgreed(fine);
     let res;
-    if (asked) { const { error } = await supabase.rpc("zella_confirm_requested_appointment", { p_appointment_id: b.id, p_start: start.toISOString(), p_duration_minutes: minutes, p_staff_id: who || null }); res = error ? { refused: /SLOT_TAKEN/.test(error.message) ? "This time isn't open. Choose another time." : explain(error) } : { id: b.id }; }
+    if (asked) { const { error } = await supabase.rpc("zella_confirm_requested_appointment", { p_appointment_id: b.id, p_start: start.toISOString(), p_duration_minutes: minutes, p_staff_id: who || null }); res = error ? { refused: /SLOT_TAKEN/.test(error.message) ? "This time isn't available. Choose another time." : explain(error) } : { id: b.id }; }
     else res = await moveBooking({ workspace, staff, booking: b, start, end, staffId: who || (b.staff_id ? "" : free?.staff[0]?.[0] ?? ""), yes: fine, over: yes && Boolean(said?.taken), overlap });
     setBusy(false);
     if (!res.id) { setYes(false); return setSaid(res); }
-    onDone(`${asked ? "Booked for" : "Moved to"} ${formatDay(start, tz)}, ${formatTime(start, tz)}.`);
+    onDone(`${asked ? "Booked for" : "Rescheduled to"} ${formatDay(start, tz)}, ${formatTime(start, tz)}.`);
   }
   return (
-    <Panel title={asked ? "Choose another time" : "Reschedule"} description={`${nameOf(b)}, now ${longWords(b, tz)}`} busy={busy} onClose={onClose} footer={<><Button type="submit" form={id} disabled={busy || !time || (Boolean(said?.ask) && !yes)}>{busy ? "Saving…" : asked ? "Book this time" : "Move"}</Button><Button variant="outline" disabled={busy} onClick={onClose}>Back</Button></>}>
+    <Panel title={asked ? "Choose a new time" : "Reschedule"} description={`${nameOf(b)}, now ${longWords(b, tz)}`} busy={busy} onClose={onClose} footer={<><Button type="submit" form={id} disabled={busy || !time || (Boolean(said?.ask) && !yes)}>{busy ? "Saving…" : asked ? "Confirm booking" : "Reschedule"}</Button><Button variant="outline" disabled={busy} onClick={onClose}>Back</Button></>}>
       <form id={id} onSubmit={save} className="tw:flex tw:flex-col tw:gap-4">
-        <Field id={`${id}d`} label="Day"><Input id={`${id}d`} type="date" min={todayInput(tz)} value={day} onChange={(e) => { change(setDay)(e.target.value); if (!custom) setTime(""); }} className={H} /></Field>
-        {staff.length > 0 && !tables.length && <Field id={`${id}s`} label={term("staff")}><NativeSelect id={`${id}s`} className={H} value={who} onChange={(e) => { change(setWho)(e.target.value); if (!custom) setTime(""); }}><NativeSelectOption value="">Anyone available</NativeSelectOption>{staff.map((m) => <NativeSelectOption key={m.id} value={m.id}>{m.name}</NativeSelectOption>)}</NativeSelect></Field>}
+        <Field id={`${id}d`} label="Date"><Input id={`${id}d`} type="date" min={todayInput(tz)} value={day} onChange={(e) => { change(setDay)(e.target.value); if (!custom) setTime(""); }} className={H} /></Field>
+        {staff.length > 0 && !tables.length && <Field id={`${id}s`} label={term("staff")}><NativeSelect id={`${id}s`} className={H} value={who} onChange={(e) => { change(setWho)(e.target.value); if (!custom) setTime(""); }}><NativeSelectOption value="">Any available</NativeSelectOption>{staff.map((m) => <NativeSelectOption key={m.id} value={m.id}>{m.name}</NativeSelectOption>)}</NativeSelect></Field>}
         <TimeChoice times={times} tz={tz} value={time} onPick={change(setTime)} custom={custom || (!times.loading && !times.error && times.data === null)} onCustom={setCustom} />
         <AskFirst said={said} yes={yes} onYes={setYes} verb={asked ? "booked" : "moved"} />
       </form>
@@ -63,7 +63,7 @@ function When({ workspace, b, staff, tables, term, overlap, asked, onDone, onClo
 // Rescheduling from another page (Home, Check ins): the same panel, with the team and the tables read first
 export function Reschedule({ workspace, can = () => false, booking, person, onClose, onSaved }) {
   const lists = useBookingLists(workspace, can);
-  if (!lists.data) return <Panel title="Reschedule" onClose={onClose}>{lists.error ? <StateView state="error" title="Your team didn't load" detail={lists.error} onRetry={lists.reload} retrying={lists.loading} /> : <StateView state="loading" rows={4} />}</Panel>;
+  if (!lists.data) return <Panel title="Reschedule" onClose={onClose}>{lists.error ? <StateView state="error" title="Staff didn't load" detail={lists.error} onRetry={lists.reload} retrying={lists.loading} /> : <StateView state="loading" rows={4} />}</Panel>;
   return <When workspace={workspace} b={{ ...booking, first_name: person?.first_name, last_name: person?.last_name, company_name: person?.company_name }} staff={lists.data.staff} tables={lists.data.tables} term={makeTerm(workspace)} onDone={onSaved} onClose={onClose} />;
 }
 
@@ -92,7 +92,7 @@ function Edit({ row, workspace, industry, staff, term, onDone, onClose }) {
         {fields.party_size && <Field id={`${id}g`} label={fields.party_size}><Input id={`${id}g`} type="number" min="1" max="500" value={f.party_size} onChange={set("party_size")} className={H} /></Field>}
         {place && <Field id={`${id}p`} label={place}><Input id={`${id}p`} value={f.location} maxLength={200} onChange={set("location")} className={H} /></Field>}
         <Field id={`${id}n`} label="Notes"><Textarea id={`${id}n`} rows={3} value={f.description} maxLength={2000} onChange={set("description")} /></Field>
-        <Field id={`${id}i`} label="Team note" hint="Only your team sees this."><Textarea id={`${id}i`} rows={2} value={f.internal_notes} maxLength={2000} onChange={set("internal_notes")} /></Field>
+        <Field id={`${id}i`} label="Internal note" hint="Visible to your team only."><Textarea id={`${id}i`} rows={2} value={f.internal_notes} maxLength={2000} onChange={set("internal_notes")} /></Field>
         {problem && <Notice tone="warning" icon="error" role="alert" title="Not saved">{problem}</Notice>}
       </form>
     </Panel>
@@ -107,7 +107,7 @@ export function BookingSheet({ workspace, industry, b, staff, tables, stopped, o
   const load = useLoad(async () => {
     const { data: row, error } = await supabase.from("appointments").select("*").eq("business_id", workspace.id).eq("id", b.id).maybeSingle();
     if (error) throw error;
-    if (!row) throw new Error("This booking isn't on your calendar any more.");
+    if (!row) throw new Error("This booking no longer exists.");
     const person = row.customer_id ? supabase.from("customers").select("id, first_name, last_name, company_name, phone, email, address, do_not_contact, do_not_call, do_not_sms, do_not_email").eq("business_id", workspace.id).eq("id", row.customer_id).maybeSingle() : { data: null };
     const about = [row.record_id, row.record_suggested_id].filter(Boolean);
     const [who, code, records, call] = await Promise.all([person, supabase.from("appointment_confirmation_codes").select("code").eq("appointment_id", b.id).limit(1), about.length ? supabase.from("crm_records").select("id, title").eq("business_id", workspace.id).in("id", about) : { data: [] },
@@ -133,7 +133,7 @@ export function BookingSheet({ workspace, industry, b, staff, tables, stopped, o
     let error;
     try { ({ error } = await work()); } catch (e) { error = e; }
     setBusy("");
-    if (error) { setProblem(error.message === "NOT_CHANGED" ? "Someone changed it meanwhile. Nothing was saved." : /SLOT_TAKEN/.test(error.message ?? "") ? "This time isn't open any more. Choose another time." : explain(error)); load.reload(); return; }
+    if (error) { setProblem(error.message === "NOT_CHANGED" ? "This booking was updated by someone else. Nothing was saved." : /SLOT_TAKEN/.test(error.message ?? "") ? "This time is no longer available. Choose another time." : explain(error)); load.reload(); return; }
     done(typeof words === "function" ? await words() : words);
   }
   const put = (values, only = (q) => q) => only(supabase.from("appointments").update({ ...values, updated_at: new Date().toISOString() }).eq("business_id", workspace.id).eq("id", b.id));
@@ -145,8 +145,8 @@ export function BookingSheet({ workspace, industry, b, staff, tables, stopped, o
   const person = d?.person, tableNames = tables.filter((t) => live.table_ids?.includes(t.id)).map((t) => t.name).join(", ");
   const values = { party_size: live.party_size && String(live.party_size), type: live.appointment_type !== live.title && live.appointment_type, location: tableNames || live.location, address: live.location || person?.address, notes: row?.description };
   const about = row?.record_id ?? row?.record_suggested_id;
-  const history = !row ? [] : [[row.created_at, b.by_ai ? `Booked by ${receptionist}` : "Booked"], row.original_start_time && [row.rescheduled_at, `Moved from ${formatDay(row.original_start_time, tz)}, ${formatTime(row.original_start_time, tz)}`], row.checked_in_at && [row.checked_in_at, cfg.arrived], row.cancelled_at && [row.cancelled_at, row.cancel_reason ? `Canceled: ${row.cancel_reason}` : "Canceled"], row.status === "completed" && [row.updated_at, "Completed"], row.status === "no_show" && [row.updated_at, "No show"]].filter((x) => x && x[0]).sort((x, y) => new Date(x[0]) - new Date(y[0]));
-  const main = !canEdit || !row ? null : asked ? <><Button disabled={Boolean(busy)} onClick={approve}>{busy === "approve" ? "Booking…" : "Approve"}</Button><Button variant="outline" disabled={Boolean(busy)} onClick={() => setMode("when")}>Another time</Button></>
+  const history = !row ? [] : [[row.created_at, b.by_ai ? `Booked by ${receptionist}` : "Booked"], row.original_start_time && [row.rescheduled_at, `Rescheduled from ${formatDay(row.original_start_time, tz)}, ${formatTime(row.original_start_time, tz)}`], row.checked_in_at && [row.checked_in_at, cfg.arrived], row.cancelled_at && [row.cancelled_at, row.cancel_reason ? `Canceled: ${row.cancel_reason}` : "Canceled"], row.status === "completed" && [row.updated_at, "Completed"], row.status === "no_show" && [row.updated_at, "No show"]].filter((x) => x && x[0]).sort((x, y) => new Date(x[0]) - new Date(y[0]));
+  const main = !canEdit || !row ? null : asked ? <><Button disabled={Boolean(busy)} onClick={approve}>{busy === "approve" ? "Booking…" : "Approve"}</Button><Button variant="outline" disabled={Boolean(busy)} onClick={() => setMode("when")}>Choose a new time</Button></>
     : planned && movable ? <><Button disabled={Boolean(busy)} onClick={() => run("confirm", () => changed(put({ booking_state: "confirmed", status: "confirmed" }, (q) => q.eq("booking_state", "tentative").in("status", ["scheduled", "confirmed"]))), "Confirmed.")}>Confirm</Button><Button variant="outline" disabled={Boolean(busy)} onClick={() => setMode("when")}>Reschedule</Button></>
     : movable && arrived ? <><Button disabled={Boolean(busy)} onClick={() => run("done", () => changed(put({ status: "completed" })), "Completed.")}><Icon name="task_alt" size="sm" />Mark as completed</Button><Button variant="outline" disabled={Boolean(busy)} onClick={() => run("undo", () => setCheckIn(b.id, false), "Undone.")}>Undo {cfg.arrived.toLowerCase()}</Button></>
     : movable ? <><Button disabled={Boolean(busy)} onClick={() => run("in", () => setCheckIn(b.id, true), `Marked as ${cfg.arrived.toLowerCase()}.`)}><Icon name="how_to_reg" size="sm" />Mark as {cfg.arrived.toLowerCase()}</Button><Button variant="outline" disabled={Boolean(busy)} onClick={() => setMode("when")}>Reschedule</Button></>
@@ -155,11 +155,11 @@ export function BookingSheet({ workspace, industry, b, staff, tables, stopped, o
     <>
       <Panel title={nameOf(live)} description={`${personOf(b) ? `${live.title}, ` : ""}${longWords(live, tz)}${yourTime(live.start_time, tz) ? ` (${yourTime(live.start_time, tz)})` : ""}`} busy={Boolean(busy)} onClose={onClose} footer={main}>
         {load.error && !d ? <StateView state="error" title="This booking didn't load" detail={load.error} onRetry={load.reload} retrying={load.loading} /> : !d ? <StateView state="loading" rows={5} /> : <>
-          <div className="tw:flex tw:flex-wrap tw:gap-2"><StatusBadge tone={tone}>{state}</StatusBadge>{b.by_ai && <StatusBadge>Booked by {receptionist}</StatusBadge>}{b.synced && <StatusBadge tone="success">In your connected calendar</StatusBadge>}</div>
+          <div className="tw:flex tw:flex-wrap tw:gap-2"><StatusBadge tone={tone}>{state}</StatusBadge>{b.by_ai && <StatusBadge>Booked by {receptionist}</StatusBadge>}{b.synced && <StatusBadge tone="success">Synced to calendar</StatusBadge>}</div>
           {problem && <Notice tone="warning" icon="error" role="alert" title="Not saved">{problem}</Notice>}
-          {row.conflict_note && <Notice tone="warning" icon="warning" title="Needs rearranging">{row.conflict_note}</Notice>}
-          {held && <Notice tone="warning" icon="hourglass_top" title="Held, not confirmed">{row.hold_expires_at ? `Held until ${formatTime(row.hold_expires_at, tz)}.` : "Waiting for an answer."}</Notice>}
-          {planned && movable && <Notice tone="info" icon="repeat" title="Planned">From a repeat. It holds the time. Nothing has been sent to them.</Notice>}
+          {row.conflict_note && <Notice tone="warning" icon="warning" title="Scheduling conflict">{row.conflict_note}</Notice>}
+          {held && <Notice tone="warning" icon="hourglass_top" title="Not confirmed">{row.hold_expires_at ? `On hold until ${formatTime(row.hold_expires_at, tz)}.` : "Awaiting confirmation."}</Notice>}
+          {planned && movable && <Notice tone="info" icon="repeat" title="Planned">Created by a recurring schedule. The time is reserved. No message has been sent.</Notice>}
           {person && <div className="tw:grid tw:grid-cols-3 tw:gap-2">
             {canCall(person) && <Button asChild variant="outline"><a href={`tel:${person.phone}`}><Icon name="call" size="sm" />Call</a></Button>}
             {can("inbox") && canEdit && canWrite(person) && <Button variant="outline" onClick={() => onWrite(person.id)}><Icon name="sms" size="sm" />Message</Button>}
@@ -167,27 +167,27 @@ export function BookingSheet({ workspace, industry, b, staff, tables, stopped, o
           <dl className="tw:m-0 tw:grid tw:grid-cols-2 tw:gap-4">
             {(staff.length > 0 && cfg.staffColumn) && <Fact icon="badge" label={term("staff")}>{live.staff_id ? staff.find((m) => m.id === live.staff_id)?.name ?? "Former team member" : "Unassigned"}</Fact>}
             {bookingFields(industry, term("staff")).filter(([, k]) => k !== "staff" && k !== "notes").map(([l, k]) => <Fact key={k} icon={ICONS[k]} label={l}>{values[k]}</Fact>)}
-            <Fact icon="meeting_room" label="Room or equipment">{(b.resources ?? []).join(", ")}</Fact>{b.repeats && <Fact icon="repeat" label="Repeat">Yes</Fact>}
+            <Fact icon="meeting_room" label="Room or equipment">{(b.resources ?? []).join(", ")}</Fact>{b.repeats && <Fact icon="repeat" label="Repeats">Yes</Fact>}
             <Fact icon="call" label="Phone">{person?.phone && formatPhoneUs(person.phone)}</Fact><Fact icon="key" label="Confirmation code">{d.code}</Fact>
-            {about && <Fact icon="folder" label={row.record_id ? "For" : "For, not confirmed"}>{d.titles[about] ?? "Linked record"}</Fact>}
+            {about && <Fact icon="folder" label={row.record_id ? "Related record" : "Related record, not confirmed"}>{d.titles[about] ?? "Linked record"}</Fact>}
           </dl>
-          {values.notes && <Fact icon="sticky_note_2" label="Notes">{values.notes}</Fact>}{row.internal_notes && <Fact icon="lock" label="Team note">{row.internal_notes}</Fact>}
+          {values.notes && <Fact icon="sticky_note_2" label="Notes">{values.notes}</Fact>}{row.internal_notes && <Fact icon="lock" label="Internal note">{row.internal_notes}</Fact>}
           {canEdit && row.customer_id && !asked && (mode === "for" ? (choices.error ? <p role="alert" className="tw:m-0 tw:text-sm">Their records didn't load. <Button variant="link" onClick={choices.reload}>Try again</Button></p> : !choices.data ? <p className={`tw:m-0 ${SMALL}`}>Loading…</p> : !choices.data.length ? <p className={`tw:m-0 ${SMALL}`}>No records to choose from.</p>
-            : <Field id="b-for" label="For"><NativeSelect id="b-for" className={H} disabled={Boolean(busy)} value={row.record_id ?? ""} onChange={(e) => run("for", () => supabase.rpc("zella_set_appointment_record", { p_appointment_id: b.id, p_record_id: e.target.value || null }), "Saved.")}><NativeSelectOption value="">Not specified</NativeSelectOption>{choices.data.map((r) => <NativeSelectOption key={r.id} value={r.id}>{r.title}</NativeSelectOption>)}</NativeSelect></Field>)
+            : <Field id="b-for" label="Related record"><NativeSelect id="b-for" className={H} disabled={Boolean(busy)} value={row.record_id ?? ""} onChange={(e) => run("for", () => supabase.rpc("zella_set_appointment_record", { p_appointment_id: b.id, p_record_id: e.target.value || null }), "Saved.")}><NativeSelectOption value="">Not specified</NativeSelectOption>{choices.data.map((r) => <NativeSelectOption key={r.id} value={r.id}>{r.title}</NativeSelectOption>)}</NativeSelect></Field>)
             : about && !row.record_id && <div className="tw:flex tw:flex-wrap tw:gap-2"><Button variant="outline" disabled={Boolean(busy)} onClick={() => run("for", () => supabase.rpc("zella_confirm_appointment_record", { p_appointment_id: b.id }), "Confirmed.")}>Confirm {d.titles[about] ?? "this record"}</Button><Button variant="ghost" onClick={() => setMode("for")}>Change</Button></div>)}
           <section aria-label="Messages" className="tw:flex tw:flex-col tw:gap-3 tw:border-t tw:border-border tw:pt-4"><h3 className="tw:m-0 tw:text-sm tw:font-semibold">Messages</h3><BookingMessages workspace={workspace} appt={row} tz={tz} term={term} /></section>
           <section aria-label="History" className="tw:flex tw:flex-col tw:gap-3 tw:border-t tw:border-border tw:pt-4"><h3 className="tw:m-0 tw:text-sm tw:font-semibold">History</h3>
-            <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">{history.map(([at, words], i) => <li key={words} className="tw:flex tw:items-center tw:gap-3 tw:text-sm"><Icon name="history" size="sm" /><span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:break-words">{words}</span><span className={SMALL}>{whenWords(at, tz)}</span></span>{i === 0 && b.by_ai && d.call && <Button variant="ghost" onClick={() => onGoCall(d.call.id)}>Open call</Button>}</li>)}</ul></section>
+            <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-3 tw:p-0">{history.map(([at, words], i) => <li key={words} className="tw:flex tw:items-center tw:gap-3 tw:text-sm"><Icon name="history" size="sm" /><span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:break-words">{words}</span><span className={SMALL}>{whenWords(at, tz)}</span></span>{i === 0 && b.by_ai && d.call && <Button variant="ghost" onClick={() => onGoCall(d.call.id)}>View call</Button>}</li>)}</ul></section>
           {canEdit ? <div className="tw:flex tw:flex-wrap tw:gap-2 tw:border-t tw:border-border tw:pt-3">
             {!asked && <Button variant="ghost" disabled={Boolean(busy)} onClick={() => setMode("edit")}>Edit details</Button>}
             {row.customer_id && !asked && !about && mode !== "for" && <Button variant="ghost" onClick={() => setMode("for")}>Link a record</Button>}
             {movable && !planned && !held && live.status === "scheduled" && <Button variant="ghost" disabled={Boolean(busy)} onClick={() => run("yes", () => changed(put({ status: "confirmed" })), "Confirmed.")}>Mark as confirmed</Button>}
             {movable && !arrived && started && <><Button variant="ghost" disabled={Boolean(busy)} onClick={() => run("done", () => changed(put({ status: "completed" })), "Completed.")}>Mark as completed</Button><Button variant="ghost" disabled={Boolean(busy)} onClick={() => run("none", () => changed(put({ status: "no_show" })), () => noShowNotice(b.id, nameOf(live), tz))}>Mark as no show</Button></>}
             {(movable || asked) && <Button variant="ghost" className="tw:text-[var(--zella-danger)]" disabled={Boolean(busy)} onClick={() => setMode("cancel")}>{asked ? "Decline" : `Cancel ${one}`}</Button>}</div>
-            : <p className={`tw:m-0 ${SMALL}`}>{stopped ? PAYMENT_STOP_READ_ONLY : "You can view this, but not change it."}</p>}
+            : <p className={`tw:m-0 ${SMALL}`}>{stopped ? PAYMENT_STOP_READ_ONLY : "You have view only access."}</p>}
         </>}
       </Panel>
-      {mode === "cancel" && <Ask title={asked ? "Decline this request?" : `Cancel this ${one}?`} yes={asked ? "Decline" : `Cancel ${one}`} no="Keep it" onNo={() => setMode("")} onYes={cancel}>{asked ? "The request closes. Tell them yourself, or message them." : `${nameOf(live)}, ${longWords(live, tz)}. The time opens again.`}</Ask>}
+      {mode === "cancel" && <Ask title={asked ? "Decline this request?" : `Cancel this ${one}?`} yes={asked ? "Decline" : `Cancel ${one}`} no="Go back" onNo={() => setMode("")} onYes={cancel}>{asked ? "The request will be closed. No message is sent." : `${nameOf(live)}, ${longWords(live, tz)}. The time becomes available again.`}</Ask>}
     </>
   );
 }

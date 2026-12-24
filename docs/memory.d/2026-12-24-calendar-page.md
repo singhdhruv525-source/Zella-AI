@@ -8,3 +8,7 @@
 - **Lesson:** removing dead styles by class name also hits shared `:is(...)` lists: only the dead name leaves the list.
 - Proved locally with made up data in a browser (salon, plumber, restaurant; owner and viewer; before the database file) and by the web tests. Not run
   against staging, a real Google or Outlook calendar, or a real text.
+- **On the real functions:** a browser drove the built page on an isolated copy with `zella_calendar_page.sql`, row security on, reading and writing: a
+  drag, a refused drag, a booking with a repeat, an approval, an arrival, a move, a viewer, and a restaurant seated by the database. It found what
+  made up answers couldn't: a press in a long available time landed on the wrong hour.
+- **Words (owner, 24 Dec):** "ageain youre using words like length?" The Calendar's words were gone through and the list in `docs/WRITING.md` grew.

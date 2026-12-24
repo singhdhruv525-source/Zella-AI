@@ -55,13 +55,13 @@ export function useOpenTimes({ workspace, day, minutes, staffId, tables, party, 
 export function TimeChoice({ times, tz, value, onPick, custom, onCustom }) {
   const id = useId(), clock = (at) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at));
   return (
-    <fieldset className="tw:m-0 tw:flex tw:min-w-0 tw:flex-col tw:gap-2 tw:border-0 tw:p-0"><legend className="tw:p-0 tw:pb-2 tw:text-sm tw:font-medium">{custom ? "Time" : "Open times"}</legend>
+    <fieldset className="tw:m-0 tw:flex tw:min-w-0 tw:flex-col tw:gap-2 tw:border-0 tw:p-0"><legend className="tw:p-0 tw:pb-2 tw:text-sm tw:font-medium">{custom ? "Start time" : "Available times"}</legend>
       {custom ? <div className={FIELD}><Label htmlFor={id} className="tw:sr-only">Start time</Label><Input id={id} type="time" value={value} onChange={(e) => onPick(e.target.value)} className={H} /></div>
-        : times.error ? <p role="alert" className="tw:m-0 tw:text-sm">The open times didn't load. <Button type="button" variant="link" onClick={times.reload}>Try again</Button></p>
-        : !times.data ? <p role="status" className={`tw:m-0 ${SMALL}`}>{times.loading ? "Loading open times…" : "Enter a time."}</p>
+        : times.error ? <p role="alert" className="tw:m-0 tw:text-sm">Available times didn't load. <Button type="button" variant="link" onClick={times.reload}>Try again</Button></p>
+        : !times.data ? <p role="status" className={`tw:m-0 ${SMALL}`}>{times.loading ? "Loading available times…" : "Enter a time."}</p>
         : times.data.length ? <div aria-busy={times.loading} className="tw:grid tw:max-h-64 tw:grid-cols-3 tw:gap-2 tw:overflow-y-auto tw:p-0.5">{times.data.map((t) => <Button key={t.at} type="button" variant={clock(t.at) === value ? "default" : "outline"} aria-pressed={clock(t.at) === value} onClick={() => onPick(clock(t.at))}>{formatTime(t.at, tz)}</Button>)}</div>
-        : <p role="status" className="tw:m-0 tw:text-sm tw:text-muted-foreground">No open times this day. Choose another day.</p>}
-      <Button type="button" variant="ghost" className="tw:self-start" onClick={() => { onPick(""); onCustom(!custom); }}>{custom ? "Show open times" : "Enter another time"}</Button>
+        : <p role="status" className="tw:m-0 tw:text-sm tw:text-muted-foreground">No availability on this date. Choose another date.</p>}
+      <Button type="button" variant="ghost" className="tw:self-start" onClick={() => { onPick(""); onCustom(!custom); }}>{custom ? "Show available times" : "Enter a custom time"}</Button>
     </fieldset>
   );
 }
@@ -81,16 +81,16 @@ function PersonChoice({ workspace, term, value, onChange }) {
   if (value) return <div className="tw:flex tw:items-center tw:justify-between tw:gap-2"><div className="tw:min-w-0"><p className={`tw:m-0 ${SMALL}`}>{term("customer")}</p><p className="tw:m-0 tw:truncate tw:font-semibold">{personName(value) ?? value.company_name ?? "No name yet"}</p></div><Button type="button" variant="outline" onClick={() => { setWords(""); onChange(null); }}>Change</Button></div>;
   return (
     <div className={FIELD}><Label htmlFor={id}>{term("customer")}</Label><Input id={id} type="search" autoComplete="off" value={words} onChange={(e) => setWords(e.target.value)} placeholder="Search name, phone or email" className={H} />
-      {found.failed ? <p role="alert" className="tw:m-0 tw:text-sm">The search didn't work. Type again to retry.</p>
+      {found.failed ? <p role="alert" className="tw:m-0 tw:text-sm">The search didn't load. Try again.</p>
         : found.rows.length ? <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:p-0">{found.rows.map((p) => <li key={p.id}><Button type="button" variant="ghost" className="tw:h-auto tw:min-h-[var(--zella-tap-min)] tw:w-full tw:justify-between tw:gap-3" onClick={() => onChange(p)}><span className="tw:truncate">{personName(p) ?? p.company_name ?? "No name yet"}</span><span className={SMALL}>{p.phone ? formatPhoneUs(p.phone) : p.email}</span></Button></li>)}</ul>
-        : found.q && <p role="status" className={`tw:m-0 ${SMALL}`}>No matches. You can book without choosing anyone.</p>}</div>
+        : found.q && <p role="status" className={`tw:m-0 ${SMALL}`}>No matches. You can continue without a selection.</p>}</div>
   );
 }
 
 export const Field = ({ id, label, hint, children }) => <div className={FIELD}><Label htmlFor={id}>{label}</Label>{children}{hint && <p className={`tw:m-0 ${SMALL}`}>{hint}</p>}</div>;
 // what was asked before saving: the reason, and saying yes to it
 export const AskFirst = ({ said, yes, onYes, verb }) => (!said ? null : said.refused ? <Notice tone="warning" icon="event_busy" role="alert" title={`Not ${verb}`}>{said.refused}</Notice>
-  : <Notice tone="warning" icon="warning" role="alert" title="Check this time">{said.ask}<Label className="tw:mt-2 tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:font-normal"><Checkbox checked={yes} onCheckedChange={(v) => onYes(v === true)} />Use this time anyway</Label></Notice>);
+  : <Notice tone="warning" icon="warning" role="alert" title="Scheduling conflict">{said.ask}<Label className="tw:mt-2 tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:font-normal"><Checkbox checked={yes} onCheckedChange={(v) => onYes(v === true)} />Continue with this time</Label></Notice>);
 
 // The team, the rooms and the services a booking can name. Each is optional: not every business has them.
 export function useBookingLists(workspace, can) {
@@ -133,9 +133,9 @@ export function NewBooking({ workspace, industry, can, initial = {}, overlap = f
 
   async function save(e) {
     e.preventDefault();
-    if (!name) return setSaid({ refused: services.length && service !== OTHER ? "Choose a service." : `Enter what the ${one} is for.` });
+    if (!name) return setSaid({ refused: services.length && service !== OTHER ? "Choose a service." : "Enter a service." });
     if (!day || !time) return setSaid({ refused: "Choose a time." });
-    if (guests && tables.length && !(Number(party) > 0)) return setSaid({ refused: `Enter how many ${term("customers").toLowerCase()}. It decides the table.` });
+    if (guests && tables.length && !(Number(party) > 0)) return setSaid({ refused: `Enter how many ${term("customers").toLowerCase()}. A table is assigned by party size.` });
     const start = zonedDateTime(day, time, tz), end = new Date(start.getTime() + minutes * 60000), free = times.data?.find((t) => t.at === start.toISOString());
     // anyone: the first person free at that time takes it, so it never waits unassigned while someone is free
     const who = staffId || (!tables.length && free?.staff[0]?.[0]) || null;
@@ -149,7 +149,7 @@ export function NewBooking({ workspace, industry, can, initial = {}, overlap = f
     if (repeat) {
       const plan = await supabase.rpc("zella_recurring_save", { p_business_id: workspace.id, p_id: null, p_plan: repeatPlan(repeat, { day, time, minutes, title: name, service, customerId: person?.id, recordId, staffId: who, resourceIds: uses }) });
       const made = plan.error ? plan : await supabase.rpc("zella_recurring_generate", { p_business_id: workspace.id, p_plan_id: plan.data, p_through: null });
-      words += plan.error ? " The repeat wasn't saved. Add it in Recurring visits." : made.error ? " The repeat is saved. Book its next dates in Recurring visits." : made.data?.booked ? ` ${made.data.booked} more in the next 4 weeks${made.data.skipped ? `, ${made.data.skipped} skipped because the time is taken` : ""}.` : " It repeats from the next date on.";
+      words += plan.error ? " The recurring schedule wasn't saved. Add it in Recurring visits." : made.error ? " The recurring schedule is saved. Book the next dates in Recurring visits." : made.data?.booked ? ` ${made.data.booked} more scheduled in the next 4 weeks${made.data.skipped ? `, ${made.data.skipped} skipped due to conflicts` : ""}.` : " The recurring schedule is saved.";
     }
     setBusy(false);
     onSaved(words);
@@ -159,23 +159,23 @@ export function NewBooking({ workspace, industry, can, initial = {}, overlap = f
     <Panel title={`New ${one}`} description={`Times are ${formatTimeZone(tz)}`} busy={busy} onClose={onClose} footer={<><Button type="submit" form={`${id}f`} disabled={busy || (Boolean(said?.ask) && !yes)}>{busy ? "Booking…" : time && day ? `Book for ${formatTime(zonedDateTime(day, time, tz), tz)}` : "Book"}</Button><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button></>}>
       <form id={`${id}f`} onSubmit={save} className="tw:flex tw:flex-col tw:gap-4">
         <PersonChoice workspace={workspace} term={term} value={person} onChange={(p) => { setPerson(p); setRecord(""); }} />
-        {(things.data ?? []).length > 0 && Select({ fid: `${id}r`, label: "For", value: recordId, onChange: setRecord, options: [["", "Not specified"], ...things.data.map((r) => [r.id, r.title])] })}
-        {lists.error && <Notice tone="warning" icon="group" role="alert" title="Your team and services didn't load" action={<Button type="button" variant="outline" onClick={lists.reload}>Try again</Button>}>{lists.error}</Notice>}
+        {(things.data ?? []).length > 0 && Select({ fid: `${id}r`, label: "Related record", value: recordId, onChange: setRecord, options: [["", "Not specified"], ...things.data.map((r) => [r.id, r.title])] })}
+        {lists.error && <Notice tone="warning" icon="group" role="alert" title="Staff and services didn't load" action={<Button type="button" variant="outline" onClick={lists.reload}>Try again</Button>}>{lists.error}</Notice>}
         {services.length > 0 && Select({ fid: `${id}s`, label: "Service", value: service, onChange: (v) => { change(setService)(v); setLength(null); }, options: [["", "Choose a service"], ...services.map((s) => [s.name, [s.name, s.duration_minutes && lengthWords(Number(s.duration_minutes)), s.price].filter(Boolean).join(", ")]), [OTHER, "Other"]] })}
         {!plain && (!services.length || service === OTHER) && <Field id={`${id}t`} label="Service"><Input id={`${id}t`} value={title} maxLength={120} onChange={(e) => change(setTitle)(e.target.value)} className={H} /></Field>}
         {guests && <Field id={`${id}g`} label={term("customers")}><Input id={`${id}g`} type="number" inputMode="numeric" min="1" max="500" value={party} onChange={(e) => change(setParty)(e.target.value)} className={H} /></Field>}
         <div className="tw:grid tw:grid-cols-2 tw:gap-3">
-          <Field id={`${id}d`} label="Day"><Input id={`${id}d`} type="date" value={day} onChange={(e) => { change(setDay)(e.target.value); if (!custom) setTime(""); }} className={H} /></Field>
-          {Select({ fid: `${id}l`, label: "Length", value: String(minutes), onChange: (v) => { change(setLength)(Number(v)); if (!custom) setTime(""); }, options: [...new Set([...LENGTHS, Number(minutes)])].sort((a, b) => a - b).map((m) => [String(m), lengthWords(m)]) })}
+          <Field id={`${id}d`} label="Date"><Input id={`${id}d`} type="date" value={day} onChange={(e) => { change(setDay)(e.target.value); if (!custom) setTime(""); }} className={H} /></Field>
+          {Select({ fid: `${id}l`, label: "Duration", value: String(minutes), onChange: (v) => { change(setLength)(Number(v)); if (!custom) setTime(""); }, options: [...new Set([...LENGTHS, Number(minutes)])].sort((a, b) => a - b).map((m) => [String(m), lengthWords(m)]) })}
         </div>
-        {staff.length > 0 && cfg.staffColumn && Select({ fid: `${id}w`, label: term("staff"), value: staffId, onChange: (v) => { change(setStaffId)(v); if (!custom) setTime(""); }, options: [["", "Anyone available"], ...staff.map((m) => [m.id, m.name])] })}
+        {staff.length > 0 && cfg.staffColumn && Select({ fid: `${id}w`, label: term("staff"), value: staffId, onChange: (v) => { change(setStaffId)(v); if (!custom) setTime(""); }, options: [["", "Any available"], ...staff.map((m) => [m.id, m.name])] })}
         <TimeChoice times={times} tz={tz} value={time} onPick={change(setTime)} custom={custom || (!times.loading && !times.error && times.data === null)} onCustom={setCustom} />
-        {mayRepeat && Select({ fid: `${id}p`, label: "Repeat", value: repeat, onChange: setRepeat, options: REPEATS })}
+        {mayRepeat && Select({ fid: `${id}p`, label: "Repeats", value: repeat, onChange: setRepeat, options: REPEATS })}
         {more ? <>
           {resources.length > 0 && <fieldset className="tw:m-0 tw:flex tw:flex-col tw:border-0 tw:p-0"><legend className="tw:p-0 tw:text-sm tw:font-medium">Rooms and equipment</legend>{resources.map((r) => <Label key={r.id} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:font-normal"><Checkbox checked={uses.includes(r.id)} onCheckedChange={(v) => change(setUses)(v === true ? [...uses, r.id] : uses.filter((x) => x !== r.id))} />{r.name}</Label>)}</fieldset>}
           <Field id={`${id}a`} label="Location"><Input id={`${id}a`} value={place} maxLength={200} onChange={(e) => setPlace(e.target.value)} className={H} /></Field>
           <Field id={`${id}n`} label="Notes"><Textarea id={`${id}n`} rows={3} value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} /></Field>
-        </> : <Button type="button" variant="ghost" className="tw:self-start" onClick={() => setMore(true)}><Icon name="add" size="sm" />Add {resources.length > 0 ? "a location, notes or a room" : "a location or notes"}</Button>}
+        </> : <Button type="button" variant="ghost" className="tw:self-start" onClick={() => setMore(true)}><Icon name="add" size="sm" />More details</Button>}
         <AskFirst said={said} yes={yes} onYes={setYes} verb="booked" />
       </form>
     </Panel>
@@ -189,9 +189,9 @@ export function BlockTime({ workspace, staff = [], staffId = "", day, onClose, o
   const set = (k) => (e) => { setProblem(""); setF((x) => ({ ...x, [k]: e.target.value, ...(k === "day" && x.last < e.target.value ? { last: e.target.value } : {}) })); };
   async function save(e) {
     e.preventDefault();
-    if (!f.day || (f.whole ? !f.last || f.last < f.day : !f.from || !f.to)) return setProblem(f.whole ? "Choose the days. The last day can't be before the first." : "Choose a day, a start and an end.");
+    if (!f.day || (f.whole ? !f.last || f.last < f.day : !f.from || !f.to)) return setProblem(f.whole ? "Choose the dates. The end date can't be before the start date." : "Choose a date, a start time and an end time.");
     const start = zonedDateTime(f.day, f.whole ? "00:00" : f.from, tz), end = f.whole ? dayStart(addDays(f.last, 1), tz) : zonedDateTime(f.day, f.to, tz);
-    if (end <= start) return setProblem("The end must be after the start.");
+    if (end <= start) return setProblem("The end time must be after the start time.");
     setBusy(true);
     const { data: { user } = {} } = await supabase.auth.getUser().catch(() => ({ data: {} }));
     const { error } = await supabase.from("blocked_times").insert({ business_id: workspace.id, staff_id: f.who || null, title: f.title, reason: f.note.trim() || null, start_time: start.toISOString(), end_time: end.toISOString(), all_day: f.whole, created_by: user?.id ?? null });
@@ -200,14 +200,14 @@ export function BlockTime({ workspace, staff = [], staffId = "", day, onClose, o
     onSaved("Time blocked.");
   }
   return (
-    <Panel title="Block time" description="No one can book this time" busy={busy} onClose={onClose} footer={<><Button type="submit" form={`${id}f`} disabled={busy}>{busy ? "Saving…" : "Block time"}</Button><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button></>}>
+    <Panel title="Block time" description="Bookings aren't accepted during this time" busy={busy} onClose={onClose} footer={<><Button type="submit" form={`${id}f`} disabled={busy}>{busy ? "Saving…" : "Block time"}</Button><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button></>}>
       <form id={`${id}f`} onSubmit={save} className="tw:flex tw:flex-col tw:gap-4">
-        {staff.length > 0 && <Field id={`${id}w`} label={term("staff")}><NativeSelect id={`${id}w`} className={H} value={f.who} onChange={set("who")}><NativeSelectOption value="">Everyone</NativeSelectOption>{staff.map((m) => <NativeSelectOption key={m.id} value={m.id}>{m.name}</NativeSelectOption>)}</NativeSelect></Field>}
+        {staff.length > 0 && <Field id={`${id}w`} label={term("staff")}><NativeSelect id={`${id}w`} className={H} value={f.who} onChange={set("who")}><NativeSelectOption value="">All staff</NativeSelectOption>{staff.map((m) => <NativeSelectOption key={m.id} value={m.id}>{m.name}</NativeSelectOption>)}</NativeSelect></Field>}
         <Field id={`${id}r`} label="Reason"><NativeSelect id={`${id}r`} className={H} value={f.title} onChange={set("title")}>{WHY.map((w) => <NativeSelectOption key={w}>{w}</NativeSelectOption>)}</NativeSelect></Field>
-        <Label className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:font-normal"><Checkbox checked={f.whole} onCheckedChange={(v) => setF({ ...f, whole: v === true })} />Whole days</Label>
-        <Field id={`${id}d`} label={f.whole ? "First day" : "Day"}><Input id={`${id}d`} type="date" value={f.day} onChange={set("day")} className={H} /></Field>
-        {f.whole ? <Field id={`${id}l`} label="Last day"><Input id={`${id}l`} type="date" min={f.day} value={f.last} onChange={set("last")} className={H} /></Field>
-          : <div className="tw:grid tw:grid-cols-2 tw:gap-3"><Field id={`${id}a`} label="Start"><Input id={`${id}a`} type="time" value={f.from} onChange={set("from")} className={H} /></Field><Field id={`${id}z`} label="End"><Input id={`${id}z`} type="time" value={f.to} onChange={set("to")} className={H} /></Field></div>}
+        <Label className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-3 tw:font-normal"><Checkbox checked={f.whole} onCheckedChange={(v) => setF({ ...f, whole: v === true })} />All day</Label>
+        <Field id={`${id}d`} label={f.whole ? "Start date" : "Date"}><Input id={`${id}d`} type="date" value={f.day} onChange={set("day")} className={H} /></Field>
+        {f.whole ? <Field id={`${id}l`} label="End date"><Input id={`${id}l`} type="date" min={f.day} value={f.last} onChange={set("last")} className={H} /></Field>
+          : <div className="tw:grid tw:grid-cols-2 tw:gap-3"><Field id={`${id}a`} label="Start time"><Input id={`${id}a`} type="time" value={f.from} onChange={set("from")} className={H} /></Field><Field id={`${id}z`} label="End time"><Input id={`${id}z`} type="time" value={f.to} onChange={set("to")} className={H} /></Field></div>}
         <Field id={`${id}n`} label="Note (optional)"><Input id={`${id}n`} value={f.note} maxLength={300} onChange={set("note")} className={H} /></Field>
         {problem && <Notice tone="warning" icon="error" role="alert" title="Not saved">{problem}</Notice>}
       </form>

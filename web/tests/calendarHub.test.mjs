@@ -31,7 +31,7 @@ test("minutes are read off the business's clock, also on the days it changes", (
 });
 
 test("a booking's state in words; a request isn't counted as booked", () => {
-  assert.deepEqual([b(), b({ status: "confirmed" }), b({ checked_in_at: "x" }), b({ status: "completed" }), b({ status: "no_show" }), b({ booking_state: "requested" }), b({ booking_state: "tentative", planned: true }), b({ booking_state: "tentative" }), b({ status: "cancelled", booking_state: "requested" })].map((x) => stateOf(x, "On site")[1]), ["Booked", "Confirmed", "On site", "Completed", "No show", "Requested", "Planned", "Held", "Canceled"]);
+  assert.deepEqual([b(), b({ status: "confirmed" }), b({ checked_in_at: "x" }), b({ status: "completed" }), b({ status: "no_show" }), b({ booking_state: "requested" }), b({ booking_state: "tentative", planned: true }), b({ booking_state: "tentative" }), b({ status: "cancelled", booking_state: "requested" })].map((x) => stateOf(x, "On site")[1]), ["Booked", "Confirmed", "On site", "Completed", "No show", "Requested", "Planned", "On hold", "Canceled"]);
   assert.deepEqual([b(), b({ booking_state: "requested" }), b({ status: "cancelled" })].map(isLive), [true, false, false]);
   assert.equal(personOf(b({ first_name: "+1 555 555 0100", last_name: null })), null, "a number is never a name");
   const all = [b(), b({ status: "confirmed" }), b({ status: "completed" }), b({ status: "cancelled" })];
@@ -52,7 +52,7 @@ test("bookings at the same time stand side by side, and only those", () => {
 
 test("who works when: their own hours, then the business's, and a closed day closes everyone", () => {
   const open = { day: "2026-12-22", closed: false, opens: "09:00", closes: "18:00" }, ivy = { working_hours: { tue: { on: true, start: "11:00", end: "17:00", break_start: "13:00", break_end: "13:30" } } };
-  assert.deepEqual(offHours(ivy, open, 540, 1080), [[540, 660, "Starts at 11 AM"], [780, 810, "Break"], [1020, 1080, "Finished at 5 PM"]]);
+  assert.deepEqual(offHours(ivy, open, 540, 1080), [[540, 660, "Starts at 11 AM"], [780, 810, "Break"], [1020, 1080, "Ends at 5 PM"]]);
   assert.deepEqual(offHours({ working_hours: {} }, open, 540, 1080), []);
   assert.deepEqual(offHours({ working_hours: { tue: { on: false } } }, open, 540, 1080), [[540, 1080, "Day off"]]);
   assert.deepEqual(offHours(ivy, { ...open, closed: true, label: "Christmas Day" }, 540, 1080), [[540, 1080, "Christmas Day"]]);
@@ -91,8 +91,8 @@ test("a restaurant's evening: guests by the hour, tables by area, times that sea
 
 test("the sentence under the day counts what is booked and says nothing it doesn't know", () => {
   const w = { words: { one: "service call", many: "service calls" } };
-  assert.equal(sumWords([b(), b({ booking_state: "requested" })], [], w), "1 service call, no open times");
-  assert.equal(sumWords([b(), b()], [1], w), "2 service calls, 1 open time");
+  assert.equal(sumWords([b(), b({ booking_state: "requested" })], [], w), "1 service call, no availability");
+  assert.equal(sumWords([b(), b()], [1], w), "2 service calls, 1 available time");
   assert.equal(sumWords([b()], null, w), "1 service call", "the open times didn't load");
   assert.equal(sumWords([b({ party_size: 4 })], [1], { words: { one: "reservation", many: "reservations" }, guests: { one: "guest", many: "guests" } }), "1 reservation, 4 guests");
   assert.deepEqual([loadWords({ closed: true, booked: 0, label: "Christmas Day" }), loadWords({ closed: true, booked: 2 }), loadWords({ booked: 0 })], ["Christmas Day", "2 booked", "0 booked"]);
@@ -112,7 +112,7 @@ test("a repeat is planned from the next date, so the first is never booked twice
 test("honest states: a failed read is never an empty calendar, and old data says so", () => {
   const hub = src("CalendarHub.jsx");
   assert.match(hub, /!d \|\| \(!lists\.data && !lists\.error\) \? \(range\.error && !range\.loading \? <StateView state="error"/);
-  assert.match(hub, /d && range\.error && <Notice[^\n]*Showing what we loaded before/);
+  assert.match(hub, /d && range\.error && <Notice[^\n]*Showing the last loaded data/);
   assert.match(hub, /range\.data\?\.key === `\$\{from\}\$\{to\}\$\{who\}` \? range\.data : null/, "another week's bookings never show under this week's title");
   assert.match(hub, /d\.more && <Notice/);
   for (const what of ["days", "waiting", "openings", "lists"]) assert.match(hub, new RegExp(`${what}\\.error`), what);
@@ -131,5 +131,5 @@ test("no phone number on the board or in a list, only in an open booking", () =>
 });
 
 test("professional words only (D-372)", () => {
-  for (const f of ["Board.jsx", "Days.jsx", "Waiting.jsx", "CalendarHub.jsx", "NewBooking.jsx", "BookingSheet.jsx"]) assert.doesNotMatch(src(f).replace(/\/\/.*$/gm, ""), /[">][^"<]*(Nobody|Oops|Uh oh|Great!|Pick a|Hooray)/, f);
+  for (const f of ["Board.jsx", "Days.jsx", "Waiting.jsx", "CalendarHub.jsx", "NewBooking.jsx", "BookingSheet.jsx"]) assert.doesNotMatch(src(f).replace(/\/\/.*$/gm, ""), /["`>](Nobody|Oops|Uh oh|Great!|Hooray|Pick a |Length|Day"|Open |open time|Fits |Whole days|First day|Last day|Keep it|Use this time|Move it|Team note|Another time|Everyone|Anyone |Held)/, f);
 });

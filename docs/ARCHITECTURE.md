@@ -5541,7 +5541,7 @@ event calendar. Address: `/app/calendar?view=day|week|month|list&day=&who=`. Res
 - **One booking** opens beside the page: call, message, profile; approve, arrived, completed, no show, reschedule, edit, cancel (it asks); messages
   and history. Edits send only what was changed.
 - **Who may:** a viewer reads; the payment stop is read only (R12b). Each part can fail on its own and says so; a failed read never looks empty.
-- **Before `sql/zella_calendar.sql` is applied** bookings show from the tables, without how full a day is, open times, requests or the month.
+- **Before `sql/zella_calendar_page.sql` is applied** bookings show from the tables, without how full a day is, open times, requests or the month.
 
 **Tasks (REQ-CRM-13; D-370, a day board; approved and built 24 Dec 2026, not deployed; `web/src/tasks/`).** One page for every industry; it
 does not use the Calls and Messages layout (owner). Addresses: `/app/tasks` the board, `?view=list` and `?view=done` its lists, `/app/follow` the
