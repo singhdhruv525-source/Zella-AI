@@ -5579,6 +5579,8 @@ days, with the Calendar's `zella_calendar_hours`), `zella_staff_person`, `zella_
 | Inviting, linking, removing access, on call | ✓ | ✓ (never an Admin's) | no | no | no |
 | Changing a role | ✓ | no | no | no | no |
 
+During a payment stop (`REQ-BIL-33`, R12b) the page is read only, a panel that was already open included: its button stops saving when the stop begins, and the database refuses every write with `PAYMENT_REQUIRED`. What takes access away stays possible for an owner or Admin (D-132): Remove access and Cancel invitation.
+
 Approved time off blocks the days and sends the appointments in them to Tasks to be rescheduled (`zella_handle_staff_unavailable`). Why somebody is off is read by those who
 decide and the person only: it stays on the request, and is never in a notification, on the calendar's block or in an appointment's notes.
 

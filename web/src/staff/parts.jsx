@@ -1,6 +1,8 @@
 // Small parts of the Staff page: a person's face in their own color, the bar of how booked they are, and a day as a timeline.
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { Card as KitCard, CardContent as KitContent, CardHeader as KitHeader } from "@/components/ui/card";
+import { useStopped } from "../paymentStopContext";
 import { colorOf, initialsOf } from "./staffModel";
 
 // a section of this page has no frame, no fill and no shadow (owner, 24 Dec 2026: "why youre making box around everything?"): a heading, its content and space. Only what
@@ -18,3 +20,9 @@ export const Face = ({ name, color, tone, plain, className }) => <span aria-hidd
 export const Light = ({ tone, children }) => <span className="tw:inline-flex tw:items-center tw:gap-2"><span aria-hidden="true" className={cn("tw:size-2 tw:shrink-0 tw:rounded-full", LIGHT[tone])} />{children}</span>;
 export const Bar = ({ value, color }) => <span aria-hidden="true" className="tw:block tw:h-1.5 tw:overflow-hidden tw:rounded-full tw:bg-[var(--zella-border)]"><span className="tw:block tw:h-full tw:rounded-full" style={{ width: `${value}%`, background: colorOf(color) }} /></span>;
 export const Who = ({ name, color, note, plain }) => <span className="tw:flex tw:min-w-0 tw:items-center tw:gap-3"><Face name={name} color={color} plain={plain} /><span className="tw:min-w-0"><span className="tw:block tw:truncate tw:font-semibold">{name}</span>{note && <span className="tw:block tw:pt-0.5 tw:text-xs">{note}</span>}</span></span>;
+// The button that saves, in every panel and dialog of this page. It reads the payment stop itself, so one that is already open stops saving the moment the stop
+// begins (review of #1011); a disabled submit button also keeps Enter from sending the form. The database refuses the change too (PAYMENT_REQUIRED).
+// always: taking somebody's access away, which stays possible (D-132)
+export function WriteButton({ always = false, disabled, className, ...p }) { const stopped = useStopped() && !always; return <Button type="button" className={cn(H, className)} disabled={stopped || Boolean(disabled)} {...p} />; }
+// what went wrong, or why the button is off
+export function Problem({ always = false, children }) { const stopped = useStopped() && !always, words = stopped ? "Changes are paused until the plan payment is made." : children; return words ? <p role="alert" className={cn("tw:m-0 tw:text-sm", !stopped && "tw:text-destructive")}>{words}</p> : null; }

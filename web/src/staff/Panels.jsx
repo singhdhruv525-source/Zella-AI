@@ -21,12 +21,11 @@ import { supabase } from "../supabase";
 import { Panel } from "../tasks/TaskPanel";
 import { staffPhoneProblem } from "../wizard/teamStep.js";
 import { sendInvitationEmail } from "./invite";
-import { H, NOTE, soft } from "./parts";
+import { H, NOTE, Problem, WriteButton, soft } from "./parts";
 import { COLORS, DAYS, affectsWords, colorOf, hoursProblem, nextColor, offTimes, ownHours, refused, roleLine, roleWord, rolesFor } from "./staffModel";
 
 const WIDE = "tw:h-11 tw:w-full", FORM = "tw:flex tw:flex-col tw:gap-4 tw:[&_[data-slot=native-select-wrapper]]:w-full";
-const Problem = ({ children }) => (children ? <p role="alert" className="tw:m-0 tw:text-sm tw:text-destructive">{children}</p> : null);
-const Foot = ({ form, busy, verb, saving = "Saving…", onClose }) => <><Button type="button" variant="outline" className={H} disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" form={form} className={H} disabled={busy}>{busy ? saving : verb}</Button></>;
+const Foot = ({ form, busy, verb, saving = "Saving…", onClose }) => <><Button type="button" variant="outline" className={H} disabled={busy} onClick={onClose}>Cancel</Button><WriteButton type="submit" form={form} disabled={busy}>{busy ? saving : verb}</WriteButton></>;
 const RoleField = ({ id, value, onChange, isOwner }) => <Field id={id} label="Role" hint={roleLine(value)}><NativeSelect id={id} className={WIDE} value={value} onChange={(e) => onChange(e.target.value)}>{rolesFor(isOwner).map((r) => <NativeSelectOption key={r.value} value={r.value}>{r.label}</NativeSelectOption>)}</NativeSelect></Field>;
 // "(212) 555-0118" or "+12125550118", as the database keeps it; null: not a US number
 const e164 = (v) => { const d = v.replace(/\D/g, ""), ten = d.length === 11 && d[0] === "1" ? d.slice(1) : d; return !v.trim() ? "" : ten.length === 10 ? `+1${ten}` : null; };
@@ -128,8 +127,8 @@ export function ReassignPanel({ workspace, r, onClose, onSaved }) {
 }
 
 // somebody's access: their role (the owner changes it), removing it, or giving it with an invitation or a sign in that is here already
-export function AccessPanel({ workspace, page, r, onEdit, onClose, onSaved }) {
-  const id = useId(), user = r.user_id ?? r.key, has = Boolean(r.role), roster = useRoster(workspace.id), [role, setRole] = useState(r.role ?? "staff"), [link, setLink] = useState(""), [to, setTo] = useState(""), [taking, setTaking] = useState(false), [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
+export function AccessPanel({ workspace, page, r, taking: from = false, onEdit, onClose, onSaved }) {
+  const id = useId(), user = r.user_id ?? r.key, has = Boolean(r.role), roster = useRoster(workspace.id), [role, setRole] = useState(r.role ?? "staff"), [link, setLink] = useState(""), [to, setTo] = useState(""), [taking, setTaking] = useState(from), [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
   const mayTake = page.can_set_roles || r.role !== "admin", free = page.members ?? [];
   async function run(work) { setBusy(true); setProblem(""); try { onSaved(await work()); } catch (e) { setProblem(refused(e, explain)); setBusy(false); } }
   const save = (e) => { e.preventDefault(); run(async () => {
@@ -140,13 +139,13 @@ export function AccessPanel({ workspace, page, r, onEdit, onClose, onSaved }) {
   const noEmail = !has && !link && !r.email, idle = has && !taking && (!page.can_set_roles || role === r.role);
   return (
     <Panel title={taking ? "Remove access" : has ? "Change access" : "Give access"} description={taking ? `${r.name} can't sign in to this business anymore. Their history stays.` : r.name} busy={busy} onClose={onClose}
-      footer={<><Button type="button" variant="outline" className={H} disabled={busy} onClick={taking ? () => setTaking(false) : onClose}>{taking ? "Back" : "Cancel"}</Button><Button type="submit" form={id} variant={taking ? "destructive" : "default"} className={H} disabled={busy || idle || noEmail}>{busy ? "Saving…" : taking ? "Remove access" : has ? "Save" : link ? "Link" : "Send invitation"}</Button></>}>
+      footer={<><Button type="button" variant="outline" className={H} disabled={busy} onClick={taking && !from ? () => setTaking(false) : onClose}>{taking && !from ? "Back" : "Cancel"}</Button><WriteButton always={taking} type="submit" form={id} variant={taking ? "destructive" : "default"} disabled={busy || idle || noEmail}>{busy ? "Saving…" : taking ? "Remove access" : has ? "Save" : link ? "Link" : "Send invitation"}</WriteButton></>}>
       <form id={id} onSubmit={save} className={FORM}>
         {taking ? <People id={`${id}o`} label="Reassign open work to" hint="Leads, callbacks and requests move to this person." roster={roster} not={user} none="Leave unassigned" value={to} onChange={setTo} />
           : has ? <>{page.can_set_roles ? <RoleField id={`${id}r`} value={role} onChange={setRole} isOwner /> : <p className="tw:m-0 tw:text-sm">Role: {roleWord(r.role)}. Only the owner can change a role.</p>}{mayTake && <Button type="button" variant="outline" className={cn(H, "tw:self-start")} onClick={() => { setProblem(""); setTaking(true); }}>Remove access</Button>}</>
           : <>{free.length > 0 && <Field id={`${id}l`} label="Sign in" hint={link ? "Their schedule and this sign in become one person." : "An invitation is sent to their email."}><NativeSelect id={`${id}l`} className={WIDE} value={link} onChange={(e) => { setProblem(""); setLink(e.target.value); }}><NativeSelectOption value="">New invitation</NativeSelectOption>{free.map((m) => <NativeSelectOption key={m.user_id} value={m.user_id}>{m.name}, {roleWord(m.role)}</NativeSelectOption>)}</NativeSelect></Field>}
             {!link && <><RoleField id={`${id}r`} value={role} onChange={setRole} isOwner={page.can_set_roles} />{noEmail ? <p className="tw:m-0 tw:text-sm">Add their email address first. <Button type="button" variant="outline" className={cn(H, "tw:mt-2")} onClick={onEdit}>Edit {r.name}</Button></p> : <p className={cn("tw:m-0", NOTE)}>Invitation to {r.email}</p>}</>}</>}
-        <Problem>{problem}</Problem>
+        <Problem always={taking}>{problem}</Problem>
       </form>
     </Panel>
   );
@@ -160,6 +159,6 @@ export function Deactivate({ workspace, page, r, words, onClose, onSaved }) {
     <AlertDialog open onOpenChange={(o) => !o && !busy && onClose()}><AlertDialogContent className="zv"><AlertDialogHeader><AlertDialogTitle>Deactivate {r.name}?</AlertDialogTitle><AlertDialogDescription>They can't be booked anymore. Their history stays. {count.data ? `${affectsWords(count.data.n, words.booking, words.bookings)}${count.data.n ? ", in Tasks" : ""}.` : ""}</AlertDialogDescription></AlertDialogHeader>
       {mayTake && <div className={FORM}><Label className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3 tw:font-normal"><Checkbox checked={take} onCheckedChange={(v) => setTake(v === true)} />Remove app access</Label>{take && <People id={`${id}o`} label="Reassign open work to" roster={roster} not={r.user_id} none="Leave unassigned" value={to} onChange={setTo} />}</div>}
       <Problem>{problem}</Problem>
-      <AlertDialogFooter><AlertDialogCancel className={H} disabled={busy}>Cancel</AlertDialogCancel><Button type="button" variant="destructive" className={H} disabled={busy} onClick={save}>{busy ? "Saving…" : "Deactivate"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
+      <AlertDialogFooter><AlertDialogCancel className={H} disabled={busy}>Cancel</AlertDialogCancel><WriteButton variant="destructive" disabled={busy} onClick={save}>{busy ? "Saving…" : "Deactivate"}</WriteButton></AlertDialogFooter></AlertDialogContent></AlertDialog>
   );
 }

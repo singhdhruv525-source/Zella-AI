@@ -98,7 +98,7 @@ test("the page uses professional words and never shows a stranger what a role ca
   const all = ["StaffHub", "People", "Schedule", "TimeOff", "OnCall", "Person", "Panels"].map((f) => src(`staff/${f}.jsx`)).join("\n");
   assert.doesNotMatch(all, /Hand over|Nobody|Whoever|Works here|teammate|Oops/, "D-372");
   assert.match(src("staff/StaffHub.jsx"), /lead \|\| person\.id === page\.my_staff_id/);
-  assert.match(src("staff/StaffHub.jsx"), /stopped \? \{ \.\.\.page, can_manage: false, can_access: false, can_set_roles: false \}/, "a payment stop is read only");
+  assert.match(src("staff/StaffHub.jsx"), /stopped \? \{ \.\.\.page, can_manage: false, can_access: false, can_set_roles: false, may_take: page\.can_access, may_take_admin: page\.can_set_roles \}/, "a payment stop is read only, but for taking access away (D-132)");
   assert.match(src("BusinessApp.jsx"), /\{STAFF_PAGES\.includes\(key\) && <StaffSection /);
   for (const f of ["BusinessSettings.jsx"]) assert.doesNotMatch(src(f), /AccessPage|TeamPage/, "one place for it");
 });

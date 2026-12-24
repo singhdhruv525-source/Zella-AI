@@ -16,14 +16,14 @@ import { todayInput, zonedDateTime } from "../businessTime";
 import { Field } from "../calendar/NewBooking";
 import { call } from "../siva/useDraft";
 import { Panel } from "../tasks/TaskPanel";
-import { Card, CardContent, CardHeader, Face, H, MUTED, NOTE, Who } from "./parts";
+import { Card, CardContent, CardHeader, Face, H, MUTED, NOTE, Who, Problem, WriteButton } from "./parts";
 import { DAYS, addDays, byWeekday, datesWords, refused, shiftWords } from "./staffModel";
 
 const WIDE = "tw:h-11 tw:w-full", FULL = "tw:[&_[data-slot=native-select-wrapper]]:w-full", ORDER = [1, 2, 3, 4, 5, 6, 0], dayName = (n) => DAYS[(n + 6) % 7][1];
 export const useOnCall = (id, key) => useLoad(() => call("zella_on_call_list", { p_business_id: id }), [id, key]);
 
 // shift: one to change; cover: a temporary one
-function ShiftPanel({ workspace, staff, shift, cover, tz, onClose, onSaved }) {
+export function ShiftPanel({ workspace, staff, shift, cover, tz, onClose, onSaved }) {
   const id = useId(), today = todayInput(tz), old = shift && cover ? { day: todayInput(tz, new Date(shift.starts_at)), last: todayInput(tz, new Date(shift.ends_at)) } : null;
   const [f, setF] = useState({ who: shift?.staff_id ?? staff.find((s) => s.has_phone)?.id ?? "", days: shift && !cover ? [shift.weekday] : [1, 2, 3, 4, 5], starts: shift?.starts ?? "18:00", ends: shift?.ends ?? "08:00", day: old?.day ?? today, last: old?.last ?? addDays(today, 1), note: shift?.note ?? "" });
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [saved, setSaved] = useState([]), set = (k) => (e) => { setProblem(""); setF({ ...f, [k]: e.target.value }); };
@@ -49,14 +49,14 @@ function ShiftPanel({ workspace, staff, shift, cover, tz, onClose, onSaved }) {
   async function remove() { setBusy(true); try { await call("zella_on_call_delete", { p_business_id: workspace.id, p_shift_id: shift.id }); onSaved("Shift removed."); } catch (err) { setProblem(refused(err, explain)); setBusy(false); } }
   const next = !cover && f.ends < f.starts;
   return (
-    <Panel title={shift ? "Edit shift" : cover ? "Add temporary cover" : "Add shift"} description={cover ? "Replaces the weekly schedule for that time" : "Repeats every week"} busy={busy} onClose={() => (saved.length ? onSaved("Some days were saved.") : onClose())} footer={<>{shift && <Button type="button" variant="outline" className={H} disabled={busy} onClick={remove}>Remove</Button>}{!shift && <Button type="button" variant="outline" className={H} disabled={busy} onClick={onClose}>Cancel</Button>}<Button type="submit" form={id} className={H} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
+    <Panel title={shift ? "Edit shift" : cover ? "Add temporary cover" : "Add shift"} description={cover ? "Replaces the weekly schedule for that time" : "Repeats every week"} busy={busy} onClose={() => (saved.length ? onSaved("Some days were saved.") : onClose())} footer={<>{shift && <WriteButton variant="outline" disabled={busy} onClick={remove}>Remove</WriteButton>}{!shift && <Button type="button" variant="outline" className={H} disabled={busy} onClick={onClose}>Cancel</Button>}<WriteButton type="submit" form={id} disabled={busy}>{busy ? "Saving…" : "Save"}</WriteButton></>}>
       <form id={id} onSubmit={save} className={cn("tw:flex tw:flex-col tw:gap-4", FULL)}>
         <Field id={`${id}w`} label="Person" hint="Only people with a phone number can be on call."><NativeSelect id={`${id}w`} className={WIDE} value={f.who} onChange={set("who")}><NativeSelectOption value="">Choose</NativeSelectOption>{staff.map((s) => <NativeSelectOption key={s.id} value={s.id} disabled={!s.has_phone}>{s.name}{s.has_phone ? "" : " (no phone number)"}</NativeSelectOption>)}</NativeSelect></Field>
         {!cover && !shift && <fieldset className="tw:m-0 tw:border-0 tw:p-0"><legend className="tw:p-0 tw:text-sm tw:font-medium">Days</legend><div className="tw:grid tw:grid-cols-2 tw:pt-1">{ORDER.map((d) => <Label key={d} className="tw:flex tw:min-h-[var(--zella-tap-min)] tw:cursor-pointer tw:items-center tw:gap-3 tw:font-normal"><Checkbox checked={f.days.includes(d)} disabled={saved.includes(d)} onCheckedChange={(v) => setF({ ...f, days: v === true ? [...f.days, d] : f.days.filter((x) => x !== d) })} />{dayName(d)}</Label>)}</div></fieldset>}
         {!cover && shift && <Field id={`${id}y`} label="Day"><NativeSelect id={`${id}y`} className={WIDE} value={f.days[0]} onChange={(e) => setF({ ...f, days: [Number(e.target.value)] })}>{ORDER.map((d) => <NativeSelectOption key={d} value={d}>{dayName(d)}</NativeSelectOption>)}</NativeSelect></Field>}
         <div className="tw:grid tw:grid-cols-2 tw:gap-3">{cover && <Field id={`${id}d`} label="Start date"><Input id={`${id}d`} type="date" className={WIDE} value={f.day} onChange={set("day")} /></Field>}<Field id={`${id}s`} label="Start time"><Input id={`${id}s`} type="time" className={WIDE} value={f.starts} onChange={set("starts")} /></Field>{cover && <Field id={`${id}l`} label="End date"><Input id={`${id}l`} type="date" min={f.day} className={WIDE} value={f.last} onChange={set("last")} /></Field>}<Field id={`${id}e`} label="End time" hint={next ? "Ends the next morning." : undefined}><Input id={`${id}e`} type="time" className={WIDE} value={f.ends} onChange={set("ends")} /></Field></div>
         <Field id={`${id}n`} label="Note (optional)"><Input id={`${id}n`} className={WIDE} maxLength={200} value={f.note} onChange={set("note")} /></Field>
-        {problem && <p role="alert" className="tw:m-0 tw:text-sm tw:text-destructive">{problem}</p>}
+        <Problem>{problem}</Problem>
       </form>
     </Panel>
   );
