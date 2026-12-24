@@ -21,7 +21,7 @@ begin
      and to_regprocedure('public.zella_task_story(uuid)') is null then return; end if;
   for r in select * from (/*mine*/ values
   ('public.zella_complete_task(uuid,boolean)', '47c2648310777af5260894e87b13c136'),
-  ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'b919009e1bb10c7880b5a210a3a10f62'),
+  ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', '44c1b9db1dab0879b67b6ff8a07b3ace'),
   ('public.zella_task_links()', '43c6ee133be0d6e98b727c7f8a7fd111'),
   ('public.zella_task_person(uuid,uuid,text)', 'f95d090fd1fcc9f7f8f03b7403f63065'),
   ('public.zella_task_mine(uuid)', 'b00c553ff5b6e1f5a91030ca22a68c2f'),
