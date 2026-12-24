@@ -37,12 +37,16 @@ test("a manager still sees automations, the receptionist and knowledge", () => {
 });
 
 test("the receptionist's settings are read only below admin, with one line saying who changes them", () => {
-  const s = src("BusinessReceptionist.jsx");
-  assert.match(s, /const CHANGE = \["owner", "admin"\];/);
-  assert.match(s, /<fieldset disabled=\{readOnly\}/);
-  assert.match(s, /\{!readOnly && <div className="ba-panel-foot">/);
-  assert.match(s, /v\.status === "superseded" && !readOnly/);
-  assert.match(s, /Only an owner or admin can change these settings\. You can see them\./);
+  // who may change it is the database's answer (can_change), and every control on the page's tabs follows it
+  for (const f of ["Overview", "CallRules", "Versions", "BookingRules"]) assert.match(src(`siva/${f}.jsx`), /off = !page\.can_change/, f);
+  for (const f of ["Overview", "CallRules"]) {
+    const s = src(`siva/${f}.jsx`), controls = [...s.matchAll(/<(Input|Textarea|Checkbox|RadioGroup|Voices|Switch) [^\n]*?(?=<\/|\/>| \/>)/g)].map((m) => m[0]).filter((c) => !/autoFocus|autoComplete="tel"/.test(c));
+    assert.ok(controls.length >= 4, `${f}: ${controls.length}`);
+    for (const c of controls) assert.match(c, /disabled=\{(off|!page\.can_change)/, `${f}: ${c.slice(0, 80)}`);
+    assert.match(s, /Only an owner or admin can change these settings\./);
+  }
+  assert.match(src("siva/SivaHub.jsx"), /\{seen\.can_change && n > 0 && <Button[^\n]*onClick=\{publish\}/);
+  assert.match(src("siva/Versions.jsx"), /\{!off && <Button[^\n]*Restore version/);
 });
 
 test("a manager retries a failed run but has no switches or options for automations", () => {
@@ -61,16 +65,15 @@ test("settings: integrations are left out below admin; website forms, lead manag
 });
 
 test("no screen tells a manager they can change what the server refuses", () => {
-  for (const f of ["BusinessHours.jsx", "BusinessControls.jsx", "BusinessOnCall.jsx", "BusinessReceptionist.jsx", "settings/VoicePanel.jsx", "settings/CrossSellPanel.jsx", "settings/voiceChoices.js"])
+  for (const f of ["BusinessHours.jsx", "BusinessControls.jsx", "BusinessOnCall.jsx", "siva/Overview.jsx", "siva/CallRules.jsx", "siva/Versions.jsx", "siva/BookingRules.jsx", "siva/sivaModel.js", "settings/VoicePanel.jsx", "settings/CrossSellPanel.jsx", "settings/voiceChoices.js"])
     assert.doesNotMatch(src(f), /(owners?, admins? (and|or) managers?|owner or manager) can change/i, f);
 });
 
 // CodeAnt on #969: a manager's fieldset is disabled, so what they may still press must be outside it; and the Google card loads
 // again when the person's role changes
-test("a manager can check again how emergencies are handled; the Google card has no branch nobody can reach", () => {
-  const r = src("BusinessReceptionist.jsx");
-  const [notice, fieldset] = [r.indexOf("onClick={retryEmergencyPolicy}"), r.indexOf("<fieldset disabled={readOnly}")];
-  assert.ok(notice > 0 && notice < fieldset, "the Try again button is before the disabled fieldset");
+test("emergencies have no switch on the receptionist's page (AI-4); the Google card has no branch nobody can reach", () => {
+  for (const f of ["Overview", "CallRules", "sivaModel"]) assert.doesNotMatch(src(`siva/${f}.${f === "sivaModel" ? "js" : "jsx"}`), /emergency_enabled/, f);
+  assert.match(src("siva/CallRules.jsx"), /title="Emergencies"[^\n]*Always on/);
   const m = src("BusinessMore.jsx");
   const card = m.slice(m.indexOf("function GoogleLeadsCard"), m.indexOf("export function IntegrationsPage"));
   assert.match(card, /\}, \[workspace\.id, canManage, version\]\);/);

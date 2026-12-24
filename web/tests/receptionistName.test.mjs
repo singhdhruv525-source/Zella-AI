@@ -21,7 +21,8 @@ test("a business's own name comes first", () => {
 });
 
 test("page heads in the CRM name the business's own receptionist", () => {
-  for (const f of ["BusinessControls", "BusinessKnowledge", "BusinessPages"]) assert.match(read(`web/src/${f}.jsx`), /crumb=\{`\$\{receptionistName\(workspace\)\} and growth/, f);
+  assert.match(read("web/src/BusinessControls.jsx"), /crumb=\{`\$\{receptionistName\(workspace\)\} and growth/);
+  assert.match(read("web/src/siva/SivaHub.jsx"), /known = receptionistName\(workspace\)/);
 });
 
 // Product text: the web app, the edge functions and the help library. Not here: approved mock-ups (web/src/dev), tests,

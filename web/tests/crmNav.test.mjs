@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CALL_PAGES } from "../src/calls/callsHub.js";
+import { SIVA_PAGES } from "../src/siva/sivaModel.js";
 import { TASK_PAGES } from "../src/tasks/tasksModel.js";
 import { NAV_ITEMS, buildNavigation, flatten, itemOf } from "../src/navigation/navConfig.js";
 import { RECEPTIONIST } from "../src/receptionistName.js";
@@ -18,7 +19,7 @@ const BEFORE = {
   today: [], calendar: [[], "scheduling"], tables: [[], "tables"], dispatch: [[], "dispatch", true], resources: [[], "scheduling"], recurring: [[], "scheduling"],
   checkins: [[], "checkins"], waitlist: [["calendar"], "waitlist"], tasks: [], follow: [], leads: [], customers: [], money: [[], "money", true, WORK],
   attention: [], inbox: [], messages: [], calls: [["calls"]], callbacks: [], drafts: [[], null, false, WORK], failed: [[], null, false, LEAD], spam: [[], null, false, LEAD],
-  receptionist: [[AI], null, false, LEAD], transcripts: [[AI, "calls"], null, false, WORK], "settings/receptionist/calls": [[AI], null, false, LEAD], knowledge: [[AI]], automations: [["automations"], null, false, LEAD],
+  receptionist: [[AI], null, false, LEAD], transcripts: [[AI, "calls"], null, false, WORK], knowledge: [[AI]], automations: [["automations"], null, false, LEAD],
   "lead-sources": [[], null, false, MANAGE], reviews: [[], null, false, LEAD], reports: [[], null, false, LEAD], team: [[], null, false, MANAGE], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
   security: [[], null, false, MANAGE], integrations: [[], null, false, MANAGE], "settings/notifications/history": [], settings: [[], null, false, MANAGE],
 };
@@ -42,7 +43,7 @@ test("every page keeps exactly the gates it had, for every role, plan and kind o
     }
     assert.deepEqual([...got].filter((p) => !(p in BEFORE) && p !== "record-settings"), [], "no page the old menu didn't have");
   }
-  assert.equal(checked, 5 * 4 * 8 * 37);
+  assert.equal(checked, 5 * 4 * 8 * 36);
 });
 
 test("each page is in the menu once, and leads back to its item", () => {
@@ -101,6 +102,7 @@ test("old addresses still work: every page key the app knew is still known and d
     // the four pages of Calls are one page (tests/callsHub.test.mjs)
     if (CALL_PAGES.includes(page)) assert.match(app, /\{CALL_PAGES\.includes\(key\) && \(\s*<CallsSection page=\{key\}/, `${page} is drawn`);
     else if (TASK_PAGES.includes(page)) assert.match(app, /\{TASK_PAGES\.includes\(key\) && \(\s*<TasksSection page=\{key\}/, `${page} is drawn`);   // tests/tasksHub.test.mjs
+    else if (SIVA_PAGES.includes(page)) assert.match(app, /\{SIVA_PAGES\.includes\(key\) && \(\s*<SivaSection key=\{workspace\.id\} page=\{key\}/, `${page} is drawn`);   // tests/sivaPage.test.mjs
     else assert.ok(app.includes(`key === "${page}"`) || JSON.parse(messages).includes(page), `${page} is drawn`);
   }
   assert.match(app, /if \(!rest\.length\) return \{ key: "today"/, "/app opens Home");

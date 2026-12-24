@@ -59,7 +59,7 @@ const GROUPS = [
     { id: "reports", label: "Reports", icon: "monitoring", roles: LEAD },
   ] },
   { label: "Business", items: [
-    { id: "money", label: "Money", icon: "payments", capability: "money", roles: WORK },
+    { id: "money", label: "Billing", icon: "receipt_long", capability: "money", roles: WORK },
     { id: "team", label: "Team", icon: "badge", roles: MANAGE },
     { id: "settings", label: "Settings", icon: "settings", roles: MANAGE },
   ] },

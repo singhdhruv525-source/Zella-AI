@@ -154,8 +154,10 @@ test("Messages: opening a conversation while stopped never tries to mark it read
   assert.match(src("messages/ConversationPane.jsx"), /if \(isUnread\(c\) && canWrite && !auto\) opening\.current = supabase\.rpc\("zella_inbox_mark_read"/);
 });
 
-test("Receptionist page: no editor while stopped, with the reason", () => {
-  const page = between(src("BusinessPages.jsx"), "export function ReceptionistPage", "export { AutomationsPage }");
-  assert.match(page, /const stopped = useStopped\(\);/);
-  assert.match(page, /\{stopped \? <p className="ba-muted">\{PAYMENT_STOP_READ_ONLY\}<\/p> : <ReceptionistEditor /);
+test("the receptionist's page: nothing to change while stopped, with the reason", () => {
+  const page = src("siva/SivaHub.jsx");
+  assert.match(page, /stopped = useStopped\(\)/);
+  assert.match(page, /can_change: page\.can_change && !stopped/);
+  assert.match(page, /\{stopped && <Notice icon="lock">\{PAYMENT_STOP_READ_ONLY\}<\/Notice>\}/);
+  assert.doesNotMatch(page.replace("can_change: page.can_change && !stopped", ""), /page\.can_change/, "every part is given the answer that knows about the stop");
 });

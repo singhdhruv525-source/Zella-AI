@@ -241,14 +241,14 @@
 .zs-vc-note { color: var(--zs-muted); font-size: 12px; }
 .zs-vc-check { position: absolute; top: 12px; left: 12px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
   background: var(--zs-accent); color: var(--zella-on-primary, var(--zs-surface)); font-size: 12px; font-weight: 700; }
-.zs-vc-play { position: absolute; left: 50%; bottom: 14px; display: grid; place-items: center; width: 40px; height: 40px; margin-left: -20px; padding: 0;
+.zs-vc-play { position: absolute; left: 50%; bottom: 14px; display: grid; place-items: center; width: 44px; height: 44px; margin-left: -22px; padding: 0;
   border: 0; border-radius: 50%; background: var(--zs-accent); color: var(--zella-on-primary, var(--zs-surface)); cursor: pointer; }
 .zs-vc-play:hover { background: var(--zs-accent-hover); }
 .zs-vc-play:focus-visible { outline: none; box-shadow: var(--zella-focus); }
 .zs-vc-play.stop { box-shadow: 0 0 0 4px var(--zella-primary-ring); }
 .zs-vc-spin { width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: zs-vc-spin .8s linear infinite; }
 @keyframes zs-vc-spin { to { transform: rotate(360deg); } }
-.zs-vc-arrow { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--zs-border); border-radius: 50%;
+.zs-vc-arrow { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--zs-border); border-radius: 50%;
   background: var(--zs-surface); color: var(--zs-text); cursor: pointer; }
 .zs-vc-arrow:hover:not(:disabled) { border-color: var(--zs-border-strong); }
 .zs-vc-arrow:disabled { opacity: .35; cursor: default; }

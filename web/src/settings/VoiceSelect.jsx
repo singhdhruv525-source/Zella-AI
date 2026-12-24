@@ -46,7 +46,7 @@ const Chevron = ({ left }) => (
   </svg>
 );
 
-function CardBody({ item, defaultName, checked, note }) {
+function CardBody({ item, defaultName, checked, note, showProvider }) {
   return (
     <>
       {checked && <span className="zs-vc-check" aria-hidden="true">✓</span>}
@@ -63,7 +63,7 @@ function CardBody({ item, defaultName, checked, note }) {
         </>
       ) : (
         <>
-          <span className={`zs-pill zs-vc-provider p-${providerOf(item)}`}>{providerName(providerOf(item))}</span>
+          {showProvider && <span className={`zs-pill zs-vc-provider p-${providerOf(item)}`}>{providerName(providerOf(item))}</span>}
           <strong className="zs-vc-name">{item.name ?? item.id}</strong>
           {voiceTraits(item) && <span className="zs-vc-traits">{voiceTraits(item)}</span>}
         </>
@@ -76,16 +76,17 @@ function CardBody({ item, defaultName, checked, note }) {
 // preview (optional, off unless given): { business, custom: "on" | "soon" } adds the preview line menu under the centred
 // card (VoicePreviewMenu): Play then reads the chosen line, or the person's own words while custom is "on". Without it,
 // sampleLine / sampleText set the line the play buttons say ("answer" when left out, or "custom" with the text).
+// showProvider: name the company behind each voice. The admin dashboard only: a business never sees it (owner, 24 Dec 2026, D-382)
 // businessId: the business whose name the line speaks (D-335); loadSample: the sample loader, the voice-sample
 // function by default (mock-ups pass an inert one)
-export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, preview, sampleLine, sampleText, businessId, loadSample = loadVoiceSample }) {
+export function VoiceSelect({ value, onChange, choices, languages, defaultName, defaultId, disabled, labelledBy, preview, sampleLine, sampleText, businessId, showProvider = false, loadSample = loadVoiceSample }) {
   const current = value ?? "";
   const [line, setLine] = useState("answer");
   const [ownText, setOwnText] = useState("");
   const request = preview ? previewRequest(line, ownText) : { line: sampleLine, text: sampleText };
   const blocked = Boolean(preview) && (request === null || (request.line === "custom" && preview.custom !== "on"));
   const [provider, setProvider] = useState("all");
-  const providers = useMemo(() => providersPresent(choices), [choices]);
+  const providers = useMemo(() => (showProvider ? providersPresent(choices) : []), [choices, showProvider]);
   const items = useMemo(() => carouselItems(choices, languages, provider), [choices, languages, provider]);
   const selectedIndex = items.findIndex((i) => i.id === current);
   const [centre, setCentre] = useState(Math.max(0, selectedIndex));
@@ -260,7 +261,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
     );
   };
   const noteFor = (item) => (canSample(sampleOf(item)) ? buttonFor(playback, item.id, "").note : null);
-  const announced = selectedAnnouncement(current ? choiceById(current) : null, defaultName);
+  const announced = selectedAnnouncement(current ? choiceById(current) : null, defaultName, showProvider);
 
   if (disabled) {
     const item = selectedIndex >= 0 ? items[selectedIndex] : current ? choiceById(current) ?? { id: current, missing: true } : items[0];
@@ -271,7 +272,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
             <div className="zs-vc-slide is-centre">
               <div role="radio" aria-checked="true" aria-disabled="true" tabIndex={0} className="zs-vc-card">
                 <span className="zs-vc-glow" aria-hidden="true" />
-                <CardBody item={item} defaultName={defaultName} checked note={noteFor(item)} />
+                <CardBody item={item} showProvider={showProvider} defaultName={defaultName} checked note={noteFor(item)} />
               </div>
               {playButton(item)}
             </div>
@@ -301,7 +302,7 @@ export function VoiceSelect({ value, onChange, choices, languages, defaultName, 
                 <div role="radio" aria-checked={checked} tabIndex={i === centre ? 0 : -1} className="zs-vc-card" onKeyDown={onKey} data-index={i}
                   onClick={() => goTo(i, i !== centre)}>
                   <span className="zs-vc-glow" aria-hidden="true" />
-                  <CardBody item={item} defaultName={defaultName} checked={checked} note={noteFor(item)} />
+                  <CardBody item={item} showProvider={showProvider} defaultName={defaultName} checked={checked} note={noteFor(item)} />
                 </div>
                 {playButton(item, i)}
               </div>
