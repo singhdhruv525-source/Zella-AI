@@ -19,6 +19,10 @@ create function pg_temp.made(title text, body text default null) returns text la
   v := public.zella_create_task('ca220000-0000-4000-8000-0000000000a1', null, 'follow_up', title, body, 'normal', now() - interval '3 days', null, 'ai'); return pg_temp.saved(v); end $$;
 select pg_temp.is('every usual form of a US number moves to the details', string_agg(distinct split_part(pg_temp.made('Call follow up: ring ' || n || ' back'), '|', 1), ' / '), 'Call follow up: ring this number back')
   from unnest(array['+15555550101', '(555) 555-0101', '(555) 555 0101', '555-555-0101', '555.555.0101', '5555550101', '1 555 555 0101', '+44 20 7946 0958', '+442079460958']) n;
+-- every space a browser counts as one (JavaScript's \s, as web/src/crm/taskTitle.js reads it): tab, line ends, no-break, thin, ideographic ...
+create temp table spaces as select n, chr(n) c from unnest(array[9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279]) n;
+select pg_temp.is('whatever space is between its digits', coalesce(string_agg(to_hex(n), ' ' order by n) filter (where pg_temp.made('Ring 555' || c || '555' || c || '0101 back') is distinct from 'Ring this number back|Number: 555' || c || '555' || c || '0101'
+    or split_part(pg_temp.made('Ring +44' || c || '20' || c || '7946 0958'), '|', 1) <> 'Ring this number' or split_part(pg_temp.made('Ring 1' || c || '(555)' || c || '555-0101'), '|', 1) <> 'Ring this number'), 'all of ' || count(*)), 'all of 25') from spaces;
 select pg_temp.is('and is kept there', pg_temp.made('Ring +15555550101', 'They asked for a quote.'), E'Ring this number|They asked for a quote.\nNumber: +15555550101');
 select pg_temp.is('once, when the details have it already', pg_temp.made('Ring 555-555-0101', 'Number: 555-555-0101'), 'Ring this number|Number: 555-555-0101');
 select pg_temp.is('two numbers, both kept', pg_temp.made('Ring +15555550101 or 555-555-0102'), E'Ring this number or this number|Number: +15555550101\nNumber: 555-555-0102');
