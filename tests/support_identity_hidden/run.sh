@@ -172,6 +172,8 @@ q "drop function public.zella_admin_sih_probe(); create function public.zella_ad
 is "reading an action isn't writing it" "$(scan "$LEAK")" none
 q "create or replace function public.zella_admin_sih_probe() returns bigint language sql as \$z\$insert into public.audit_logs (action) select 'call.updated' where not exists (select 1 from public.audit_logs a where a.action = 'call.updated'); select 1::bigint\$z\$" > /dev/null
 is "but writing it after reading it is caught" "$(scan "$LEAK")" "call.updated by zella_admin_sih_probe"
+q "create or replace function public.zella_admin_sih_probe() returns bigint language sql as \$z\$insert into public.audit_logs (action) select a.action from public.audit_logs a where a.action = 'call.updated'; select 1::bigint\$z\$" > /dev/null
+is "and so is copying the entry it looked up" "$(scan "$LEAK")" "call.updated by zella_admin_sih_probe"
 q "drop function public.zella_admin_sih_probe()" > /dev/null
 [ "$(who system.checked)" != none ] && ! [[ "$(who system.checked)" =~ @ ]] && ok "an entry of the system names nobody ($(who system.checked))" || bad "system: $(who system.checked)"
 for i in 01 02; do L=$(list "${U}$i"); [[ -n "$L" && "$L" == \[* && ! "$L" =~ $STAFF_RE ]] && ok "nothing in the list person $i gets names the support person" || bad "list $i: ${L:0:200}"; done
