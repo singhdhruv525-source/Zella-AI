@@ -49,6 +49,9 @@ NOW=$(date +%s); PEND=$((NOW + 30 * 86400))
 sitems() { # <n> <code>...: the subscription's items as Stripe lists them
   local n=$1 o c; shift; o="{\"id\":\"si_$n\",\"current_period_end\":$PEND,\"price\":{\"id\":\"price_$n\"}}"; for c in "$@"; do o="$o,{\"id\":\"si_${c}_$n\",\"current_period_end\":$PEND,\"price\":{\"id\":\"price_${c}_$n\"}}"; done; echo "{\"has_more\":false,\"data\":[$o]}"; }
 subev() { # <event> <n> <code>...
+  # Stripe's times are whole seconds and come after what we did: the event waits for the next second, or it would look older than our own
+  # clock's time on the subscription (docs/memory.d/2026-12-24-stripe-event-seconds.md)
+  q "select pg_sleep(ceil(extract(epoch from clock_timestamp())) - extract(epoch from clock_timestamp()) + 0.01)" > /dev/null
   local e=$1 n=$2; shift 2; zf_apply "$e" customer.subscription.updated "{\"id\":\"sub_$n\",\"object\":\"subscription\",\"status\":\"active\",\"cancel_at_period_end\":false,\"collection_method\":\"charge_automatically\",\"livemode\":false,\"items\":$(sitems "$n" "$@")}" 2>&1 | tail -1; }
 live() { # <n> <add-on>...: paid, the subscription made at Stripe, live. Leaves BZ
   signup "$@"; local n=$1; shift; paid "evt_live_$n" "$n" > /dev/null
