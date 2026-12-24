@@ -32,14 +32,19 @@ test("Calls: no Add callback, no button that changes a call or a callback, no ch
 });
 
 test("Tasks: no Add task, Done, Dismiss, checkbox or duplicate choices", () => {
-  const page = src("tasks/TasksHub.jsx"), panel = src("tasks/TaskPanel.jsx");
+  const page = src("tasks/TasksHub.jsx"), panel = src("tasks/TaskPanel.jsx"), list = src("tasks/TaskList.jsx"), board = src("tasks/TaskBoard.jsx");
   assert.match(page, /const stopped = useStopped\(\);/);
   assert.match(page, /const canWrite = workspace\.role !== "viewer" && !stopped;/);
-  assert.match(page, /\{canWrite && <Button data-pn-page-action onClick=\{\(\) => setAdding\(true\)\}>/);
-  assert.match(page, /const writable = isOpen && canWrite && mine\(t\);/);
-  assert.match(page, /\{writable \? <Checkbox/);
-  assert.match(page, /writable && \{ key: "done", label: "Done"/, "the swipe keeps Call back, a phone link");
-  assert.match(page, /mayChange=\{open\.status === "open" && canWrite && mine\(open\)\}/);
+  assert.match(page, /\{canWrite && <Button data-pn-page-action className="tw:max-sm:ms-auto" onClick=\{\(\) => setAdding\(""\)\}>/);
+  assert.match(page, /onAdd=\{canWrite \? setAdding : null\}/, "a column's own +");
+  assert.match(page, /\{canWrite && <NextUp/);
+  assert.match(page, /mayChange=\{\(t\) => canWrite && mine\(t\)\}/);
+  assert.match(page, /ours: canWrite \?/, "an approval is not answered");
+  assert.match(board, /\{canChange && <span className="tw:relative tw:z-10"><Tick/);
+  assert.match(list, /const writable = isOpen && canWrite && mine\(t\);/);
+  assert.match(list, /\{writable && <span className="tw:relative tw:z-10"><Tick/);
+  assert.match(list, /writable && \{ key: "done", label: "Done"/, "the swipe keeps Call back, a phone link");
+  assert.match(page, /mayChange=\{opened\.status === "open" && canWrite && mine\(opened\)\}/);
   assert.match(page, /mayChange=\{canWrite\}/, "duplicate choices");
   assert.match(page, /\{stopped && workspace\.role !== "viewer" && <p[^>]*>\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
   assert.match(panel, /footer=\{open && mayChange && </);

@@ -358,6 +358,7 @@ Not found (no record anywhere).
 | [D-365](#d-365) | 23 Dec 2026 | Decided (built, not applied or deployed) | The AI receptionist's starting name is Siva, replacing Ava; a business's own name for it always comes first | ARCHITECTURE §18.4b; `web/src/receptionistName.js`, `sql/zella_receptionist_name.sql` |
 | [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
 | [D-369](#d-369) | 23 Dec 2026 | Decided (built, not applied) | With AI texting Siva answers texts by itself and a person can take over; after that, or without AI texting, it only suggests replies a person sends; suggestions are for every business | ARCHITECTURE §14.3; `sql/zella_message_suggestions.sql` |
+| [D-370](#d-370) | 24 Dec 2026 | Decided (built, not deployed) | Tasks is a day board (next up, the day, columns by day), one page for every industry, and does not reuse the Calls and Messages layout | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 
 ## Each decision
 
@@ -2876,6 +2877,14 @@ takeover"; to "Should a business without AI texting get Siva's suggested replies
 Our reading, for the owner to know: every business's texts are now filed as conversations, and an unknown number that texts any business becomes a new
 lead, as D-314 decided for businesses with AI texting (a blocked number doesn't). Suggestions are for texts, not yet for emails or social messages.
 _(23 Dec 2026; Decided; rules: NN-3, NN-8, COM-5, COM-12, AI-1, AI-4, AI-5, PRV-3, REQ-MSG-44, REQ-MSG-45, REQ-CRM-14; built, not applied, switched off)_
+
+### D-370
+
+**Tasks is a day board (owner, 24 Dec 2026).** The first mock-up used the Calls and Messages layout; the owner: "youre using the same page like calls and
+message chnage thatmake something creative while using shadcn ui kit". The second, from the UI Kit's Kanban, To do and Project pages, was approved:
+"Approve Tasks board". One page for every industry: one task to do next, how the day goes, the tasks as columns by day, and an open task that slides
+in from the side. It replaces the tabs of 23 Dec (D-352); Follow through is opened from the board and keeps its address.
+_(24 Dec 2026; Decided; rules: UX-3, ARC-11, REQ-CRM-13; built, not deployed)_
 
 ## Needs a number or conflicts
 

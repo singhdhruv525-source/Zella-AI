@@ -5222,7 +5222,7 @@ items (D-353):
 | # | Group | Items | Comes from today |
 |---|---|---|---|
 | 1 | **Home** | Home (the family template's dashboard), with **Needs attention** as a combined view of calls and messages waiting | Today (renamed); Needs attention |
-| 2 | **Customers** | **Calls** (to do, all calls, missed, spam, and voicemail once there are any; D-367); **Messages** (to do, all, suggested, failed and spam; D-369); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
+| 2 | **Customers** | **Calls** (to do, all calls, missed, spam, and voicemail once there are any; D-367); **Messages** (to do, all, suggested, failed and spam; D-369); the customer list in the industry's word, with Leads as a tab; Tasks (a day board, D-370) | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
 | 3 | **Schedule** | Calendar, or the family's main view (§18.4a.4) | Calendar; Resources, Recurring visits, Check ins, Waitlist become its tabs |
 | 4 | **[Industry work]**, named by the industry ("Jobs", "Listings", "Stays") | The industry's record types, on the family template's pages | Business operations (renamed per industry) and Customize records |
 | 5 | **Siva and growth** (the receptionist's own name; Siva until the business chooses one, D-365) | Siva (voice, knowledge, call rules, transcripts); Automations; Reports (reports, reviews, lead sources) | AI receptionist, Knowledge base, Automations; Reports, Reviews, Lead sources |
@@ -5498,26 +5498,26 @@ sidebar. Under 1024 px the list comes first and a call opens over it. What is op
 Voicemail has no choice and no section: nothing records one yet (REQ-VOX-11). A transcript is saved as plain text without times, so
 its lines show no time and aren't marked while the recording plays; the page already does both for a transcript saved with times.
 
-**Tasks (REQ-CRM-13; built 23 Dec 2026, `web/src/tasks/`).** One page with one title; Mine, Due today, All, Done and Follow
-through are its tabs. The first four are `/app/tasks?show=mine|today|all|done`; Follow through keeps `/app/follow`.
-`/app/tasks` alone opens Mine when something is mine, else All, so work nobody has is never missed. Owners, admins and managers
-work on every task; staff on their own and on nobody's, never someone else's (D-91, D-231, D-361); a viewer reads. Done and Dismiss
-wait 5 seconds with Undo before they are sent, on every screen size.
+**Tasks (REQ-CRM-13; D-370, a day board; approved and built 24 Dec 2026, not deployed; `web/src/tasks/`).** One page for every industry; it
+does not use the Calls and Messages layout (owner). Addresses: `/app/tasks` the board, `?view=list` and `?view=done` its lists, `/app/follow` the
+approvals and dates of the records; the older `?show=` addresses still open.
 
-| Shown | From |
-|---|---|
-| Mine, Due today (late ones too), All | every open `crm_tasks` row, by due time |
-| Done | `crm_tasks` finished or canceled, newest first, 25 at a time |
-| Possible duplicates | `duplicate_reviews` open; decided with `zella_resolve_duplicate` |
-| Follow through | `zella_workflow_due` (at most 200 of each; shown as "200 or more"); approvals not for a viewer |
-| Adding | `zella_staff_create_task`: managers up give it to anyone, staff to themselves or nobody |
-
-A task's title never shows a phone number: `web/src/crm/taskTitle.js` wherever a title is shown, and
-`sql/zella_task_title_number.sql` (pending) as a task is written, because titles are copied into overdue emails, texts and push. The
-number stays in the details.
-
-Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
-actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
+- **Next up:** the one task to do now, for the person looking: late before today, theirs before nobody's, never someone else's. With what the call
+  or text said, the newest team note, and the button that does it (Call, Message), Done, Later today and Skip.
+- **The day:** what is done and left today, how many the receptionist added, who has how much, and what waits for an OK. Only a refund is answered
+  there (the business's own decision, `zella_approval_decide`, method `internal`); any other approval is a customer's answer and is written down in
+  its record.
+- **Columns by day,** on the business's own clock: Late, Today, Later (also tasks without a day) and Done today. Urgent first. A card dragged to
+  another column changes its day (Later asks which), or finishes it. The open task does the same for the keyboard and on a phone.
+- **A card's own next step** (`nextStep` in `tasksModel.js`): the conversation it came from, else what its title says, else its kind; never to
+  someone who asked not to be reached that way. Message opens Messages: `/app/inbox?open=<conversation>` or `?to=<person>` (a new message, never
+  sent by itself).
+- **An open task** slides in from the side: change the day, give it to someone, the story so far (`zella_task_story`: the message or call, who made,
+  changed and finished it, the notes) and a note for the team.
+- **Changes:** done, dismissed and an approval's answer wait 5 seconds with Undo; a new day or person is saved at once and can be put back. Before
+  `sql/zella_task_board.sql` is applied, those that need it say so and change nothing; reading, Done and Add task work without it.
+- **Who may:** staff change their own tasks and nobody's (D-231, D-361), viewers read, the payment stop is read only (R12b). Titles never show a
+  phone number.
 
 **Messages (REQ-CRM-06, REQ-CRM-14, REQ-CRM-15; D-353, D-367, D-369; approved and built 23 Dec 2026, not deployed).** One page
 (`web/src/messages/`) in the Calls layout: the title and its buttons, the choices as plain words with a line, the list on the left, the

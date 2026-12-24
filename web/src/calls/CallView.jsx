@@ -358,7 +358,7 @@ export function CallView({ target, wide, auto, workspace, refreshKey, receptioni
       {call && canWrite && !(spamHere && toCheck) && <Footer key={call.id} call={call} roster={roster} busy={busy} run={run} />}
       {/* under 640 wide the call button is within thumb reach above the phone's bar (D-82) */}
       {pin && <div className="tw:sticky tw:bottom-[calc(var(--pn-bar-h)+var(--pn-safe)+var(--pn-strip-h)+8px)] tw:z-10 tw:p-3 tw:pt-0">{callNow({ className: "tw:h-[var(--zella-tap-primary)] tw:w-full tw:shadow-[var(--zella-shadow-md)]" })}</div>}
-      {task && <NewTaskModal workspace={workspace} about={person} onClose={() => setTask(false)} onSaved={(m) => { setTask(false); onNotice(m); refresh(); }} />}
+      {task && <NewTaskModal workspace={workspace} about={person} call={call.id} onClose={() => setTask(false)} onSaved={(m) => { setTask(false); onNotice(m); refresh(); }} />}
       {detail && (
         <CallbackDetail key={detail.cb.id + (detail.finishing ? "f" : "")} cb={detail.cb} startFinishing={detail.finishing} person={person} last={(done?.attempts ?? []).filter((a) => a.callback_id === detail.cb.id).at(-1)} stop={stop} roster={roster} workspace={workspace}
           onClose={() => setDetail(null)} onChanged={refresh} onNotice={onNotice} onOpenPerson={onOpenPerson} />

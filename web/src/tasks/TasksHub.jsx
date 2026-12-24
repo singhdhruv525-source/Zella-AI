@@ -1,45 +1,42 @@
-// Tasks: one page with one title and tabs (D-352, ARCHITECTURE 18.4b). Mine, Due today, All and Done are lists of /app/tasks;
-// Follow through keeps /app/follow. Staff finish their own tasks and those nobody has, never someone else's (D-231, D-361).
+// Tasks: a day board (D-370, owner approved 24 Dec 2026; ARCHITECTURE 18.4b). /app/tasks is the board; ?view=list and ?view=done are its
+// lists; /app/follow keeps the approvals and dates of the records. Staff change their own tasks and those nobody has, never someone
+// else's (D-231, D-361).
 import { useEffect, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Card } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Notice } from "@/components/zv/Notice.jsx";
 import { StateView } from "@/components/zv/StateView.jsx";
-import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { useRoster } from "../BusinessLeads";
-import { PAGE_SIZE, explain, loadPeople, useLoad } from "../BusinessShared";
-import { personName } from "../BusinessUI";
-import { receptionistName as receptionistOf } from "../receptionistName";
-import { PageRow } from "../calls/parts";
-const CARD = "tw:gap-4";
+import { PAGE_SIZE, explain, loadPeople, plural, useLoad } from "../BusinessShared";
+import { initials, personName } from "../BusinessUI";
+import { formatLongDate, todayInput } from "../businessTime";
 import { mayWorkOn } from "../crm/assignee";
 import { taskTitle } from "../crm/taskTitle";
+import { dayBounds } from "../home/homeReads";
 import { allRows } from "../home/useCard";
 import { keepaliveReady, sendKeepalive } from "../navigation/keepalive";
-import { SwipeRow, usePendingViews } from "../navigation/PhoneNav";
+import { usePendingViews } from "../navigation/PhoneNav";
 import { usePhoneUi } from "../navigation/phoneContext";
 import { createPendingStore, deferChange, pendingToastText, undoAll } from "../navigation/phoneHelpers";
 import { PAYMENT_STOP_READ_ONLY } from "../paymentStop";
 import { useStopped } from "../paymentStopContext";
+import { receptionistName as receptionistOf } from "../receptionistName";
 import { navigate, usePlace } from "../router";
 import { supabase } from "../supabase";
 import { FollowThrough } from "./FollowThrough";
-import { DuplicateDetails, NewTaskModal, TaskDetails, incomingName } from "./TaskPanel";
-import { TABS, listOf, startTab, tabHref, tabIn, taskBadge, taskDue, taskLine } from "./tasksModel";
+import { Board, Day, NextUp } from "./TaskBoard";
+import { DoneList, TaskList } from "./TaskList";
+import { DayPanel, DuplicateDetails, NewTaskModal, TaskDetails, incomingName } from "./TaskPanel";
+import { columnOf, dayOf, inOrder, laterToday, leftSentence, nextStep, nextUp, notYet, viewHref, viewIn, whoHas } from "./tasksModel";
 
-const EMPTY = {
-  mine: ["Nothing is assigned to you", "Tasks someone gives you show here."],
-  today: ["Nothing is due today", "Tasks due today, and any that are late, show here."],
-  all: ["All caught up", "Zella Voice adds tasks when a lead needs contacting, a quote is open or a booking needs rearranging."],
-  done: ["Nothing done yet", "Finished tasks are kept here."],
-};
+const FACES = 4, DONE_TODAY = 200;
+const NOT_YET = "Changing a task here starts once Zella Voice finishes an update. Nothing was changed.";
 
 export function TasksSection({ page, workspace, base, can, types, refreshKey, onNotice, onOpenPerson, onChanged, onGo }) {
-  const tz = workspace.timezone;
+  const tz = workspace.timezone, me = workspace.user_id;
   const { search } = usePlace();
   const stopped = useStopped();   // the failed payment stop: no task can be added or changed (R12b)
   const canWrite = workspace.role !== "viewer" && !stopped;
@@ -47,176 +44,211 @@ export function TasksSection({ page, workspace, base, can, types, refreshKey, on
   const receptionist = receptionistOf(workspace);
   const roster = useRoster(workspace);
   const ui = usePhoneUi();
-  const [adding, setAdding] = useState(false);
-  const [open, setOpen] = useState(null);
+  const messages = can("inbox"), follow = can("follow"), view = viewIn(page, search);
+  const [adding, setAdding] = useState(null);   // "", "today" or "later": where the new task starts
+  const [openId, setOpenId] = useState(null);
+  const [picking, setPicking] = useState(null);   // the task whose new day is being chosen
   const [review, setReview] = useState(null);
-  const [at, setAt] = useState({ tab: null, page: 0 });
+  const [who, setWho] = useState(null);   // only this person's tasks; "": nobody's
+  const [skipped, setSkipped] = useState([]);
+  const [moved, setMoved] = useState({});   // changes being saved, shown at once
+  const [answered, setAnswered] = useState([]);   // approvals answered here, until they are read again
+  const [donePage, setDonePage] = useState(0);
   const box = useRef(null);
+  // what is late or due changes with the clock, also while nobody presses anything
+  const [, tick] = useState(0);
+  useEffect(() => { const timer = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(timer); }, []);
   // the app keeps the waiting changes (navigation/PhoneNav.jsx usePendingStore): leaving Tasks neither sends them early
   // nor loses their Undo; a page outside the app (no store given) keeps its own
   const [ownStore] = useState(createPendingStore);
   const store = ui.pending ?? ownStore;
 
-  // every open task, so no list is cut short and the counts are whole
+  // ---------- What it reads ----------
+  // every open task, so no column is cut short and the counts are whole, with what was finished today
   const todo = useLoad(async () => {
     // every read notes the quick changes already settled when it starts; once its data is on screen (the effect below),
     // exactly those give way
-    const settledBefore = store.settledSnapshot();
-    const rows = await allRows((from, to) => supabase.from("crm_tasks").select("*").eq("business_id", workspace.id).eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).order("id").range(from, to));
-    return { rows, settledBefore, start: startTab(rows, workspace) };
+    const settledBefore = store.settledSnapshot(), { start } = dayBounds(todayInput(tz), tz);
+    const [rows, done] = await Promise.all([
+      allRows((from, to) => supabase.from("crm_tasks").select("*").eq("business_id", workspace.id).eq("status", "open").order("due_at", { ascending: true, nullsFirst: false }).order("id").range(from, to)),
+      supabase.from("crm_tasks").select("*", { count: "exact" }).eq("business_id", workspace.id).eq("status", "done").gte("completed_at", start.toISOString()).order("completed_at", { ascending: false }).order("id").limit(DONE_TODAY),
+    ]);
+    if (done.error) throw done.error;
+    return { rows, done: done.data, doneCount: done.count ?? done.data.length, settledBefore };
   }, [workspace.id, refreshKey]);
   // a task sent while this page is open stays hidden until the list has been read fresh: a failed refresh would
   // otherwise bring the completed or dismissed task back next to the error
   const views = usePendingViews(store, () => { todo.reload(); }, "tasks");
   useEffect(() => { if (todo.data?.settledBefore) store.clearSettledSnapshot(todo.data.settledBefore, "tasks"); }, [todo.data, store]);
   useEffect(() => (store === ownStore ? () => { ownStore.flushAll(); } : undefined), [store, ownStore]);
-  // which list opens first is decided once, by the first read that works
-  const [start, setStart] = useState(null);
-  if (start === null && todo.data) setStart(todo.data.start);
-
-  const tab = tabIn(page, search, start ?? "all");
-  const wanted = at.tab === tab ? at.page : 0;
   const done = useLoad(async () => {
-    if (tab !== "done") return null;
+    if (view !== "done") return null;
     const { data, count, error } = await supabase.from("crm_tasks").select("*", { count: "exact" }).eq("business_id", workspace.id).neq("status", "open")
-      .order("completed_at", { ascending: false, nullsFirst: false }).order("id").range(wanted * PAGE_SIZE, (wanted + 1) * PAGE_SIZE - 1);
+      .order("completed_at", { ascending: false, nullsFirst: false }).order("id").range(donePage * PAGE_SIZE, (donePage + 1) * PAGE_SIZE - 1);
     if (error) throw error;
-    return { page: wanted, rows: data, total: count ?? data.length };
-  }, [workspace.id, refreshKey, tab === "done", wanted, todo.data]);
+    return { page: donePage, rows: data, total: count ?? data.length };
+  }, [workspace.id, refreshKey, view === "done", donePage, todo.data]);
   const dups = useLoad(async () => {
     const { data, count, error } = await supabase.from("duplicate_reviews").select("*", { count: "exact" }).eq("business_id", workspace.id).eq("status", "open").order("created_at", { ascending: false }).limit(50);
     if (error) throw error;
     return { rows: data, total: count ?? data.length, people: await loadPeople(data.map((d) => d.customer_id)) };
   }, [workspace.id, refreshKey]);
+  const waiting = useLoad(async () => {
+    if (!follow) return null;
+    const { data, error } = await supabase.rpc("zella_workflow_due", { p_business_id: workspace.id, p_days: 14 });
+    if (error) throw error;
+    return data;
+  }, [workspace.id, refreshKey, follow]);
 
-  const counted = Boolean(todo.data);
-  // on a phone the open tab is brought into view, again once the counts have made the row wider
-  useEffect(() => { box.current?.querySelector('[role="tab"][aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" }); }, [tab, counted]);
+  // ---------- The tasks, as they are now ----------
+  const rows = (todo.data?.rows ?? []).map((t) => (moved[t.id] ? { ...t, ...moved[t.id] } : t));
+  const open = rows.filter((t) => !views.get(t.id)?.hidden);
+  // ticked a moment ago: already under Done today, until the server's own list has it
+  const justDone = rows.filter((t) => views.get(t.id)?.done).map((t) => ({ ...t, status: "done", completed_at: views.get(t.id).at, completed_by: me }));
+  const doneToday = [...justDone, ...(todo.data?.done ?? []).filter((t) => !justDone.some((j) => j.id === t.id))];
+  const day = dayOf(open, doneToday, tz), team = whoHas(open, roster.nameOf);
+  const theirs = (t) => who === null || (t.assigned_to ?? "") === who, theyDid = (t) => who === null || (t.completed_by ?? t.assigned_to ?? "") === who;
+  const seen = open.filter(theirs), columns = { late: [], today: [], later: [], done: doneToday.filter(theyDid) };
+  for (const t of inOrder(seen)) columns[columnOf(t, tz)].push(t);
+  const doneTotal = who === null ? Math.max(doneToday.length, todo.data?.doneCount ?? 0) : columns.done.length;
+  const next = canWrite ? nextUp(open, { me, tz, skipped }) : null;
 
-  const openTasks = (todo.data?.rows ?? []).filter((t) => !views.get(t.id)?.hidden);
-  const lists = Object.fromEntries(["mine", "today", "all"].map((k) => [k, listOf(k, openTasks, { me: workspace.user_id, tz })]));
-  const source = tab === "done" ? done : todo;
-  const ready = tab === "done" ? done.data?.page === wanted : Boolean(todo.data);
-  const list = lists[tab] ?? [];
-  const pageNo = tab === "done" ? wanted : Math.min(wanted, Math.max(0, Math.ceil(list.length / PAGE_SIZE) - 1));
-  const shown = !ready ? [] : tab === "done" ? done.data.rows : list.slice(pageNo * PAGE_SIZE, (pageNo + 1) * PAGE_SIZE);
-  const total = tab === "done" ? done.data?.total ?? 0 : list.length;
-  const ids = [...new Set(shown.map((t) => t.customer_id).filter(Boolean))].sort();
-  const people = useLoad(() => loadPeople(ids), [ids.join(",")]);
+  const ids = [...new Set([...open, ...doneToday, ...(done.data?.rows ?? [])].map((t) => t.customer_id).filter(Boolean))].sort();
+  const people = useLoad(async () => Object.assign({}, ...await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, (_, n) => loadPeople(ids.slice(n * 100, (n + 1) * 100))))), [ids.join(",")]);
   const personOf = (t) => people.data?.[t.customer_id];
-  const turn = (n) => setAt({ tab, page: n });
+  const stepOf = (t) => nextStep(t, personOf(t), { messages });
+
+  const opened = openId && [...open, ...doneToday, ...(done.data?.rows ?? [])].find((t) => t.id === openId);
+  const readStory = (id) => async () => {
+    if (!id) return null;
+    const { data, error } = await supabase.rpc("zella_task_story", { p_task_id: id });
+    if (notYet(error)) return null;
+    if (error) throw error;
+    return { id, ...data };
+  };
+  const story = useLoad(readStory(openId), [openId, refreshKey]);
+  const nextStory = useLoad(readStory(view === "board" ? next?.id : null), [view === "board" ? next?.id : null, refreshKey]);
+  const storyFor = (load, id) => (load.data?.id === id ? load.data : null);
+
   const reload = () => { todo.reload(); dups.reload(); };
   const saved = (message) => { onNotice(message); reload(); onChanged?.(); };
 
-  // done, or dismissed (cancel): both leave the list at once with Undo and are sent once the Undo window has passed, so Undo
-  // never needs to reopen anything; if sending fails the task comes back (approved for phones 25 Nov 2026, P19)
-  function quickDone(t, cancel = false) {
-    if (store.has(t.id)) return;
-    const args = cancel ? { p_task_id: t.id, p_cancel: true } : { p_task_id: t.id };
+  // ---------- What it changes ----------
+  // done, or dismissed (cancel), or an approval answered: it leaves at once with Undo and is sent once the Undo window has passed, so
+  // Undo never needs to reopen anything; if sending fails it comes back (approved for phones 25 Nov 2026, P19)
+  function later(id, shown, [name, args], words, failed, { back, sent } = {}) {
+    if (store.has(id)) return false;
     const change = deferChange({
       commit: async () => {
-        const { error: failure } = await supabase.rpc("zella_complete_task", args);
+        const { error: failure } = await supabase.rpc(name, args);
         if (failure) throw failure;
-        store.succeed(t.id);
+        store.succeed(id);
+        sent?.();
         onChanged?.();
       },
-      revert: () => store.rollback(t.id),   // this change only: an earlier settled one stays until a read acknowledges it
-      beacon: () => sendKeepalive("rpc", "zella_complete_task", args),
+      revert: () => { store.rollback(id); back?.(); },   // this change only: an earlier settled one stays until a read acknowledges it
+      beacon: () => sendKeepalive("rpc", name, args),
       beaconReady: keepaliveReady,
-      onError: (err) => ui.toast(`Couldn't ${cancel ? "dismiss it" : "mark it done"}, so it's back on the list. ${explain(err)}`),
+      onError: (err) => ui.toast(`${failed} ${explain(err)}`),
     });
-    // the keyboard goes on with the next task, not back to the top of the page
-    const next = shown[shown.findIndex((x) => x.id === t.id) + 1]?.id ?? shown[shown.findIndex((x) => x.id === t.id) - 1]?.id;
-    store.add(t.id, change, { hidden: true });
-    ui.toast(pendingToastText(cancel ? "Task dismissed" : "Task marked done", store.waiting()), { undo: () => undoAll(store.changes()) });
-    setTimeout(() => { if (document.activeElement === document.body) (box.current?.querySelector(`[data-task="${next}"]`) ?? box.current?.querySelector('[role="tab"][aria-selected="true"]'))?.focus({ preventScroll: true }); }, 0);
+    store.add(id, change, shown);
+    ui.toast(pendingToastText(words, store.waiting()), { undo: () => undoAll(store.changes()) });
+    return true;
   }
+  function quickDone(t, cancel = false) {
+    // the keyboard goes on with the next task, not back to the top of the page
+    const cards = [...(box.current?.querySelectorAll("[data-task]") ?? [])], at = cards.findIndex((c) => c.dataset.task === t.id), focus = (cards[at + 1] ?? cards[at - 1])?.dataset.task;
+    if (!later(t.id, { hidden: true, done: !cancel, at: new Date().toISOString() }, ["zella_complete_task", cancel ? { p_task_id: t.id, p_cancel: true } : { p_task_id: t.id }],
+      cancel ? "Task dismissed" : "Task marked done", `Couldn't ${cancel ? "dismiss it" : "mark it done"}, so it's back on the board.`)) return;
+    setTimeout(() => { if (document.activeElement === document.body) (box.current?.querySelector(`[data-task="${focus}"]`) ?? box.current?.querySelector('[role="tab"][aria-selected="true"]'))?.focus({ preventScroll: true }); }, 0);
+  }
+  function answer(a, decision) {
+    if (later(a.id, { hidden: true }, ["zella_approval_decide", { p_id: a.id, p_decision: decision, p_method: "internal", p_approver_customer_id: null, p_note: null }],
+      decision === "approved" ? "Approved" : "Declined", "Your answer wasn't saved, so it's waiting again.", { back: () => setAnswered((l) => l.filter((x) => x !== a.id)), sent: () => waiting.reload() })) setAnswered((l) => [...l, a.id]);
+  }
+  // its day, or who has it: shown at once, put back if it can't be saved
+  async function change(t, changes, { undo = true } = {}) {
+    if (moved[t.id]) return false;
+    setMoved((m) => ({ ...m, [t.id]: changes }));
+    const { error: failure } = await supabase.rpc("zella_task_change", { p_task_id: t.id, p_changes: changes });
+    if (!failure) await todo.reload();
+    setMoved((m) => { const rest = { ...m }; delete rest[t.id]; return rest; });
+    if (failure) { ui.toast(notYet(failure) ? NOT_YET : `That wasn't saved, so it's back where it was. ${explain(failure)}`); return false; }
+    onChanged?.();
+    if (openId === t.id) story.reload();
+    const before = Object.fromEntries(Object.keys(changes).map((k) => [k, t[k] ?? null])), where = "due_at" in changes ? columnOf({ due_at: changes.due_at }, tz) : null;
+    ui.toast(where ? (where === "today" ? "Moved to today" : "Moved to another day") : changes.assigned_to ? `Given to ${changes.assigned_to === me ? "you" : roster.nameOf[changes.assigned_to] ?? "your teammate"}` : "Nobody has it now", undo ? { undo: () => change({ ...t, ...changes }, before, { undo: false }) } : undefined);
+    return true;
+  }
+  const toToday = (t) => { const at = laterToday(tz); return at ? change(t, { due_at: at }) : setPicking(t); };
+  const drop = (t, column) => (column === "done" ? quickDone(t) : column === "today" ? toToday(t) : setPicking(t));
+  async function note(t, text) {
+    const { error: failure } = await supabase.rpc("zella_task_note", { p_task_id: t.id, p_body: text });
+    if (failure) { ui.toast(notYet(failure) ? NOT_YET : `Your note wasn't saved. ${explain(failure)}`); return false; }
+    story.reload(); nextStory.reload();
+    return true;
+  }
+  async function reopen(t) {
+    const { error: failure } = await supabase.rpc("zella_task_reopen", { p_task_id: t.id });
+    if (failure) { ui.toast(notYet(failure) ? NOT_YET : `It wasn't opened again. ${explain(failure)}`); return false; }
+    saved("The task is open again.");
+    return true;
+  }
+  const toConversation = (id) => navigate(`${base}/inbox?open=${id}`);
+  const go = (step) => (step.conversation ? toConversation(step.conversation) : navigate(`${base}/inbox?to=${step.write}`));
 
-  const [emptyTitle, emptyText] = EMPTY[tab] ?? [];
-  const others = tab === "mine" ? lists.all.filter((t) => !t.assigned_to).length : 0;
-  const count = { mine: lists.mine.length, today: lists.today.length, all: lists.all.length };
+  // ---------- On screen ----------
+  const waits = (waiting.data?.approvals ?? []).filter((a) => !a.expired && !answered.includes(a.id));
+  // a refund is the business's own decision, for a manager or above; any other answer is a customer's, written down in its record
+  const approvals = { count: waits.length, first: waits[0], ours: canWrite ? waits.find((a) => a.kind === "refund") : null, answer };
+  const pairs = who === null ? (dups.data?.rows ?? []).map((d) => ({ ...d, names: `${taskTitle(incomingName(d) ?? "Unnamed")} and ${taskTitle(personName(dups.data.people[d.customer_id]) ?? "Unnamed")}` })) : [];
+  const faces = team.filter((w) => w.id).slice(0, FACES), only = who === null ? null : who ? roster.nameOf[who] ?? "Team member" : "Nobody";
+  const shared = { tz, receptionist, nameOf: roster.nameOf, onOpen: (t) => setOpenId(t.id), onDone: quickDone, onGo: go };
+  const main = ["board", "list"].includes(view), nextPerson = next && personOf(next);
   return (
-    <div ref={box}>
-      <Tabs value={tab} onValueChange={(id) => navigate(tabHref(base, id))} activationMode="manual" className="zv tw:gap-6">
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
-          <div><h1 className="tw:m-0 tw:text-2xl tw:font-semibold">Tasks</h1><p className="tw:m-0 tw:text-sm tw:text-muted-foreground">Follow ups, to dos and what holds work up</p></div>
-          {canWrite && <Button data-pn-page-action onClick={() => setAdding(true)}><Icon name="add" size="sm" />Add task</Button>}
+    <div ref={box} className="zv tw:flex tw:flex-col tw:gap-6">
+      <div className="tw:flex tw:flex-wrap tw:items-end tw:justify-between tw:gap-4">
+        <div>
+          {!main && <Button variant="ghost" className="tw:-ms-3" onClick={() => navigate(viewHref(base, "board"))}><Icon name="arrow_back" size="sm" />Back to the board</Button>}
+          <h1 className="tw:m-0 tw:text-2xl tw:font-bold">{view === "follow" ? "Approvals and dates" : view === "done" ? "Finished tasks" : "Tasks"}</h1>
+          <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{view === "follow" ? "From your records: what waits for an answer, what is coming up, and what holds work up" : view === "done" ? "Done or dismissed, the newest first" : `${formatLongDate(new Date(), tz)}. ${todo.data ? leftSentence(day) : ""}`}</p>
         </div>
-        <Card className="tw:gap-0 tw:overflow-hidden tw:py-0">
-          <div className="tw:overflow-x-auto tw:p-4">
-            <TabsList aria-label="Tasks" className="tw:h-auto!">
-              {TABS.filter(([id]) => can(id === "follow" ? "follow" : "tasks")).map(([id, label]) => (
-                <TabsTrigger key={id} value={id} className="tw:min-h-9 tw:pointer-coarse:min-h-[var(--zella-tap-min)]">{label}{todo.data && count[id] > 0 && <Badge variant="secondary" className="tw:tabular-nums">{count[id]}</Badge>}</TabsTrigger>
-              ))}
-            </TabsList>
+        {main && (
+          <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:max-sm:w-full">
+            {faces.length > 1 && <div role="group" aria-label="Whose tasks" className="tw:flex tw:items-center tw:max-sm:hidden">
+              {faces.map((w) => { const name = roster.nameOf[w.id] ?? "Team member"; return <button key={w.id} type="button" title={name} aria-label={`Only ${name}, ${plural(w.count, "open task")}`} aria-pressed={who === w.id} onClick={() => setWho(who === w.id ? null : w.id)} className="tw:grid tw:size-[var(--zella-tap-min)] tw:-ms-2 tw:cursor-pointer tw:place-items-center tw:rounded-full tw:bg-transparent tw:p-0 tw:outline-none tw:first:ms-0 tw:focus-visible:z-10 tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring"><Avatar className={`tw:size-9 tw:border-2 ${who === w.id ? "tw:border-[var(--zella-live)]" : "tw:border-background"}`}><AvatarFallback>{initials(name)}</AvatarFallback></Avatar></button>; })}
+            </div>}
+            <Tabs value={view} onValueChange={(v) => navigate(viewHref(base, v))} activationMode="manual"><TabsList aria-label="How to see the tasks" className="tw:h-[var(--zella-tap-min)]!"><TabsTrigger value="board" className="tw:min-h-9 tw:gap-1 tw:px-3"><Icon name="view_kanban" size="sm" />Board</TabsTrigger><TabsTrigger value="list" className="tw:min-h-9 tw:gap-1 tw:px-3"><Icon name="format_list_bulleted" size="sm" />List</TabsTrigger></TabsList></Tabs>
+            {canWrite && <Button data-pn-page-action className="tw:max-sm:ms-auto" onClick={() => setAdding("")}><Icon name="add" size="sm" />Add task</Button>}
           </div>
-          <TabsContent value={tab} className="tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring tw:focus-visible:ring-inset">
-            {tab === "follow" ? <FollowThrough workspace={workspace} types={types} refreshKey={refreshKey} can={can} onGo={onGo} /> : (
-              <>
-                {(source.error && ready) || people.error || (stopped && workspace.role !== "viewer") ? (
-                  <div className="tw:flex tw:flex-col tw:gap-3 tw:px-4 tw:pb-4">
-                    {stopped && workspace.role !== "viewer" && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{PAYMENT_STOP_READ_ONLY}</p>}
-                    {source.error && ready && <Notice tone="warning" icon="history" role="alert" title="Showing the last list we loaded" action={<Button variant="outline" onClick={source.reload}>Try again</Button>}>{source.error}</Notice>}
-                    {people.error && <Notice tone="warning" icon="person" role="alert" title="The names didn't load" action={<Button variant="outline" onClick={people.reload}>Try again</Button>}>The tasks below are right; who they are about is missing.</Notice>}
-                  </div>
-                ) : null}
-                <div className="tw:border-t tw:border-border" aria-busy={source.loading}>
-                  {!ready ? (source.error ? <StateView state="error" title="The tasks didn't load" detail={source.error} onRetry={source.reload} retrying={source.loading} /> : <div className="tw:px-4"><StateView state="loading" rows={5} /></div>)
-                    : !shown.length ? (
-                      <div className="tw:flex tw:flex-col tw:items-center tw:pb-8"><StateView state="empty" title={emptyTitle} detail={emptyText} />
-                        {others > 0 && <Button variant="outline" onClick={() => navigate(tabHref(base, "all"))}>See {others === 1 ? "1 task" : `${others} tasks`} nobody has yet</Button>}</div>
-                    ) : (
-                      <>
-                        {ui.phone && tab !== "done" && canWrite && <p className="pn-hint tw:px-4 tw:pt-3"><Icon name="swipe_left" />Swipe a task left to call back or mark it done</p>}
-                        <ul className={ui.phone ? "pn-swipes tw:m-0 tw:list-none tw:divide-y tw:divide-border tw:p-0" : "tw:m-0 tw:list-none tw:divide-y tw:divide-border tw:p-0"}>
-                          {shown.map((t) => {
-                            const isOpen = t.status === "open", person = personOf(t), title = taskTitle(t.title), badge = taskBadge(t, tz);
-                            const writable = isOpen && canWrite && mine(t);
-                            const row = (
-                              <div className="tw:relative tw:flex tw:min-h-16 tw:items-center tw:gap-3 tw:bg-card tw:px-4 tw:py-3">
-                                {writable ? <Checkbox checked={false} onCheckedChange={() => quickDone(t)} aria-label={`Mark "${title}" done`} className="tw:z-10 tw:size-5" /> : <span aria-hidden="true" className="tw:grid tw:size-5 tw:shrink-0 tw:place-items-center tw:text-muted-foreground">{t.status === "done" && <Icon name="check" size="sm" />}</span>}
-                                <span className="tw:min-w-0 tw:flex-1">
-                                  <button type="button" data-task={t.id} aria-haspopup="dialog" onClick={() => setOpen(t)} className="tw:block tw:w-full tw:scroll-mb-24 tw:bg-transparent tw:p-0 tw:text-left tw:text-sm tw:font-medium tw:break-words tw:outline-none tw:after:absolute tw:after:inset-0 tw:focus-visible:after:ring-[3px] tw:focus-visible:after:ring-ring tw:focus-visible:after:ring-inset">{title}</button>
-                                  <span className="tw:block tw:text-sm tw:text-muted-foreground">{taskLine(t, { person: personName(person), receptionist, nameOf: roster.nameOf })}</span>
-                                </span>
-                                <span className="tw:flex tw:shrink-0 tw:flex-col tw:items-end tw:gap-1"><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge><span className="tw:text-xs tw:text-muted-foreground">{taskDue(t, tz)}</span></span>
-                              </div>
-                            );
-                            if (!ui.phone) return <li key={t.id}>{row}</li>;
-                            const callable = isOpen && person?.phone && !person.do_not_call && !person.do_not_contact;
-                            return (
-                              <SwipeRow key={t.id} className="tw:relative" actions={[
-                                callable && { key: "call", label: "Call back", icon: "phone_callback", tone: "call", href: `tel:${person.phone}` },
-                                writable && { key: "done", label: "Done", icon: "check", tone: "done", onClick: () => quickDone(t) },
-                              ].filter(Boolean)}>{row}</SwipeRow>
-                            );
-                          })}
-                        </ul>
-                        <PageRow page={pageNo} total={total} shown={shown.length} size={PAGE_SIZE} hasNext={(pageNo + 1) * PAGE_SIZE < total} busy={source.loading} onPrev={() => turn(pageNo - 1)} onNext={() => turn(pageNo + 1)} noun="task" />
-                      </>
-                    )}
-                </div>
-              </>
-            )}
-          </TabsContent>
-        </Card>
-        {["mine", "today", "all"].includes(tab) && dups.error && <Notice tone="warning" icon="group" role="alert" title="Possible duplicates didn't load" action={<Button variant="outline" onClick={dups.reload}>Try again</Button>}>{dups.error}</Notice>}
-        {["mine", "today", "all"].includes(tab) && dups.data?.rows.length > 0 && (
-          <Card className={CARD}>
-            <CardHeader><CardTitle>Possible duplicates</CardTitle><CardDescription>{receptionist} found {dups.data.total === 1 ? "a match" : `${dups.data.total} matches`} that may be the same person. You decide.{dups.data.total > dups.data.rows.length ? ` The newest ${dups.data.rows.length} are here.` : ""}</CardDescription></CardHeader>
-            <CardContent>
-              <ul className="tw:m-0 tw:list-none tw:divide-y tw:divide-border tw:p-0">
-                {dups.data.rows.map((d) => {
-                  const known = personName(dups.data.people[d.customer_id]) ?? "Unnamed", fresh = incomingName(d) ?? "Unnamed";
-                  return <li key={d.id} className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:py-3"><p className="tw:m-0 tw:min-w-0 tw:flex-1 tw:basis-48 tw:text-sm"><span className="tw:font-medium">{taskTitle(fresh)}</span> may be <span className="tw:font-medium">{taskTitle(known)}</span></p><Button variant="outline" aria-haspopup="dialog" aria-label={`Compare ${taskTitle(fresh)} and ${taskTitle(known)}`} onClick={() => setReview(d)}>Compare</Button></li>;
-                })}
-              </ul>
-            </CardContent>
-          </Card>
         )}
-      </Tabs>
-      {adding && <NewTaskModal workspace={workspace} onClose={() => setAdding(false)} onSaved={(m) => { setAdding(false); saved(m); }} />}
-      {open && <TaskDetails task={open} person={personOf(open)} tz={tz} receptionist={receptionist} nameOf={roster.nameOf} role={workspace.role} stopped={stopped} mayChange={open.status === "open" && canWrite && mine(open)} onDone={quickDone} onOpenPerson={onOpenPerson} onClose={() => setOpen(null)} />}
+      </div>
+      {stopped && workspace.role !== "viewer" && <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{PAYMENT_STOP_READ_ONLY}</p>}
+      {view === "follow" ? <Card className="tw:gap-0 tw:overflow-hidden tw:py-0 tw:pt-4"><FollowThrough workspace={workspace} types={types} refreshKey={refreshKey} can={can} onGo={onGo} /></Card>
+        : view === "done" ? <DoneList done={done} page={donePage} size={PAGE_SIZE} onPage={setDonePage} personOf={personOf} canWrite={canWrite} mine={mine} {...shared} />
+        : !todo.data ? (todo.error ? <StateView state="error" title="The tasks didn't load" detail={todo.error} onRetry={todo.reload} retrying={todo.loading} /> : <StateView state="loading" rows={6} />) : (
+          <>
+            {todo.error && <Notice tone="warning" icon="history" role="alert" title="Showing the last list we loaded" action={<Button variant="outline" onClick={todo.reload}>Try again</Button>}>{todo.error}</Notice>}
+            {people.error && <Notice tone="warning" icon="person" role="alert" title="The names didn't load" action={<Button variant="outline" onClick={people.reload}>Try again</Button>}>The tasks below are right; who they are about is missing.</Notice>}
+            {dups.error && <Notice tone="warning" icon="group" role="alert" title="Possible duplicates didn't load" action={<Button variant="outline" onClick={dups.reload}>Try again</Button>}>{dups.error}</Notice>}
+            {waiting.error && <Notice tone="warning" icon="approval" role="alert" title="What waits for an OK didn't load" action={<Button variant="outline" onClick={waiting.reload}>Try again</Button>}>{waiting.error}</Notice>}
+            {view === "board" && (
+              <div className={canWrite ? "tw:grid tw:gap-4 tw:lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]" : undefined}>
+                {canWrite && <NextUp task={next} person={nextPerson} about={nextPerson?.created_at ? `added in ${new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: tz }).format(new Date(nextPerson.created_at))}` : ""} story={next && storyFor(nextStory, next.id)} step={next && stepOf(next)} tz={tz} receptionist={receptionist}
+                  canChange busy={Boolean(next && moved[next.id])} onGo={go} onDone={quickDone} onLater={laterToday(tz) ? toToday : null} onOpen={(t) => setOpenId(t.id)} onSkip={(t) => setSkipped((l) => [...l.filter((x) => x !== t.id), t.id])} />}
+                <Day day={day} who={team} receptionist={receptionist} approvals={approvals} onFollow={follow ? () => navigate(viewHref(base, "follow")) : null} onWho={setWho} />
+              </div>
+            )}
+            {who !== null && <p role="status" className="tw:m-0 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:text-sm">{who ? `Only what ${only} has` : "Only what nobody has yet"}<Button variant="outline" onClick={() => setWho(null)}>Show everyone</Button></p>}
+            {view === "board" ? <Board columns={columns} doneTotal={doneTotal} dups={pairs} personOf={personOf} stepOf={stepOf} mayChange={(t) => canWrite && mine(t)} canMove={canWrite && !ui.phone} onDrop={drop} onAdd={canWrite ? setAdding : null} onSeeDone={() => { setDonePage(0); navigate(viewHref(base, "done")); }} onReview={setReview} {...shared} />
+              : <TaskList columns={columns} personOf={personOf} stepOf={stepOf} phone={ui.phone} canWrite={canWrite} mine={mine} {...shared} />}
+          </>
+        )}
+      {adding !== null && <NewTaskModal workspace={workspace} day={adding} onClose={() => setAdding(null)} onSaved={(m) => { setAdding(null); saved(m); }} />}
+      {picking && <DayPanel task={picking} tz={tz} onPick={(at) => change(picking, { due_at: at })} onClose={() => setPicking(null)} />}
+      {opened && <TaskDetails key={opened.id} task={opened} person={personOf(opened)} personFailed={Boolean(opened.customer_id && people.error)} story={{ ...story, data: storyFor(story, opened.id) }} step={stepOf(opened)} tz={tz} receptionist={receptionist} roster={roster} workspace={workspace} stopped={stopped}
+        mayChange={opened.status === "open" && canWrite && mine(opened)} mayReopen={opened.status !== "open" && canWrite && mine(opened) && !store.has(opened.id)} onDone={quickDone} onChange={change} onNote={note} onReopen={reopen} onGo={go}
+        onConversation={messages ? toConversation : null} onCall={can("calls") ? (id) => navigate(`${base}/calls?call=${id}`) : null} onOpenPerson={onOpenPerson} onClose={() => setOpenId(null)} />}
       {review && <DuplicateDetails review={review} existing={dups.data?.people[review.customer_id]} mayChange={canWrite} onClose={() => setReview(null)} onSaved={(m) => { setReview(null); saved(m); }} />}
     </div>
   );

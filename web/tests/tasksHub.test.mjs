@@ -1,8 +1,8 @@
-// The Tasks item (ARCHITECTURE 18.4b, D-352): its tabs, what each lists, its words, and titles without phone numbers.
+// The Tasks item (ARCHITECTURE 18.4b, D-352, D-370): the day board's columns, what comes next, its words, and titles without phone numbers.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dueSentence, formTitleProblem, listOf, startTab, tabHref, tabIn, taskBadge, taskDue, taskLine } from "../src/tasks/tasksModel.js";
+import { cameFrom, cardWhen, columnOf, dayChoices, dayOf, dayWords, dueSentence, formTitleProblem, inOrder, laterToday, leftSentence, matches, nextStep, nextUp, startToday, storyOf, taskBadge, taskDue, taskLine, viewHref, viewIn, whoHas } from "../src/tasks/tasksModel.js";
 import { taskTitle, titleNumbers } from "../src/crm/taskTitle.js";
 
 const TZ = "America/New_York", now = new Date("2026-12-22T19:05:00Z"), at = (h) => new Date(now.getTime() + h * 3600000).toISOString();
@@ -11,26 +11,81 @@ const T = [
   { id: "late", due_at: at(-30), assigned_to: "me", status: "open" }, { id: "today", due_at: at(2), assigned_to: null, status: "open" },
   { id: "midnight", due_at: "2026-12-23T04:59:00Z", assigned_to: "other", status: "open" }, { id: "tomorrow", due_at: "2026-12-23T05:00:00Z", assigned_to: "me", status: "open" }, { id: "none", due_at: null, assigned_to: null, status: "open" },
 ];
-const ids = (tab) => listOf(tab, T, { me: "me", tz: TZ, now }).map((t) => t.id).join(" ");
+const column = (name) => T.filter((t) => columnOf(t, TZ, now) === name).map((t) => t.id).join(" ");
 
-test("each tab lists what it says, on the business's own day", () => {
-  assert.equal(ids("mine"), "late tomorrow", "only what is assigned to me");
-  assert.equal(ids("today"), "late today midnight", "due by the end of the business's today, the late ones too");
-  assert.equal(ids("all"), "late today midnight tomorrow none", "nobody's tasks are never hidden");
+test("a column is the task's day, on the business's own day; no open task is left out", () => {
+  assert.equal(column("late"), "late");
+  assert.equal(column("today"), "today midnight", "until the business's own midnight");
+  assert.equal(column("later"), "tomorrow none", "a task without a day waits in Later");
 });
 
-test("the page opens on Mine when something is mine, else on All, so work nobody has is seen", () => {
-  assert.equal(startTab(T, { user_id: "me", role: "staff" }), "mine");
-  assert.equal(startTab(T, { user_id: "x", role: "manager" }), "all");
-  assert.equal(startTab([], { user_id: "me", role: "viewer" }), "all");
+test("in a column: urgent first, then the earliest, then those without a day", () => {
+  assert.deepEqual(inOrder([{ id: "c", due_at: null }, { id: "b", due_at: at(3) }, { id: "a", due_at: at(1) }, { id: "u", due_at: at(9), priority: "urgent" }, { id: "h", due_at: at(9), priority: "high" }]).map((t) => t.id), ["u", "h", "a", "b", "c"]);
 });
 
-test("the two addresses are kept, and each tab has one", () => {
-  assert.deepEqual(["mine", "today", "all", "done", "follow"].map((t) => tabHref("/app", t)), ["/app/tasks?show=mine", "/app/tasks?show=today", "/app/tasks?show=all", "/app/tasks?show=done", "/app/follow"]);
-  assert.equal(tabIn("tasks", "?show=done", "mine"), "done");
-  assert.equal(tabIn("tasks", "", "all"), "all");
-  assert.equal(tabIn("tasks", "?show=follow", "mine"), "mine", "not a list");
-  assert.equal(tabIn("follow", "?show=done", "mine"), "follow");
+test("next up: late before today, mine before nobody's, never someone else's or a later day; a skipped one comes last", () => {
+  const next = (rows, skipped) => nextUp(rows, { me: "me", tz: TZ, now, skipped })?.id;
+  assert.equal(next(T), "late");
+  assert.equal(next(T, ["late"]), "today");
+  assert.equal(next(T, ["late", "today"]), "late", "all skipped: the first one skipped comes back");
+  assert.equal(next(T.filter((t) => t.id === "midnight" || t.id === "tomorrow" || t.id === "none")), undefined);
+  assert.equal(next([{ id: "n", due_at: at(-2), assigned_to: null }, { id: "m", due_at: at(-1), assigned_to: "me" }]), "m");
+});
+
+test("how the day goes, and who has what", () => {
+  const day = dayOf(T, [{ id: "d", source: "ai" }], TZ, now);
+  assert.deepEqual(day, { done: 1, left: 3, late: 1, of: 4, byAi: 1 });
+  assert.equal(leftSentence(day), "Three things left today, one of them late.");
+  assert.deepEqual([{ left: 0, late: 0 }, { left: 1, late: 0 }, { left: 1, late: 1 }, { left: 2, late: 2 }, { left: 12, late: 0 }].map(leftSentence), ["Nothing left for today.", "One thing left today.", "One thing left today, and it is late.", "Two things left today, all of them late.", "12 things left today."]);
+  assert.deepEqual([[0, 0], [0, 3], [1, 4], [2, 4], [4, 4]].map(([done, of]) => dayWords({ done, of })), ["Nothing planned today", "Let's start", "Good start", "More than halfway", "All done today"].map((w, i) => (i === 3 ? "Halfway there" : w)));
+  assert.deepEqual(whoHas(T, { me: "Maya Example" }).map((w) => [w.name, w.count]), [["Maya", 2], ["Team", 1], ["Nobody yet", 2]], "nobody's last");
+});
+
+test("a new day: later today only while there is one, tomorrow, next Monday", () => {
+  assert.equal(laterToday(TZ, now), "2026-12-22T21:30:00.000Z", "two hours on, at the half hour");
+  assert.equal(laterToday(TZ, new Date("2026-12-23T03:30:00Z")), null, "late in the evening the day is over");
+  assert.deepEqual([now, new Date("2026-12-22T23:10:00Z"), new Date("2026-12-23T03:30:00Z")].map((n) => startToday(TZ, n)), [{ date: "2026-12-22", time: "17:00" }, { date: "2026-12-22", time: "20:30" }, { date: "", time: "" }], "a new task for today is never late at once");
+  assert.deepEqual(dayChoices(TZ, now), [["Tomorrow", "2026-12-23"], ["Next Monday", "2026-12-28"]]);
+  assert.deepEqual(dayChoices(TZ, new Date("2026-12-27T17:00:00Z")), [["Tomorrow", "2026-12-28"]], "on a Sunday they are the same day");
+  assert.deepEqual(dayChoices(TZ, new Date("2026-12-28T17:00:00Z"))[1], ["Next Monday", "2027-01-04"]);
+});
+
+test("a task's next step: call or message, never someone who asked not to be reached", () => {
+  const ana = { id: "p", first_name: "Ana", phone: "+15555550101", email: "ana@example.com" }, conversation_id = "0a000000-0000-4000-8000-000000000001", on = { messages: true };
+  assert.deepEqual(nextStep({ kind: "follow_up" }, ana, on), { icon: "call", label: "Call Ana", tint: "danger", call: "+15555550101" });
+  assert.equal(nextStep({ kind: "follow_up", conversation_id }, ana, on).conversation, conversation_id, "it came from a message: that conversation");
+  assert.equal(nextStep({ kind: "retention_check" }, ana, on).write, "p");
+  assert.equal(nextStep({ kind: "retention_check" }, ana).call, "+15555550101", "without Messages: a call");
+  assert.equal(nextStep({ kind: "follow_up" }, { ...ana, do_not_call: true }, on).write, "p");
+  assert.equal(nextStep({ kind: "retention_check" }, { ...ana, do_not_sms: true, do_not_email: true }, on).call, "+15555550101");
+  assert.equal(nextStep({ kind: "follow_up" }, { ...ana, do_not_contact: true }, on), null);
+  assert.equal(nextStep({ kind: "follow_up", conversation_id }, { ...ana, do_not_contact: true }, on), null, "not through the open conversation either");
+  assert.equal(nextStep({ kind: "follow_up" }, null, on), null);
+  assert.equal(nextStep({ kind: "follow_up", source: "staff", title: "Order the color for Ana's visit" }, ana, on), null, "nothing to call or write about");
+  assert.equal(nextStep({ kind: "follow_up", source: "staff", title: "Call Ana back" }, ana, on).icon, "call");
+  assert.equal(nextStep({ kind: "follow_up", source: "ai", title: "Send Ana the price list" }, ana, on).write, "p");
+});
+
+test("the story so far: in order, in words, and only what the task knows while the rest can't be read", () => {
+  const t = { source: "ai", status: "done", created_at: at(-5), completed_at: at(-1), completed_by: "u1" }, x = { receptionist: "Nora", person: "Mia Example", nameOf: { u1: "Theo Example" } };
+  const story = { message: { conversation_id: "c", text: "It is for four people", at: at(-6) }, notes: [{ by_name: "Theo Example", text: "Use the new list", at: at(-3) }], changes: [{ what: "due_at", by_name: "Maya Example", at: at(-4) }, { what: "a_new_code", at: at(-2) }] };
+  assert.deepEqual(storyOf(t, story, x).map((i) => i.text), ['Mia Example wrote: "It is for four people"', "Nora made this task", "Maya Example changed the day", "Theo Example: Use the new list", "Your team changed this task", "Theo Example finished it"]);
+  const twice = storyOf({ ...t, source: "staff" }, { changes: [["completed", -1], ["reopened", -2], ["completed", -3], ["added", -5]].map(([what, h]) => ({ what, by_name: "Maya Example", at: at(h) })) }, x);
+  assert.deepEqual(twice.map((i) => i.text), ["added this task", "finished it", "opened it again", "finished it"].map((w) => `Maya Example ${w}`), "each once, with who did it");
+  assert.deepEqual(storyOf({ source: "staff", status: "open", created_at: at(-5) }, null, x).map((i) => i.text), ["Your team added this task"]);
+  assert.doesNotMatch(storyOf(t, { message: { text: "Hi", at: at(-6) } }, { ...x, person: "+15555550101" })[0].text, /555/, "a name that is a number is left out");
+});
+
+test("a card's words, and the search", () => {
+  assert.deepEqual([at(2), at(-20), at(20), at(100), null].map((due_at) => cardWhen({ status: "open", due_at }, TZ, now)), ["4:05 PM", "Yesterday", "Tomorrow", "Sat, Dec 26", "No day"]);
+  assert.deepEqual([{ source: "ai", call_id: "c" }, { source: "ai", conversation_id: "c" }, { source: "ai" }, { source: "staff" }, { source: "automation" }].map((t) => cameFrom(t, "Nora")[1]), ["Nora, from a call", "Nora, from a text", "Nora", "Your team", "Automation"]);
+  assert.ok(matches({ title: "Order color" }, "Ana Example", " ana ") && matches({ title: "Order color" }, null, "COLOR") && !matches({ title: "Order color" }, "Ana Example", "ben"));
+});
+
+test("the addresses: the board, its lists, the old lists still open, and Follow through keeps its own", () => {
+  assert.deepEqual(["board", "list", "done", "follow"].map((v) => viewHref("/app", v)), ["/app/tasks", "/app/tasks?view=list", "/app/tasks?view=done", "/app/follow"]);
+  assert.deepEqual(["", "?view=list", "?view=done", "?view=x", "?show=mine", "?show=today", "?show=all", "?show=done"].map((q) => viewIn("tasks", q)), ["board", "list", "done", "board", "list", "list", "list", "done"]);
+  assert.equal(viewIn("follow", "?view=done"), "follow");
 });
 
 test("one badge says what matters most, with its word", () => {
@@ -85,13 +140,23 @@ test("every place that shows a task's title takes the number out", () => {
   assert.match(src("BusinessProfile.jsx"), /taskTitle\(e\.task\.title\)/);
   assert.match(src("BusinessProfile.jsx"), /title: taskTitle\(k\.title\)/);
   assert.match(src("BusinessLeads.jsx"), /<strong>\{taskTitle\(t\.title\)\}<\/strong>/);
-  for (const f of ["tasks/TasksHub.jsx", "tasks/TaskPanel.jsx"]) assert.doesNotMatch(src(f), /\{t\.title\}|\$\{t\.title\}/, f);
+  for (const f of ["tasks/TasksHub.jsx", "tasks/TaskPanel.jsx", "tasks/TaskBoard.jsx", "tasks/TaskList.jsx"]) assert.doesNotMatch(src(f), /\{t\.title\}|\$\{t\.title\}/, f);
 });
 
 test("one title and one row of tabs; the menu says the page has its own", () => {
   assert.equal(src("tasks/TasksHub.jsx").match(/<h1/g).length, 1);
-  assert.match(src("tasks/TasksHub.jsx"), /<SwipeRow key=\{t\.id\} className="tw:relative"/, "a row holds its own swipe buttons: without it they cover the page");
+  assert.match(src("tasks/TaskList.jsx"), /<SwipeRow key=\{t\.id\} className="tw:relative"/, "a row holds its own swipe buttons: without it they cover the page");
   assert.doesNotMatch(src("tasks/FollowThrough.jsx"), /<h1|PageHead/);
   assert.match(src("navigation/navConfig.js"), /id: "tasks", group: "customers", label: "Tasks", icon: "task_alt", ownTabs: true/);
   assert.match(src("navigation/CrmHeader.jsx"), /item\.ownTabs/);
+});
+
+test("a card changes its day by a drag, and by the keyboard and on a phone in the open task", () => {
+  assert.match(src("tasks/TaskBoard.jsx"), /draggable=\{canMove \|\| undefined\}/);
+  assert.match(src("tasks/TasksHub.jsx"), /canMove=\{canWrite && !ui\.phone\}/);
+  assert.match(src("tasks/TaskPanel.jsx"), /Change the day/);
+});
+
+test("only a refund is answered on the board: every other approval is a customer's own answer", () => {
+  assert.match(src("tasks/TasksHub.jsx"), /ours: canWrite \? waits\.find\(\(a\) => a\.kind === "refund"\) : null/);
 });

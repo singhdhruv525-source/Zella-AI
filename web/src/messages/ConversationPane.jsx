@@ -315,7 +315,7 @@ export function ConversationPane({ c, ready, readError, onRetryRead, person, per
             onSent={async () => { onNotice("Reply queued to send."); await onChanged(); reload(); }} />
         )}
       </div>}
-      {task && <NewTaskModal workspace={workspace} about={{ id: person.id, name }} onClose={() => setTask(false)} onSaved={(m) => { setTask(false); onNotice(m); }} />}
+      {task && <NewTaskModal workspace={workspace} about={{ id: person.id, name }} conversation={c.id} onClose={() => setTask(false)} onSaved={(m) => { setTask(false); onNotice(m); }} />}
     </section>
   );
 }

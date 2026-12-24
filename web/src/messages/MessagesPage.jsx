@@ -10,7 +10,7 @@ import { StateView } from "@/components/zv/StateView.jsx";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { Icon } from "@/Icon";
 import { personName } from "../BusinessUI";
-import { loadPeople, plural, useLoad } from "../BusinessShared";
+import { explain, loadPeople, plural, useLoad } from "../BusinessShared";
 import { useRoster } from "../BusinessLeads";
 import { makeTerm } from "../businessWorkspace";
 import { todayInput } from "../businessTime";
@@ -20,9 +20,10 @@ import { DateRangePicker } from "../home/HomeCards";
 import { rangeBounds } from "../home/homeReads";
 import { useMatchMedia } from "../navigation/usePhoneLayout.js";
 import { useStopped } from "../paymentStopContext";
+import { navigate, usePlace } from "../router";
 import { supabase } from "../supabase";
 import { ConversationPane } from "./ConversationPane";
-import { CHANNELS, LIST_TABS, channelOf, draftKey, isUnread, listName, listTime, openRow, pageTab, rowBadge, saveDraft, tabsFor } from "./messageModel";
+import { CHANNELS, LIST_TABS, channelOf, draftKey, isUnread, listName, listTime, openRow, pageTab, readDraft, rowBadge, saveDraft, tabsFor } from "./messageModel";
 import { receptionistName } from "../receptionistName";
 import { NewMessage } from "./NewMessage";
 import { notThereYet, readOldList } from "./oldList";
@@ -34,6 +35,7 @@ import { SuggestionCard } from "./Suggested";
 // open it (/app/inbox, /messages, /drafts, /failed); page, list and onTab come from the shell, so a choice has its address. embedded:
 // inside Settings, which has its own title. Callers give it the business as its key, so nothing of one business is left on another's page.
 const PAGE = 50;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TAB = "tw:min-h-[var(--zella-tap-min)] tw:flex-none tw:rounded-[var(--zella-radius-sm)] tw:border-0 tw:-mx-2 tw:px-2 tw:outline-none! tw:data-[state=active]:bg-transparent! tw:after:inset-x-2! tw:after:bottom-0! tw:after:bg-[var(--zella-live)]";
 const MENU_ITEM = "tw:min-h-[var(--zella-tap-min)]";
 
@@ -155,6 +157,23 @@ export function MessagesPage({ workspace, userId, page, list: chosen, onTab, ref
     setTimeout(() => listBox.current?.querySelector(`[data-item="${key}"]`)?.focus(), 0);
   };
   const [writing, setWriting] = useState(false);
+  // opened from elsewhere, a task for one: ?open= a conversation, ?to= a new message to someone. The address then goes back to the page's own.
+  const place = usePlace();
+  useEffect(() => {
+    if (embedded || !/\/(inbox|messages)$/.test(place.path)) return;
+    const q = new URLSearchParams(place.search), id = q.get("open"), to = q.get("to");
+    if (!UUID.test(id ?? to ?? "")) return;
+    navigate(place.path, { replace: true, force: true });
+    if (id) { setSelected({ key: id, id, row: null }); return; }
+    loadPeople([to]).then((found) => {
+      if (!found[to]) return onNotice("That person isn't on your list any more.");
+      const key = draftKey(userId, workspace.id, "new"), before = readDraft(key);
+      // a message still being sent, or half written to someone else, is never turned to another person
+      if (before.state || (before.customer && before.customer !== to && before.body?.trim())) onNotice("You have a message you didn't finish. Send it or change who it's for first.");
+      else saveDraft(key, { customer: to, name: listName(personName(found[to])), channel: null, error: "" });
+      setWriting(true);
+    }).catch((err) => onNotice(explain(err)));
+  }, [place.path, place.search]);   // eslint-disable-line react-hooks/exhaustive-deps
   const notLive = status.data ? [status.data.texts === false && "texts", status.data.emails === false && "emails"].filter(Boolean).join(" and ") : "";
   const newButton = canWrite && !old && <Button aria-label="New message" onClick={() => setWriting(true)}><Icon name="edit" size="sm" /><span aria-hidden="true" className="tw:max-sm:hidden">New message</span></Button>;
   // a text that failed, by email instead: the new message opens with the person chosen, and the server checks they agreed to emails

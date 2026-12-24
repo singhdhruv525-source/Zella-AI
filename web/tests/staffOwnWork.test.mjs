@@ -37,8 +37,9 @@ test("every place that assigns or closes asks first, and a refusal has words", (
   assert.match(leads, /canAssignWork\(workspace\.role\) && roster\.list\.length > 0/);
   assert.match(leads, /canAssignWork\(workspace\.role\) \? \(/);
   assert.match(tasks, /const mine = \(t\) => mayWorkOn\(workspace, t\.assigned_to, \{ nobody: true \}\);/);
-  assert.match(tasks, /const writable = isOpen && canWrite && mine\(t\);/, "the checkbox and the swipe");
-  assert.match(tasks, /mayChange=\{open\.status === "open" && canWrite && mine\(open\)\}/, "the details' Mark done and Dismiss");
+  assert.match(src("../src/tasks/TaskList.jsx"), /const writable = isOpen && canWrite && mine\(t\);/, "the tick and the swipe");
+  assert.match(tasks, /mayChange=\{\(t\) => canWrite && mine\(t\)\}/, "a card's tick and drag");
+  assert.match(tasks, /mayChange=\{opened\.status === "open" && canWrite && mine\(opened\)\}/, "everything in the open task");
   assert.match(src("../src/tasks/TaskPanel.jsx"), /canAssignWork\(workspace\.role\) \? assigneeChoices\(roster\.list, null\) : \[\{ value: workspace\.user_id, label: "Me" \}\]/, "staff add for themselves or nobody");
   assert.match(src("../src/BusinessProfile.jsx"), /canAssignWork\(workspace\.role\) && roster\.list\.length > 0/);
   assert.match(src("../src/BusinessToday.jsx"), /customer_id, assigned_to"/);
