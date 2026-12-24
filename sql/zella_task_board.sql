@@ -37,7 +37,7 @@ set local client_min_messages = warning;
 
 create function pg_temp.mine() returns table (sig text, want text) language sql as $$ values
   ('public.zella_complete_task(uuid,boolean)', '47c2648310777af5260894e87b13c136'),
-  ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', '99263101ab1b19c9058d0f2d4321af1e'),
+  ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', 'b919009e1bb10c7880b5a210a3a10f62'),
   ('public.zella_task_links()', '43c6ee133be0d6e98b727c7f8a7fd111'),
   ('public.zella_task_person(uuid,uuid,text)', 'f95d090fd1fcc9f7f8f03b7403f63065'),
   ('public.zella_task_mine(uuid)', 'b00c553ff5b6e1f5a91030ca22a68c2f'),
@@ -58,7 +58,7 @@ begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   for r in select * from (values
     ('public.zella_can_edit(uuid)', '15313da361cafa0399f81d2c674a9b6d'), ('public.zella_staff_may_work(uuid,uuid,boolean)', '15e4d3bbdf3d6bb36c2aae951c23f105'),
-    ('public.zella_open_ranges(uuid,date,date)', 'de1e8f3aa98839471809f4d793424d15'), ('public.zella_task_title_number()', '95479439a4d1751b2b5bb8483294f877'),
+    ('public.zella_open_ranges(uuid,date,date)', 'de1e8f3aa98839471809f4d793424d15'), ('public.zella_task_title_number()', '3532d5aff6e6931f68f0975bf1f9db6f'),
     ('public.zella_audit_person(uuid,uuid)', '9bf5ae9d996c8f2e23c5a788acd2937f')) x(sig, want) loop
     if to_regprocedure(r.sig) is null or md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.want then
       raise exception 'VERSION_MISMATCH: % is not the version this file relies on', r.sig;
@@ -355,7 +355,7 @@ begin
     -- the AI's words only: one line, no phone number and no link (the overdue notices carry the title). A number is in the conversation
     v_title := case when jsonb_typeof(p_args -> 'title') = 'string' then p_args ->> 'title' end;
     v_title := regexp_replace(coalesce(v_title, ''), '(https?://|www\.)\S*', '', 'gi');
-    v_title := regexp_replace(v_title, '(?<![0-9+])(?:\+[0-9][0-9 ().-]{6,16}[0-9]|(?:1[ .-]?)?(?:\([0-9]{3}\)|[0-9]{3})[ .-]?[0-9]{3}[ .-]?[0-9]{4})(?![0-9])', '', 'g');
+    v_title := regexp_replace(v_title, '(?<![0-9+])(?:\+[0-9][0-9\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff().-]{6,16}[0-9]|(?:1[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff.-]?)?(?:\([0-9]{3}\)|[0-9]{3})[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff.-]?[0-9]{3}[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff.-]?[0-9]{4})(?![0-9])', '', 'g');
     v_title := btrim(left(btrim(regexp_replace(v_title, '\s+', ' ', 'g')), 100));
     -- the conversation is locked, so the same request twice at once makes one task; a person who took over meanwhile has it
     select c.ai_handled and c.spam is null into v_ours from public.conversations c where c.id = r.conversation_id and c.business_id = r.business_id for update;

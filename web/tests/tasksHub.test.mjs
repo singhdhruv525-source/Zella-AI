@@ -137,6 +137,11 @@ test("a title never shows a phone number, however it was written; other numbers 
   }
   for (const t of ["Order 12 boxes", "Invoice 20261223", "Meet 2026-12-23 10:30", "Quote still open after 3 follow ups: Roof 2026", "Unit 555-0101", "Order 123456789012345678"]) assert.equal(taskTitle(t), t, t);
   assert.equal(taskTitle("Call +15555550101 or 555-555-0102"), "Call this number or this number");
+  // the database takes the same spaces (sql/zella_task_title_number.sql, tests/task_title_number), written out, since what it calls a space depends on its language
+  const spaces = Array.from({ length: 65536 }, (_, i) => String.fromCharCode(i)).filter((c) => /\s/.test(c));
+  assert.equal(spaces.length, 25);
+  for (const c of spaces) assert.equal(taskTitle(`Ring 555${c}555${c}0101 back`), "Ring this number back", c.charCodeAt(0).toString(16));
+  for (const f of ["zella_task_title_number", "zella_task_board"]) assert.ok(readFileSync(new URL(`../../sql/${f}.sql`, import.meta.url), "utf8").includes(String.raw`\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff`), f);
   assert.equal(taskTitle("Possible duplicate: check a new enquiry"), "Possible duplicate: check a new inquiry", "written by the database before 23 Dec 2026");
   assert.equal(taskTitle(null), "Task");
 });
