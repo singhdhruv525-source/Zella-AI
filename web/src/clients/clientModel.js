@@ -60,6 +60,10 @@ export function monthEnds(tz, now = new Date()) {
 export const canCall = (p) => Boolean(p?.phone) && !p.do_not_contact && !p.do_not_call;
 export const canWrite = (p) => Boolean(p) && !p.do_not_contact && ((Boolean(p.phone) && !p.do_not_sms) || (Boolean(p.email) && !p.do_not_email));
 
+// their open conversation, only while neither texts nor emails are turned off (the board doesn't say which of the two it is); otherwise a
+// new message, which offers only what they still allow
+export const openTalk = (p) => (p?.conversation_id && !p.do_not_contact && !p.do_not_sms && !p.do_not_email ? p.conversation_id : null);
+
 // ---------- Leads ----------
 // key, name, what it means, the stage a lead dropped here gets
 export const PATH = [["new", "New", "Not contacted yet", "new"], ["talking", "Contacted", "In conversation", "contacted"], ["fit", "Qualified", "Ready to book", "qualified"], ["booked", "Booked", "Last 7 days", "won"]];
