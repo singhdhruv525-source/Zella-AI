@@ -9,3 +9,4 @@
 - **Not built, said to the owner:** usage within seconds (REQ-BIL-05), Download all, Export, choosing several rows, search by a customer's name (waits for D-381), canceling without
   the team (stays a request).
 - **Lesson:** for a page the UI Kit has in more than one place, look at all of them before drawing (Settings, Billing was the plain one; the Finance Dashboard had the look the owner wanted).
+- **Checked (25 Dec 2026, local, isolated copy of production on PostgreSQL 17.6):** the release rehearsal passed with this file in the order (apply, second run, exact rollback, second apply); 6 files skipped with their stated reasons. Not run: staging, real Stripe, the deployed payment function.
