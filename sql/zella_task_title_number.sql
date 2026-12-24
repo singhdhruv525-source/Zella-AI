@@ -26,7 +26,7 @@ do $$
 declare mine oid := to_regprocedure('public.zella_task_title_number()'); trg text := (select pg_get_triggerdef(oid) from pg_trigger where tgrelid = 'public.crm_tasks'::regclass and tgname = 'zella_task_title_number');
 begin
   if (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'zella_task_title_number') <> (case when mine is null then 0 else 1 end)
-     or (mine is not null and md5(pg_get_functiondef(mine)) <> '3532d5aff6e6931f68f0975bf1f9db6f')
+     or (mine is not null and md5(pg_get_functiondef(mine)) <> '5c29be8d069afb2649fbdf4a2b21295b')
      or (trg is not null and trg <> 'CREATE TRIGGER zella_task_title_number BEFORE INSERT OR UPDATE OF title ON public.crm_tasks FOR EACH ROW EXECUTE FUNCTION zella_task_title_number()') then
     raise exception 'VERSION_MISMATCH: another zella_task_title_number is there';
   end if;
@@ -35,7 +35,7 @@ end $$;
 create or replace function public.zella_task_title_number() returns trigger
 language plpgsql set search_path = public as $$
 declare
-  c_number constant text := '(?<![0-9+])(?:\+[0-9][0-9\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff().-]{6,16}[0-9]|(?:1[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff.-]?)?(?:\([0-9]{3}\)|[0-9]{3})[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff.-]?[0-9]{3}[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff.-]?[0-9]{4})(?![0-9])';
+  c_number constant text := '(?<![0-9+])(?:\+[0-9](?:[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff().-]*[0-9]){7,14}|(?:1[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff.-]*)?(?:\([0-9]{3}\)|[0-9]{3})[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff.-]*[0-9]{3}[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff.-]*[0-9]{4})(?![0-9])';
   v text;
 begin
   if new.title is null or new.title !~ c_number then return new; end if;
@@ -53,7 +53,7 @@ do $$ begin
   if not exists (select 1 from pg_trigger where tgrelid = 'public.crm_tasks'::regclass and tgname = 'zella_task_title_number') then
     create trigger zella_task_title_number before insert or update of title on public.crm_tasks for each row execute function public.zella_task_title_number();
   end if;
-  if md5(pg_get_functiondef('public.zella_task_title_number()'::regprocedure)) <> '3532d5aff6e6931f68f0975bf1f9db6f' then
+  if md5(pg_get_functiondef('public.zella_task_title_number()'::regprocedure)) <> '5c29be8d069afb2649fbdf4a2b21295b' then
     raise exception 'VERSION_MISMATCH: zella_task_title_number is not this file''s version';
   end if;
 end $$;
