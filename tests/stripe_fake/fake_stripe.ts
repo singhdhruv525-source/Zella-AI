@@ -433,8 +433,11 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean; oldSc
       const pi = need(r1, "payment_intent");
       if (!pi) return err(404, "invalid_request_error", "No such payment intent", "resource_missing");
       const want = ([] as string[]).concat(b.expand ?? []);
-      for (const e of want) if (e !== "payment_method") return err(400, "invalid_request_error", `This property cannot be expanded (${e})`, "parameter_invalid_string");
-      return want.length && pi.payment_method ? ok({ ...clone(pi), payment_method: clone(get(pi.payment_method) ?? { id: pi.payment_method }) }) : ok(pi);
+      for (const e of want) if (e !== "payment_method" && e !== "latest_charge") return err(400, "invalid_request_error", `This property cannot be expanded (${e})`, "parameter_invalid_string");
+      const out = clone(pi);   // latest_charge: what the billing worker asks for since the sign-up card hold (_shared/billingWorker.ts)
+      if (want.includes("payment_method") && pi.payment_method) out.payment_method = clone(get(pi.payment_method) ?? { id: pi.payment_method });
+      if (want.includes("latest_charge") && pi.latest_charge) out.latest_charge = clone(get(pi.latest_charge)!);
+      return ok(out);
     }
     if (r0 === "refunds" && method === "POST" && !r1) {
       const pi = need(b.payment_intent, "payment_intent");
