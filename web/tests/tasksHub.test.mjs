@@ -136,6 +136,8 @@ test("a title never shows a phone number, however it was written; other numbers 
   }
   for (const t of ["Order 12 boxes", "Invoice 20261223", "Meet 2026-12-23 10:30", "Quote still open after 3 follow ups: Roof 2026", "Unit 555-0101", "Order 123456789012345678"]) assert.equal(taskTitle(t), t, t);
   assert.equal(taskTitle("Call +15555550101 or 555-555-0102"), "Call this number or this number");
+  for (const n of ["555  555  0101", "555 - 555 - 0101", "555 . 555 . 0101", "(555)  555 - 0101", "1 - 555 - 555 - 0101", "+1  (555)  555 - 0101", "+44  20  7946  0958", "555 -\u00a0555 -\t0101", "555      555      0101"]) assert.equal(taskTitle(`Ring ${n} back`), "Ring this number back", n);
+  for (const t of ["Codes 12 - 345 - 6789", "Lots 2234 - 567 - 8901", "Up +3 since 2025"]) assert.equal(taskTitle(t), t, t);
   // the database takes the same spaces (sql/zella_task_title_number.sql, tests/task_title_number), written out, since what it calls a space depends on its language
   const spaces = Array.from({ length: 65536 }, (_, i) => String.fromCharCode(i)).filter((c) => /\s/.test(c));
   assert.equal(spaces.length, 25);
