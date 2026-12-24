@@ -1,2 +1,4 @@
-# The export's list names staff_invitation_admin_reasons as left out (D-185). In any order with other files that add a name.
+# The export's list names staff_invitation_admin_reasons as left out (D-185). It finds its place by text, so it goes in any order
+# with files that do the same (zella_message_suggestions), but after zella_google_profile_sign_in, which checks that function's exact version.
 sql: sql/zella_export_admin_reasons.sql
+after: zella_google_profile_sign_in

@@ -9,7 +9,8 @@
 --   exported stops being exported.
 -- VERSION GUARD (DB-3): the list holds the text this file adds its line after exactly once, and the name not at all, or exactly as this
 --   file writes it; otherwise VERSION_MISMATCH and nothing changes. By text and not by fingerprint, because other pending files add a
---   name to the same list: they may go in any order. No table, row or permission changes. Read committed, zella_schema_change
+--   name to the same list: they may go in any order, except sql/zella_google_profile_sign_in.sql, which checks the list's exact
+--   version and so goes first. No table, row or permission changes. Read committed, zella_schema_change
 --   lock, safe to run twice (DB-2).
 -- TESTS: tests/export_admin_reasons/run.sh, tests/tenant_isolation_fixes/run.sh. Isolated Postgres only.
 -- ROLLBACK: sql/rollback/zella_export_admin_reasons_rollback.sql (exact). DEPLOY: with the owner's approval (NN-4). Database only.
