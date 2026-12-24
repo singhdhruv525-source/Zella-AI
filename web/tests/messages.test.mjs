@@ -221,9 +221,9 @@ test("words written for everyone, in this business's own", () => {
 // the owner's rule, 23 Dec 2026 (D-369)
 test("who answers: the receptionist by itself, or a person, and then it only suggests", () => {
   const who = (c, assignee) => { const a = answering({ channel: "sms", status: "open", ai_handled: false, ...c }, { receptionist: "Sophie", assignee }); return [a.who, a.label, a.more]; };
-  const only = "Sophie only suggests replies here.";
-  assert.deepEqual(who({ ai_handled: true }), ["siva", "Sophie is answering", "Sending your own message takes over."]);
-  assert.deepEqual(who({ assigned_to: "u", handover_at: "t", waiting: true }, "Maya Example"), ["person", "Maya Example is answering", only]);
+  const only = "Sophie suggests replies only.";
+  assert.deepEqual(who({ ai_handled: true }), ["siva", "Handled by Sophie", "Sending a message takes over the conversation."]);
+  assert.deepEqual(who({ assigned_to: "u", handover_at: "t", waiting: true }, "Maya Example"), ["person", "Assigned to Maya Example", only]);
   assert.deepEqual(who({ handover_at: "t", waiting: true }), ["person", "Waiting for a person", only]);
   assert.deepEqual(who({}), ["team", "Handled by your team", only]);
   assert.deepEqual(who({ channel: "instagram" }), ["team", "Handled by your team", ""], "nothing is suggested where it can't be sent");
@@ -233,9 +233,9 @@ test("who answers: the receptionist by itself, or a person, and then it only sug
 test("one badge a row, the most pressing one", () => {
   const badge = (c, assignee) => rowBadge({ status: "open", ...c }, { receptionist: "Sophie", assignee })[0];
   assert.equal(badge({ waiting: true, handover_at: "t" }), "Needs a person");
-  assert.equal(badge({ waiting: true, handover_at: "t" }, "Maya Example"), "Maya has it");
+  assert.equal(badge({ waiting: true, handover_at: "t" }, "Maya Example"), "Assigned to Maya");
   assert.equal(badge({ waiting: true }), "Needs a reply");
-  assert.equal(badge({ ai_handled: true }), "Sophie is answering");
+  assert.equal(badge({ ai_handled: true }), "Handled by Sophie");
   assert.equal(badge({ handover_at: "t" }), "Answered", "a person answered, so nobody is needed any more");
   assert.equal(badge({ spam: "review", waiting: false, priority: "urgent" }), "Needs review");
   assert.equal(badge({ spam: "spam" }), "Spam");
