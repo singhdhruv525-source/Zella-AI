@@ -364,6 +364,7 @@ Not found (no record anywhere).
 | [D-372](#d-372) | 24 Dec 2026 | Decided | The CRM uses short, professional, standard words everywhere: no chatty labels, small talk or praise | `docs/WRITING.md` |
 | [D-373](#d-373) | 24 Dec 2026 | Decided (built, not deployed) | A new text written at night waits until 9 AM; answers go at once | ARCHITECTURE §9.6 and §18.4b; `sql/zella_crm_messages.sql` |
 | [D-375](#d-375) | 24 Dec 2026 | Decided (built, not deployed) | The Customers page uses each industry's own words, and shows regulars, birthdays and the months only where they mean something | ARCHITECTURE §18.4b; `web/src/clients/clientModel.js` |
+| [D-377](#d-377) | 24 Dec 2026 | Decided (built, not deployed) | An open task stays closable after its customer is erased; finishing any task needs the two step code | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 
 ## Each decision
 
@@ -3073,3 +3074,10 @@ replaces Ava everywhere the product names its own receptionist: the CRM's menu a
 up, sign in, the Help library, the voice previews and the notices. (Lez was chosen for a few hours the same day and was never
 released.) A business that named its receptionist keeps that name, and help articles and chat questions a person has edited
 are left for the team to change. The name is kept in one place, so another change is one line and one database file.
+
+### D-377
+
+**A task stays closable after its customer is erased (owner, 24 Dec 2026, recorded from the pull request session).** Erasing a customer
+leaves their open task on the board, titled "[removed]", with none of their words. The team can still complete or dismiss it;
+refusing would leave it there for good. Nothing else about it can be changed. Completing or dismissing any task needs the two
+step code, like every other change to one (`zella_complete_task`).
