@@ -33,14 +33,14 @@ import { EditClient, LeadPanel, MergeClient, PeoplePanel, PrivacyPanel } from ".
 import { ClientFiles } from "./ClientFiles";
 import { ComingUp } from "./ComingUp";
 import { Ask, Box } from "./parts";
-import { PATH, STORY, byDay, canCall, canWrite, firstOf, gapWords, nameOf, notYet, personHref, stepOf, storyIcon, storySays } from "./clientModel";
+import { PATH, byDay, canCall, canWrite, firstOf, gapWords, nameOf, notYet, personHref, stepOf, storyIcon, storyKinds, storySays, upper } from "./clientModel";
 
 const SMALL = "tw:text-xs tw:text-muted-foreground", STORY_PAGE = 20;
 const Line = ({ icon, children }) => <li className="tw:flex tw:items-center tw:gap-3"><Icon name={icon} size="sm" /><span className="tw:min-w-0 tw:break-words">{children}</span></li>;
 const calendarDay = (date) => new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 const ALLOW = [["do_not_call", "Calls"], ["do_not_sms", "Texts"], ["do_not_email", "Emails"]];
 
-export function ClientPage({ id, workspace, base, can, types, visits, messages, canEdit, refreshKey, onBack, onOpen, onNotice, onChanged, onBook, onTask, onWrite }) {
+export function ClientPage({ id, workspace, base, can, types, says, visits, messages, canEdit, refreshKey, onBack, onOpen, onNotice, onChanged, onBook, onTask, onWrite }) {
   const tz = workspace.timezone, term = makeTerm(workspace), one = term("customer");
   const roster = useRoster(workspace);
   const [bump, setBump] = useState(0), [panel, setPanel] = useState(""), [busy, setBusy] = useState(""), [problem, setProblem] = useState(""), [note, setNote] = useState(""), [removing, setRemoving] = useState(null);
@@ -97,8 +97,8 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
   const p = person.data, name = nameOf(p), c = card.data?.old ? null : card.data, isLead = c ? Boolean(c.lead) : Boolean(p.lead_stage) && p.lead_stage !== "won", step = c?.lead?.step ?? stepOf(p.lead_stage), manage = canAssignWork(workspace.role);
   const mayStage = canEdit && mayWorkOn(workspace, p.assigned_to, { nobody: true });
   const setAllowed = (field, label, on) => run(field, () => changed(supabase.from("customers").update({ [field]: !on, updated_at: new Date().toISOString() }).eq("id", id)), `${label} ${on ? "allowed" : "turned off"} for ${firstOf(p)}.`);
-  const facts = [visits && c && ["Visits", c.visits.toLocaleString("en-US"), [c.gap_days && gapWords(c.gap_days), c.no_shows > 0 && `${c.no_shows} ${c.no_shows === 1 ? "no show" : "no shows"}`].filter(Boolean).join(", ")], visits && c?.last_visit && ["Last visit", formatDay(c.last_visit, tz)],
-    ...(c?.money ?? []).flatMap((m) => [["Total paid", m.paid_minor], ["Balance due", m.owed_minor]].filter(([, v]) => v !== 0 || c.money.length === 1).map(([l, v]) => [l, showMoney(v, m.currency)])), c?.usual_staff?.name && ["Usually sees", c.usual_staff.name.split(" ")[0]], ["Added", formatDay(p.created_at, tz)]].filter(Boolean).slice(0, 5);
+  const facts = [visits && c && [upper(says.visits), c.visits.toLocaleString("en-US"), [c.gap_days && gapWords(c.gap_days), c.no_shows > 0 && `${c.no_shows} ${c.no_shows === 1 ? "no show" : "no shows"}`].filter(Boolean).join(", ")], visits && c?.last_visit && [`Last ${says.visit}`, formatDay(c.last_visit, tz)],
+    ...(c?.money ?? []).flatMap((m) => [["Total paid", m.paid_minor], ["Balance due", m.owed_minor]].filter(([, v]) => v !== 0 || c.money.length === 1).map(([l, v]) => [l, showMoney(v, m.currency)])), says.staff && c?.usual_staff?.name && [`Usual ${says.staff}`, c.usual_staff.name.split(" ")[0]], ["Added", formatDay(p.created_at, tz)]].filter(Boolean).slice(0, 5);
   const openCall = can("calls") && ((r) => r.link_id && [["Open call", () => navigate(`${base}/calls?call=${r.link_id}`)]]), links = { call: openCall, callback: openCall, message: messages && ((r) => r.link_id && [["Open messages", () => navigate(`${base}/inbox?open=${r.link_id}`)]]) };
   const kin = (people.data?.relationships ?? []).filter((r) => r.state !== "revoked"), groups = [...new Set((records.data ?? []).map((r) => r.type_key))].map((k) => [types?.find((t) => t.key === k), records.data.filter((r) => r.type_key === k)]).filter(([t]) => t);
   const Edit = ({ to, children }) => <Button variant="ghost" onClick={() => setPanel(to)}>{children}</Button>;
@@ -107,7 +107,7 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
       {goBack}
       <Card className="tw:gap-0 tw:overflow-hidden tw:py-0">
         <div className="tw:flex tw:min-h-28 tw:flex-wrap tw:items-start tw:justify-between tw:gap-3 tw:bg-[var(--zella-primary-soft)] tw:px-6 tw:pt-5 tw:pb-14">
-          <p className="tw:m-0 tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-2 tw:text-sm tw:font-semibold"><Icon name={isLead ? "filter_alt" : "event"} size="sm" />{isLead ? `Lead from ${sourceLabel(p.source)}, added ${whenWords(p.created_at, tz).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}` : !visits ? `${one} since ${formatDay(p.created_at, tz)}` : c?.next_visit ? `Next visit: ${whenWords(c.next_visit.at, tz)}${c.next_visit.title ? `, ${c.next_visit.title}` : ""}` : card.loading ? "Loading…" : "No upcoming visit"}</p>
+          <p className="tw:m-0 tw:flex tw:min-h-[var(--zella-tap-min)] tw:items-center tw:gap-2 tw:text-sm tw:font-semibold"><Icon name={isLead ? "filter_alt" : "event"} size="sm" />{isLead ? `Lead from ${sourceLabel(p.source)}, added ${whenWords(p.created_at, tz).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}` : !visits ? `${one} since ${formatDay(p.created_at, tz)}` : c?.next_visit ? `Next ${says.visit}: ${whenWords(c.next_visit.at, tz)}${c.next_visit.title ? `, ${c.next_visit.title}` : ""}` : card.loading ? "Loading…" : `No upcoming ${says.visit}`}</p>
           {visits && !isLead && c?.next_visit && <Button variant="outline" onClick={() => navigate(`${base}/calendar`)}>View calendar</Button>}
         </div>
         <div className="tw:flex tw:flex-wrap tw:items-end tw:gap-x-5 tw:gap-y-3 tw:px-6 tw:pb-5">
@@ -135,7 +135,7 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
 
       {problem && <Notice tone="warning" icon="error" role="alert" title="That wasn't saved">{problem}</Notice>}
       {person.error && <Notice tone="warning" icon="history" role="alert" title="Showing what we loaded before" action={<Button variant="outline" onClick={person.reload}>Try again</Button>}>{person.error}</Notice>}
-      {(card.error || waits.error) && <Notice tone="warning" icon="history" role="alert" title={card.error ? "Their visits and payments didn't load" : "What waits for your team didn't load"} action={<Button variant="outline" onClick={() => { card.reload(); waits.reload(); }}>Try again</Button>}>{card.error || waits.error}</Notice>}
+      {(card.error || waits.error) && <Notice tone="warning" icon="history" role="alert" title={card.error ? `Their ${says.visits} and payments didn't load` : "What waits for your team didn't load"} action={<Button variant="outline" onClick={() => { card.reload(); waits.reload(); }}>Try again</Button>}>{card.error || waits.error}</Notice>}
       {p.do_not_contact && <Notice tone="warning" icon="block" title="Do not contact">Calls, texts, emails and reminders are off for this person.</Notice>}
       {waits.data?.calls.length > 0 && <Notice tone="warning" icon="support_agent" title="Asked to speak with a person" action={can("calls") && <Button onClick={() => navigate(`${base}/calls?call=${waits.data.calls[0].id}`)}>Open call</Button>}>{waits.data.calls[0].summary || `On a call ${whenWords(waits.data.calls[0].created_at, tz)}.`}</Notice>}
       {(waits.data?.changes ?? []).map((x) => <Notice key={x.id} tone="info" icon="edit" title="Contact change requested" action={canEdit && <span className="tw:flex tw:gap-2"><Button variant="outline" disabled={Boolean(busy)} onClick={() => run(x.id, () => supabase.rpc("zella_customer_pending_change_decide", { p_id: x.id, p_approve: false }), "Change rejected.")}>Reject</Button><Button disabled={Boolean(busy)} onClick={() => run(x.id, () => supabase.rpc("zella_customer_pending_change_decide", { p_id: x.id, p_approve: true }), "Change approved.")}>Approve</Button></span>}>A caller asked to change the {x.field === "email" ? "email" : "phone number"} to {x.field === "email" ? x.new_value : formatPhoneUs(x.new_value)}. Not changed yet.</Notice>)}
@@ -144,22 +144,22 @@ export function ClientPage({ id, workspace, base, can, types, visits, messages, 
         <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
           <Card className="tw:gap-4 tw:p-5">
             <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2"><h2 className="tw:m-0 tw:text-base tw:font-semibold">Activity</h2>
-              <div role="group" aria-label="Show" className="tw:flex tw:flex-wrap tw:gap-1">{STORY.filter(([k]) => (k !== "visits" || visits) && (k !== "money" || c?.money)).map(([k, l]) => <Button key={l} variant={kind === k ? "secondary" : "ghost"} aria-pressed={kind === k} className="tw:px-3" onClick={() => setKind(k)}>{l}</Button>)}</div></div>
+              <div role="group" aria-label="Show" className="tw:flex tw:flex-wrap tw:gap-1">{storyKinds(says).filter(([k]) => (k !== "visits" || visits) && (k !== "money" || c?.money)).map(([k, l]) => <Button key={l} variant={kind === k ? "secondary" : "ghost"} aria-pressed={kind === k} className="tw:px-3" onClick={() => setKind(k)}>{l}</Button>)}</div></div>
             {canEdit && <form className="tw:flex tw:items-end tw:gap-2" onSubmit={async (e) => { e.preventDefault(); if (note.trim() && await run("note", () => supabase.rpc("zella_client_note", { p_customer_id: id, p_body: note.trim() }), "Note added.")) setNote(""); }}>
               <Textarea rows={1} maxLength={2000} aria-label="Add a note" placeholder="Add a note" value={note} onChange={(e) => setNote(e.target.value)} className="tw:min-h-[var(--zella-tap-min)] tw:flex-1" /><Button type="submit" variant="outline" disabled={busy === "note" || !note.trim()}>Add</Button></form>}
             <div aria-busy={first.loading} className="tw:flex tw:flex-col tw:gap-2">
               {!story ? (first.error ? <StateView state="error" title="The activity didn't load" detail={first.error} onRetry={first.reload} retrying={first.loading} /> : <StateView state="loading" rows={4} />)
                 : story.old ? <StateView state="empty" title="Activity is coming soon" detail="It shows here once Zella Voice finishes an update." />
-                : !story.rows.length ? <StateView state="empty" title="No activity yet" detail="Calls, messages, visits, payments and notes show here." />
+                : !story.rows.length ? <StateView state="empty" title="No activity yet" detail={`Calls, messages, ${visits ? `${says.visits}, ` : ""}payments and notes show here.`} />
                 : byDay([...story.rows, ...more.rows], tz).map(([day, rows]) => (
                   <section key={day} aria-label={day}><h3 className="tw:m-0 tw:pb-3 tw:text-xs tw:font-semibold tw:text-muted-foreground">{day}</h3>
-                    <ol className="tw:m-0 tw:list-none tw:p-0">{rows.map((r, n) => { const [icon, tint] = storyIcon(r.kind), go = links[r.kind] ? links[r.kind](r) : null, says = storySays(r, { money: r.amount_minor != null ? showMoney(r.amount_minor, r.currency) : "", length: r.seconds ? lengthWords(r.seconds) : "" }); return (
+                    <ol className="tw:m-0 tw:list-none tw:p-0">{rows.map((r, n) => { const [icon, tint] = storyIcon(r.kind), go = links[r.kind] ? links[r.kind](r) : null, line = storySays(r, { money: r.amount_minor != null ? showMoney(r.amount_minor, r.currency) : "", length: r.seconds ? lengthWords(r.seconds) : "" }); return (
                       <li key={`${r.kind}${r.id}`} className="tw:flex tw:gap-3">
                         <span aria-hidden="true" className="tw:flex tw:flex-col tw:items-center"><span className={`tw:grid tw:size-9 tw:place-items-center tw:rounded-full ${TINT[tint]}`}><Icon name={icon} size="sm" /></span>{n < rows.length - 1 && <span className="tw:w-px tw:flex-1 tw:bg-border" />}</span>
                         <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-wrap tw:items-start tw:gap-2 tw:pb-5"><div className="tw:min-w-0 tw:flex-1 tw:basis-48">
-                          <p className="tw:m-0 tw:text-sm tw:font-semibold tw:break-words">{says.title}</p>
+                          <p className="tw:m-0 tw:text-sm tw:font-semibold tw:break-words">{line.title}</p>
                           {r.detail && <p className="tw:m-0 tw:text-sm tw:break-words tw:whitespace-pre-line">{r.detail}</p>}
-                          <p className={`tw:m-0 ${SMALL}`}>{[formatTime(r.at, tz), ...says.more].join(", ")}</p></div>
+                          <p className={`tw:m-0 ${SMALL}`}>{[formatTime(r.at, tz), ...line.more].join(", ")}</p></div>
                           {(go || []).map(([l, on]) => <Button key={l} variant="outline" onClick={on}>{l}</Button>)}{r.kind === "note" && canEdit && (r.mine || manage) && <Button variant="ghost" size="icon" aria-label="Remove this note" onClick={() => setRemoving(r)}><Icon name="delete" size="sm" /></Button>}</div>
                       </li>); })}</ol>
                   </section>))}

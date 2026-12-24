@@ -5511,6 +5511,8 @@ the table), and `?person=<id>` on the first for one person, opened from anywhere
 - **The list:** groups on top (new this month, regular, inactive, upcoming birthdays) that narrow it; then people as cards or as a
   table, with the months they came in the last 12, the next visit and who they usually see. Searched, filtered, ordered and paged by the server
   (`zella_clients_list`, `zella_clients_groups`). A list never shows a phone number. A business that books no visits sees no visit parts.
+- **Each industry's words and boxes (D-375):** `clientWords` gives the word for a visit and for staff from the business's terminology, and says by
+  industry slug where regulars, the months and birthdays show. An industry not listed there gets new and inactive only.
 - **Leads:** four steps, New, Contacted, Qualified and Booked (stages new, contacted, qualified or quote sent, won in the last 7 days), with how long
   each waits or who spoke last, and the next thing to do; never to someone who asked not to be reached that way. A drag, or the buttons on the
   lead's own page, moves it (`zella_set_lead_stage`). The table keeps its filters, bulk changes and follow up plan.

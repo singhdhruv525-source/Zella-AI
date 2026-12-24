@@ -4,6 +4,7 @@ import { whenWords } from "../calls/callWords.js";
 import { humanize } from "../copy/labels.js";
 import { taskTitle } from "../crm/taskTitle.js";
 import { addDays, nameOr } from "../home/homeReads.js";
+import { todayConfig } from "../todayConfig.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const CLIENT_PAGES = ["customers", "leads"];
@@ -12,6 +13,20 @@ export const personIn = (search) => { const id = new URLSearchParams(search).get
 export const listIn = (search) => new URLSearchParams(search).get("view") === "list";
 // The database doesn't have the page's functions yet
 export const notYet = (error) => ["PGRST202", "42883"].includes(error?.code ?? error);
+
+// ---------- Each industry's words and boxes (D-375) ----------
+// Where people come back often: regulars and the months they came. Elsewhere (a lawyer, an agent, a plumber) those boxes would sit empty.
+const REPEAT = new Set(["beauty-salon", "spa-wellness", "fitness", "dental", "healthcare", "pet-care-veterinary", "restaurant", "hospitality", "education", "cleaning-services", "landscaping-lawn-care", "pest-control"]);
+// Where a birthday greeting is usual
+const BIRTHDAYS = new Set(["beauty-salon", "spa-wellness", "fitness", "dental", "healthcare", "restaurant", "hospitality"]);
+export const upper = (s) => s && s[0].toUpperCase() + s.slice(1);
+// "HVAC Technician" in a sentence: "HVAC technician"
+const inSentence = (s) => String(s).split(" ").map((w) => (w.length > 1 && w === w.toUpperCase() ? w : w.toLowerCase())).join(" ");
+// term: makeTerm(workspace). "Order Support" with "Order Support Requests": one of them is an order support request
+export function clientWords(term, industry) {
+  const one = inSentence(term("appointment")), visits = inSentence(term("appointments"));
+  return { visit: visits.startsWith(`${one} `) ? visits.replace(/s$/, "") : one, visits, staff: todayConfig(industry).staffColumn ? inSentence(term("staff")) : null, repeat: REPEAT.has(industry), birthdays: BIRTHDAYS.has(industry) };
+}
 
 // ---------- Names ----------
 export const nameOf = (p) => nameOr([p?.first_name, p?.last_name].filter(Boolean).join(" ") || p?.company_name, "No name yet");
@@ -22,11 +37,12 @@ export const tintOf = (id) => TINTS[[...String(id ?? "")].reduce((h, c) => (h * 
 
 // ---------- The groups on top ----------
 export const GROUPS = [["new", "New this month", "person_add", "info"], ["regular", "Regular", "favorite", "brand"], ["away", "Inactive", "history", "warning"], ["birthday", "Upcoming birthdays", "cake", "success"]];
+export const groupsFor = (w) => GROUPS.filter(([k]) => (k !== "regular" || w.repeat) && (k !== "birthday" || w.birthdays));
 const weekday = (date) => new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 export const birthdayWords = (date, tz, now = new Date()) => { const today = todayInput(tz, now); return date === today ? "today" : date === addDays(today, 1) ? "tomorrow" : `on ${weekday(date)}`; };
-export function groupLine(key, g, tz, now = new Date()) {
+export function groupLine(key, g, tz, w, now = new Date()) {
   if (key === "birthday") return g.first ? `Next: ${nameOr(g.first.name, "Someone")}, ${birthdayWords(g.first.date, tz, now).replace("on ", "")}` : "None in the next 7 days";
-  return { new: `Since ${new Intl.DateTimeFormat("en-US", { month: "long", timeZone: tz }).format(now)} 1`, regular: "3 or more visits in 12 months", away: "No visit in over 90 days" }[key];
+  return { new: `Since ${new Intl.DateTimeFormat("en-US", { month: "long", timeZone: tz }).format(now)} 1`, regular: `3 or more ${w.visits} in 12 months`, away: `No ${w.visit} in over 90 days` }[key];
 }
 
 // ---------- One client in the list ----------
@@ -39,16 +55,16 @@ export function gapWords(days) {
   const m = Math.round(days / 30.4);
   return m >= 12 ? "once a year" : `every ${m} months`;
 }
-export function aboutWords(p, tz, now = new Date()) {
-  if (p.birthday_soon) return `Birthday ${birthdayWords(p.birthday_soon, tz, now)}`;
-  if (p.groups?.includes("away")) return `Last visit ${formatDay(p.last_visit, tz)}`;
-  if (p.gap_days) return `Visits ${gapWords(p.gap_days)}`;
-  return p.last_visit ? `Last visit ${formatDay(p.last_visit, tz)}` : `Added ${formatDay(p.created_at, tz)}`;
+export function aboutWords(p, tz, w, now = new Date()) {
+  if (w.birthdays && p.birthday_soon) return `Birthday ${birthdayWords(p.birthday_soon, tz, now)}`;
+  if (p.groups?.includes("away")) return `Last ${w.visit} ${formatDay(p.last_visit, tz)}`;
+  if (p.gap_days) return `${upper(w.visits)} ${gapWords(p.gap_days)}`;
+  return p.last_visit ? `Last ${w.visit} ${formatDay(p.last_visit, tz)}` : `Added ${formatDay(p.created_at, tz)}`;
 }
-export function nextBadge(p, tz, now = new Date()) {
+export function nextBadge(p, tz, w, now = new Date()) {
   if (p.next_visit?.at) return [whenWords(p.next_visit.at, tz, now), "success"];
-  if (p.groups?.includes("away") && p.last_visit) { const m = Math.floor((now - new Date(p.last_visit)) / 2629800000); return [m > 0 ? `Last visit ${m === 1 ? "1 month" : `${m} months`} ago` : "Inactive", "warning"]; }
-  return ["No upcoming visit", "neutral"];
+  if (p.groups?.includes("away") && p.last_visit) { const m = Math.floor((now - new Date(p.last_visit)) / 2629800000); return [m > 0 ? `Last ${w.visit} ${m === 1 ? "1 month" : `${m} months`} ago` : "Inactive", "warning"]; }
+  return [`No upcoming ${w.visit}`, "neutral"];
 }
 export const monthsCount = (months) => [...(months ?? "")].filter((m) => m === "1").length;
 export function monthEnds(tz, now = new Date()) {
@@ -91,7 +107,7 @@ export function leadsSentence(open, waiting) {
 }
 
 // ---------- One person's story ----------
-export const STORY = [["", "All"], ["visits", "Visits"], ["calls", "Calls"], ["messages", "Messages"], ["money", "Payments"], ["notes", "Notes"]];
+export const storyKinds = (w) => [["", "All"], ["visits", upper(w.visits)], ["calls", "Calls"], ["messages", "Messages"], ["money", "Payments"], ["notes", "Notes"]];
 const ICONS = { visit: ["event_available", "brand"], call: ["call", "info"], message: ["sms", "info"], payment: ["payments", "success"], refund: ["undo", "warning"], redemption: ["redeem", "success"], callback: ["phone_callback", "info"], followup: ["schedule_send", "info"], charge: ["receipt_long", "warning"], task: ["task_alt", "brand"], note: ["sticky_note_2", "warning"], file: ["attach_file", "info"], change: ["edit", "brand"], added: ["person_add", "success"] };
 // One line of the story: its title, and what follows the time. The database writes the titles (sql/zella_clients.sql); a status is
 // said only where the title doesn't already say it.
