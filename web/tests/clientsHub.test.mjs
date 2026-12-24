@@ -2,11 +2,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { aboutWords, ago, birthdayWords, byDay, canCall, canWrite, gapWords, groupLine, leadStep, leadsSentence, listIn, lostWords, monthEnds, nameOf, nextBadge, notYet, openTalk, personHref, personIn, stepOf, storySays, tintOf, waitWords } from "../src/clients/clientModel.js";
+import { aboutWords, ago, birthdayWords, byDay, canCall, canWrite, clientWords, gapWords, groupLine, groupsFor, leadStep, leadsSentence, listIn, lostWords, monthEnds, nameOf, nextBadge, notYet, openTalk, personHref, personIn, stepOf, storyKinds, storySays, tintOf, waitWords } from "../src/clients/clientModel.js";
+import { makeTerm } from "../src/businessWorkspace.js";
 
 const TZ = "America/New_York", now = new Date("2026-12-24T17:00:00Z"), min = (m) => new Date(now.getTime() - m * 60000).toISOString(), ID = "0a000000-0000-4000-8000-000000000001";
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const hub = src("clients/ClientsHub.jsx"), page = src("clients/ClientPage.jsx"), cards = src("clients/ClientCards.jsx"), path = src("clients/LeadsPath.jsx"), panels = src("clients/ClientPanels.jsx");
+
+const words = (industry, appointment, appointments, staff = "Technician") => clientWords(makeTerm({ terminology: { appointment, appointments, staff } }), industry);
+const salon = words("beauty-salon", "Appointment", "Appointments", "Stylist"), plumber = words("plumbing", "Service Call", "Service Calls"), lawyer = words("legal", "Consultation", "Consultations", "Attorney");
+
+test("each industry reads its own words (D-375)", () => {
+  const away = { groups: ["away"], last_visit: "2026-08-12T15:00:00Z", created_at: "2026-01-01T15:00:00Z" };
+  assert.deepEqual([salon, plumber, lawyer].map((w) => nextBadge({}, TZ, w, now)[0]), ["No upcoming appointment", "No upcoming service call", "No upcoming consultation"]);
+  assert.deepEqual([salon, plumber, lawyer].map((w) => aboutWords(away, TZ, w, now)), ["Last appointment Wed, Aug 12", "Last service call Wed, Aug 12", "Last consultation Wed, Aug 12"]);
+  assert.equal(groupLine("away", { n: 1 }, TZ, plumber, now), "No service call in over 90 days");
+  assert.equal(groupLine("regular", { n: 1 }, TZ, salon, now), "3 or more appointments in 12 months");
+  assert.deepEqual(storyKinds(lawyer)[1], ["visits", "Consultations"]);
+  assert.equal(words("ecommerce", "Order Support", "Order Support Requests").visit, "order support request");
+  assert.equal(words("hvac", "HVAC Visit", "HVAC Visits", "HVAC Technician").staff, "HVAC technician");
+  assert.equal(words("restaurant", "Reservation", "Reservations", "Restaurant Staff").staff, null, "a guest has no usual staff");
+  assert.deepEqual(clientWords(makeTerm(null), undefined), { visit: "appointment", visits: "appointments", staff: "staff member", repeat: false, birthdays: false }, "not known yet");
+});
+
+test("regulars, birthdays and the months show only where they mean something (D-375)", () => {
+  const keys = (w) => groupsFor(w).map(([k]) => k);
+  assert.deepEqual(keys(salon), ["new", "regular", "away", "birthday"]);
+  assert.deepEqual(keys(words("cleaning-services", "Cleaning Visit", "Cleaning Visits")), ["new", "regular", "away"]);
+  for (const w of [plumber, lawyer]) assert.deepEqual(keys(w), ["new", "away"]);
+  assert.equal(aboutWords({ birthday_soon: "2026-12-27", created_at: "2026-12-01T15:00:00Z" }, TZ, lawyer, now), "Added Tue, Dec 1");
+  assert.match(cards, /says\.repeat && p\.months/);
+  for (const [n, s] of [["hub", hub], ["page", page], ["cards", cards], ["model", src("clients/clientModel.js")]]) assert.doesNotMatch(s.replace(/\/\/.*$/gm, ""), /["`>][^"`<]*\b(Next|Last|upcoming|Their|No|more) visits?\b/, `${n}: no fixed word for a visit`);
+  assert.match(src("BusinessApp.jsx"), /<ClientsSection [^>]*industry=\{nav\.data\?\.industry\?\.slug\}/);
+});
 
 test("one person has their own address, and only a real id opens it", () => {
   assert.equal(personIn(personHref("/app", ID).split("?")[1]), ID);
@@ -20,23 +48,23 @@ test("how often they come, in words", () => {
 
 test("a card says the one thing that matters: a birthday, a person who stopped coming, how often, or when", () => {
   const p = { created_at: "2026-12-01T15:00:00Z", groups: [] };
-  assert.equal(aboutWords({ ...p, birthday_soon: "2026-12-27", gap_days: 35 }, TZ, now), "Birthday on Sunday");
-  assert.equal(aboutWords({ ...p, groups: ["away"], last_visit: "2026-08-12T15:00:00Z", gap_days: 30 }, TZ, now), "Last visit Wed, Aug 12");
-  assert.equal(aboutWords({ ...p, gap_days: 35, last_visit: "2026-12-12T15:00:00Z" }, TZ, now), "Visits every 5 weeks");
-  assert.equal(aboutWords(p, TZ, now), "Added Tue, Dec 1");
+  assert.equal(aboutWords({ ...p, birthday_soon: "2026-12-27", gap_days: 35 }, TZ, salon, now), "Birthday on Sunday");
+  assert.equal(aboutWords({ ...p, groups: ["away"], last_visit: "2026-08-12T15:00:00Z", gap_days: 30 }, TZ, salon, now), "Last appointment Wed, Aug 12");
+  assert.equal(aboutWords({ ...p, gap_days: 35, last_visit: "2026-12-12T15:00:00Z" }, TZ, salon, now), "Appointments every 5 weeks");
+  assert.equal(aboutWords(p, TZ, salon, now), "Added Tue, Dec 1");
   assert.deepEqual(["2026-12-24", "2026-12-25", "2026-12-27"].map((d) => birthdayWords(d, TZ, now)), ["today", "tomorrow", "on Sunday"]);
-  assert.deepEqual(nextBadge({ groups: ["away"], last_visit: "2026-08-12T15:00:00Z" }, TZ, now), ["Last visit 4 months ago", "warning"]);
-  assert.deepEqual(nextBadge({ next_visit: { at: "2026-12-25T19:00:00Z" } }, TZ, now), ["Tomorrow, 2:00 PM", "success"]);
-  assert.deepEqual(nextBadge({}, TZ, now), ["No upcoming visit", "neutral"]);
+  assert.deepEqual(nextBadge({ groups: ["away"], last_visit: "2026-08-12T15:00:00Z" }, TZ, salon, now), ["Last appointment 4 months ago", "warning"]);
+  assert.deepEqual(nextBadge({ next_visit: { at: "2026-12-25T19:00:00Z" } }, TZ, salon, now), ["Tomorrow, 2:00 PM", "success"]);
+  assert.deepEqual(nextBadge({}, TZ, salon, now), ["No upcoming appointment", "neutral"]);
   assert.deepEqual(monthEnds(TZ, now), ["January", "December"]);
   assert.deepEqual(monthEnds(TZ, new Date("2026-03-10T17:00:00Z")), ["April", "March"]);
 });
 
 test("the groups say why, and never invent anyone", () => {
-  assert.equal(groupLine("birthday", { n: 1, first: { name: "Leo", date: "2026-12-27" } }, TZ, now), "Next: Leo, Sunday");
-  assert.equal(groupLine("birthday", { n: 0 }, TZ, now), "None in the next 7 days");
-  assert.equal(groupLine("new", { n: 14 }, TZ, now), "Since December 1");
-  assert.equal(groupLine("away", { n: 0 }, TZ, now), "No visit in over 90 days");
+  assert.equal(groupLine("birthday", { n: 1, first: { name: "Leo", date: "2026-12-27" } }, TZ, salon, now), "Next: Leo, Sunday");
+  assert.equal(groupLine("birthday", { n: 0 }, TZ, salon, now), "None in the next 7 days");
+  assert.equal(groupLine("new", { n: 14 }, TZ, salon, now), "Since December 1");
+  assert.equal(groupLine("away", { n: 0 }, TZ, salon, now), "No appointment in over 90 days");
 });
 
 test("a name that is a phone number never shows as a name; the same person keeps a tint", () => {

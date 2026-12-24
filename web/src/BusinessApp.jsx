@@ -458,7 +458,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         />
       )}
       {CLIENT_PAGES.includes(key) && (
-        <ClientsSection key={workspace.id} page={key} workspace={workspace} base={base} can={canGo} types={records.types} search={search} onSearch={setSearch} refreshKey={refreshKey} onNotice={setNotice} onChanged={countAttention}
+        <ClientsSection key={workspace.id} page={key} workspace={workspace} industry={nav.data?.industry?.slug} base={base} can={canGo} types={records.types} search={search} onSearch={setSearch} refreshKey={refreshKey} onNotice={setNotice} onChanged={countAttention}
           onBook={canBook ? (customer) => openBooking({ customer }) : null} onAddLead={() => setModal("lead")} onTask={(about) => { setTaskAbout(about); setModal("task"); }} />
       )}
       {key === "money" && <MoneyPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
