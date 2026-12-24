@@ -60,6 +60,7 @@ db ;; tests/checkins_one_per_visit/claim_test.sh ;; tests its suite's own names 
 db ;; tests/contact_window/dropmade_test.sh ;; tests its suite's own names and clean up
 db ;; tests/emergency_callback_late_failure/cleanup_check_test.sh ;; tests its suite's own names and clean up
 db ;; tests/emergency_callback_late_failure/stale_template_test.sh ;; tests its suite's own names and clean up
+db ;; tests/erase_customer_call_metadata/claim_test.sh ;; tests its suite's own names and clean up
 db ;; tests/erase_customer_everything/claim_test.sh ;; tests its suite's own names and clean up
 db ;; tests/export_no_model/claim_test.sh ;; tests its suite's own names and clean up
 db ;; tests/fallback_number_required/cleanup_test.sh ;; tests its suite's own names and clean up
