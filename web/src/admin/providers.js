@@ -327,7 +327,7 @@ export function balanceFacts(key, data) {
   const label = key === "telnyx" ? "Balance" : "This month's allowance";
   const b = data?.[key];
   if (!b) return [[label, "Not available", false]];
-  if (b.available !== true) return [[label, `Can't be read: ${b.reason || "no answer"}`, false]];
+  if (b.available !== true) return [[label, b.reason === "key not added" ? "Not set up" : `Can't be read: ${b.reason || "no answer"}`, false]];
   if (key === "telnyx") {
     if (b.ownersOnly) return [[label, "Owners only", b.low === true]];
     const v = Number(b.availableCredit ?? b.balance);

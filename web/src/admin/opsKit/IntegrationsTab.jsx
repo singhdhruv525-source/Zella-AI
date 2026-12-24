@@ -62,8 +62,8 @@ export default function IntegrationsTab({ onOpenBusiness }) {
       {state.lastOk && <Muted data-load-updated>{state.status === "stale" ? "Last updated" : "Updated"} {clock(state.lastOk)}</Muted>}
 
       <div className="tw:grid tw:grid-cols-2 tw:gap-3 tw:lg:grid-cols-4">
-        <Metric label="Numbers linked" value={String(metric(counts?.vapi_linked, state))} note={typeof counts?.phone === "number" ? `${counts.phone} with an active number` : "Not available"} />
-        <Metric label="Live" value={String(metric(counts?.live, state))} note={typeof counts?.answering === "number" ? `${counts.answering} answered a call in 7 days` : "Answering not available"} />
+        <Metric label="Numbers linked" value={String(metric(counts?.vapi_linked, state))} note={typeof counts?.phone === "number" ? `${counts.phone} with an active number` : state.status === "loading" ? "…" : "Not available"} />
+        <Metric label="Live" value={String(metric(counts?.live, state))} note={typeof counts?.answering === "number" ? `${counts.answering} answered a call in 7 days` : state.status === "loading" ? "…" : "Answering not available"} />
         <Metric label="Needs attention" value={String(metric(counts?.problems, state))} note="Connections in error or disconnected" tone={counts?.problems ? "danger" : null} />
         <Metric label="Waiting to connect" value={String(metric(waiting, state))} note="Businesses with requests pending" />
       </div>
