@@ -215,6 +215,9 @@ zella_task_add | managers | Records and tasks: create, work on, assign; private 
 zella_task_change | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
 zella_task_note | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
 zella_task_reopen | managers | Records and tasks: create, work on, assign; private fields | after zella_task_board
+zella_begin_client_file | managers | Records and tasks: create, work on, assign; private fields | after zella_client_files
+zella_client_note | managers | Records and tasks: create, work on, assign; private fields | after zella_clients
+zella_client_note_remove | managers | Records and tasks: create, work on, assign; private fields | after zella_clients
 
 # Inbox; suggested messages; sending failed; reviews
 zella_decide_draft | managers | Inbox; suggested messages; sending failed; reviews

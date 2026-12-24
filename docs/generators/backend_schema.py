@@ -211,6 +211,7 @@ GROUPS = [
         "business_document_links": "Signed links to one document of one business, 7 days; only the SHA-256 of the code is kept.",
         "business_documents": "Receipts and confirmations behind signed links; the facts are fixed when made, amounts in cents.",
         "business_purge_notices": "Data deletion notices (M18): the address is kept only until the notice is finished, with no key to the business.",
+        "customer_notes": "The team's notes on a person (REQ-CRM-07); written and removed only by zella_client_note and zella_client_note_remove.",
         "conversations": "A thread with a customer on one channel.",
         "conversation_messages": "Messages in a conversation.",
         "conversation_notes": "Staff notes on a conversation.",
