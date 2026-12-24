@@ -10,7 +10,7 @@ DB=${ZTEST_DB:-zsuggest_$$}; export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zsuggest_tpl_$$
 ADM=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); P=("${ADM[@]}" -d "$DB")
 trap '"${ADM[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1; [ "$ZPG_TEMPLATE" != "zsuggest_tpl_$$" ] || "${ADM[@]}" -d postgres -c "drop database if exists $ZPG_TEMPLATE" > /dev/null 2>&1' EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" $(grep -qE "^$N( |$)" "$REPO/sql/MANIFEST" && echo "--until $N") > /dev/null || { echo "FAIL build"; exit 1; }
-F="$REPO/sql/$N.sql"; R="$REPO/sql/rollback/${N}_rollback.sql"; fails=0; passes=0
+F="${ZTEST_SQL:-$REPO/sql/$N.sql}"; R="$REPO/sql/rollback/${N}_rollback.sql"; fails=0; passes=0
 # the file this one follows, until it is applied to production itself
 grep -qE "^zella_crm_messages( |$)" "$REPO/sql/MANIFEST" || "${P[@]}" -f "$REPO/sql/zella_crm_messages.sql" > /dev/null || { echo "FAIL zella_crm_messages"; exit 1; }
 . "$REPO/tests/lib/now_helpers.sh"; zella_launch_industries
@@ -134,6 +134,43 @@ is "texts switched off on the customer: not offered, and refused" "$(KEEP=0 as $
 q "update public.customers set do_not_sms = false where business_id = '$A' and phone = '+15555550120'" > /dev/null
 is "dismissed: nothing is sent" "$(as $AS "select public.zella_decide_draft('$(ID $CA)', false)") $(DRAFT $CA) $(q "select count(*) from public.sms_messages where conversation_id = '$CA' and direction = 'outbound'")" "dismissed dismissed 0"
 
+# ---- a number nobody knows that looks like spam: to check, never a lead ----
+JUNK="You won a free gift card! Claim now https://bit.ly/a https://b.example https://c.example"
+CV() { q "select c.id from public.conversations c join public.sms_messages m on m.conversation_id = c.id where c.business_id = '${2:-$A}' and m.from_number = '$1' order by c.created_at limit 1"; }
+LEADS() { q "select count(*) from public.customers where business_id = '${2:-$A}' and phone = '$1'"; }
+IN $A +15555550160 "$JUNK" > /dev/null; J=$(CV +15555550160)
+is "our check flags it: a conversation to check, without a customer, off To do, and no lead" "$(LEADS +15555550160) $(q "select spam || ' ' || (customer_id is null) || ' ' || waiting || ' ' || ai_handled || ' ' || (select count(*) from public.conversation_messages where conversation_id = c.id) from public.conversations c where id = '$J'")" "0 review true false false 1"
+is "its incident is there, once" "$(q "select count(*) || ' ' || sum(occurrences) from public.spam_incidents where business_id = '$A' and sender = public.zella_digits('+15555550160')")" "1 1"
+IN $A +15555550160 "Hello?" > /dev/null
+is "its next text, not flagged by itself, joins it; still no lead and no suggestion" "$(LEADS +15555550160) $(q "select spam || ' ' || (select count(*) from public.conversation_messages where conversation_id = c.id) || ' ' || (select count(*) from public.sms_messages where conversation_id = c.id) || ' ' || (select count(*) from public.conversations where business_id = '$A' and customer_id is null) from public.conversations c where id = '$J'") $(JOB $J)" "0 review 2 2 1 none"
+is "the Spam list shows it, to the owner" "$(KEEP=0 as $AO "select count(*) from jsonb_array_elements(public.zella_messages_page('$A', 'all', 'spam') -> 'rows') r where r ->> 'id' = '$J' and r ->> 'customer_id' is null")" 1
+as $AO "select public.zella_conversation_mark_spam('$J', false)" > /dev/null
+is "Not spam makes the lead, links the conversation, its texts and its incident, and puts it on To do" "$(q "select k.source || ' ' || k.lead_stage || ' ' || k.phone || ' ' || (c.spam is null) || ' ' || c.waiting || ' ' || (select count(*) from public.sms_messages where conversation_id = c.id and customer_id = k.id) || ' ' || (select count(*) from public.spam_incidents where customer_id = k.id) from public.conversations c join public.customers k on k.id = c.customer_id where c.id = '$J'") $(LEADS +15555550160)" "text_message new +15555550160 true true 2 1 1"
+is "and a reply is suggested" "$(JOB $J) $(suggest "Hello, how can we help?") $(DRAFT $J)" 'pending {"result": "suggested"} pending'
+is "which a person sends" "$(as $AS "select public.zella_decide_draft('$(ID $J)', true)") $(q "select waiting::text from public.conversations where id = '$J'")" "queued false"
+IN $A +15555550160 "Thanks" > /dev/null; is "the next text is in the same conversation, as any other" "$(q "select count(*) || ' ' || bool_and(waiting) from public.conversations where customer_id = (select id from public.customers where phone = '+15555550160')")" "1 true"; claim 9 > /dev/null
+IN $A +15555550161 "$JUNK" > /dev/null; J=$(CV +15555550161); as $AO "select public.zella_conversation_mark_spam('$J', true)" > /dev/null; IN $A +15555550161 "Last chance" > /dev/null
+is "marked as spam: no lead, and the next text stays there" "$(LEADS +15555550161) $(q "select spam || ' ' || (customer_id is null) || ' ' || (select count(*) from public.conversation_messages where conversation_id = c.id) from public.conversations c where id = '$J'")" "0 spam true 2"
+as $AO "select public.zella_conversation_mark_spam('$J', false)" > /dev/null; is "changed to Not spam later: the lead is made then" "$(LEADS +15555550161)" 1; claim 9 > /dev/null
+IN $A +15555550162 "$JUNK" > /dev/null; J=$(CV +15555550162); I=$(q "select id from public.spam_incidents where business_id = '$A' and sender = public.zella_digits('+15555550162')")
+as $AO "select public.zella_spam_review('$I', 'false_positive', null, false)" > /dev/null; is "called not spam on the Spam protection page: the same" "$(LEADS +15555550162) $(q "select (spam is null) || ' ' || (customer_id is not null) from public.conversations where id = '$J'")" "1 true true"; claim 9 > /dev/null
+q "insert into public.sms_range_holds (range_prefix, texts_in_window, window_minutes) values (public.zella_sms_range('+15556660170'), 99, 10)" > /dev/null
+IN $A +15556660170 "Is anybody there?" > /dev/null; J=$(CV +15556660170); is "a held number range: to check, no lead, though the words are fine" "$(LEADS +15556660170) $(q "select spam || ' ' || (customer_id is null) from public.conversations where id = '$J'")" "0 review true"
+as $AO "select public.zella_conversation_mark_spam('$J', true)" > /dev/null; is "marked as spam, its incident names the number" "$(q "select status || ' ' || (sender = public.zella_digits('+15556660170')) from public.spam_incidents where dedupe_key = 'conversation:$J'")" "confirmed_spam true"
+q "delete from public.sms_range_holds" > /dev/null
+for i in 1 2 3; do "${P[@]}" -c "select public.zella_handle_inbound_sms_keyword('$A', '+15555550163', '$JUNK $i'), pg_sleep(0.3)" > /dev/null 2>&1 & done; wait
+is "three at once: one conversation, all three texts, no lead" "$(LEADS +15555550163) $(q "select count(distinct c.id) || ' ' || count(*) from public.conversation_messages m join public.conversations c on c.id = m.conversation_id where c.id in (select conversation_id from public.sms_messages where from_number = '+15555550163')")" "0 1 3"
+# Not spam and the sender's next text at the same moment, several times
+for i in 1 2 3 4; do n=+1555555018$i; IN $A $n "$JUNK" > /dev/null; J=$(CV $n); as $AO "select public.zella_conversation_mark_spam('$J', false)" > "/tmp/$DB.n" & IN $A $n "Meanwhile" > /dev/null & wait
+  r="$(LEADS $n) $(q "select (select count(distinct conversation_id) || ' ' || count(*) filter (where customer_id is null) from public.sms_messages where from_number = '$n') || ' ' || c.waiting from public.conversations c where id = '$J'")"; [ "$r" = "1 1 0 true" ] || echo "round $i: $r"; done > "/tmp/$DB.r"; claim 9 > /dev/null
+is "Not spam and a new text together: one lead, one conversation, every text linked" "$(cat "/tmp/$DB.r")" ""; rm -f "/tmp/$DB.r" "/tmp/$DB.n"
+IN $A +15555550164 "$JUNK" > /dev/null; J=$(CV +15555550164); K=$(q "insert into public.customers (business_id, first_name, phone) values ('$A', 'Kim', '(555) 555-0164') returning id")
+is "somebody adds that number as a customer: linked, still to check, no second person" "$(q "select (customer_id = '$K') || ' ' || spam || ' ' || (select count(*) from public.sms_messages where conversation_id = c.id and customer_id = '$K') || ' ' || (select count(*) from public.customers where business_id = '$A' and public.zella_digits(phone) = public.zella_digits('+15555550164')) from public.conversations c where id = '$J'")" "true review 1 1"
+as $AO "select public.zella_conversation_mark_spam('$J', false)" > /dev/null; is "and Not spam then makes nobody new" "$(q "select count(*) from public.customers where business_id = '$A' and public.zella_digits(phone) = public.zella_digits('+15555550164')")" 1; claim 9 > /dev/null
+q "select public.zella_erase_customer_records('$A', '$K')" > /dev/null; is "erasing that person clears those texts and messages too" "$(q "select count(*) filter (where from_number is not null) || ' ' || (select count(*) from public.conversation_messages where conversation_id = '$J' and content is not null) || ' ' || (select count(*) from public.spam_incidents where customer_id = '$K' and sender not like 'erased:%') from public.sms_messages where conversation_id = '$J'")" "0 0 0"
+IN $B +15555550160 "$JUNK" > /dev/null; is "another business's text from the same number is that business's own, to check" "$(LEADS +15555550160 $B) $(q "select spam || ' ' || (customer_id is null) from public.conversations where id = '$(CV +15555550160 $B)'")" "0 review true"
+IN $A +15555550165 "Do you do weddings?" > /dev/null; is "a text nothing is wrong with is still a new lead at once" "$(LEADS +15555550165) $(q "select waiting::text from public.conversations where id = '$(CV +15555550165)'")" "1 true"; claim 9 > /dev/null
+
 # ---- who gets none, and the limits ----
 q "insert into public.customers (business_id, first_name, phone) values ('$A', 'Fay', '+15555550125'), ('$A', 'Gus', '+15555550126')" > /dev/null; IN $A +15555550125 "Hello" > /dev/null; CF=$(CONV $A +15555550125); claim 9 > /dev/null
 again() { IN $A +15555550125 "$1" > /dev/null; JOB $CF; }
@@ -190,5 +227,6 @@ is "and is sent the way it was" "$(as $AS "select public.zella_decide_draft('$DF
 is "the export leaves the queue out and says why" "$(q "select why from public.zella_export_left_out() where table_name = 'text_suggestion_jobs'") $(q "select 'message_drafts' = any (public.zella_export_tables())")" "machinery t"
 is "the rollback refuses while suggestions exist, and changes nothing" "$("${P[@]}" -f "$R" 2>&1 | clean) $(q "select to_regclass('public.text_suggestion_jobs') is not null")" "ROLLBACK_DATA t"
 q "delete from public.businesses where id = '$B'" > /dev/null
+is "a business deleted for good takes its unknown senders' conversations with it" "$(q "select (select count(*) from public.conversations where business_id = '$B') + (select count(*) from public.sms_messages where business_id = '$B')")" 0
 is "links stay inside a business: another's conversation is refused" "$(q "insert into public.message_drafts (business_id, customer_id, body, conversation_id) select business_id, customer_id, 'x', '$CS' from public.conversations where id = '$CB'" | grep -c .)" 1
 echo "$passes passed, $fails failed"; [ $fails = 0 ]

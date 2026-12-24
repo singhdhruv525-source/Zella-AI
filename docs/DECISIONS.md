@@ -2875,7 +2875,8 @@ takeover"; to "Should a business without AI texting get Siva's suggested replies
   what was said before, and never advice (`AI-4`, `AI-5`, `PRV-3`).
 
 Our reading, for the owner to know: every business's texts are now filed as conversations, and an unknown number that texts any business becomes a new
-lead, as D-314 decided for businesses with AI texting (a blocked number doesn't). Suggestions are for texts, not yet for emails or social messages.
+lead, as D-314 decided for businesses with AI texting. Not one our spam check flags or whose number range is held: its text waits under Spam without a
+customer, and Not spam makes the lead, so junk never fills Leads; nor a blocked number. Suggestions are for texts, not yet for emails or social messages.
 _(23 Dec 2026; Decided; rules: NN-3, NN-8, COM-5, COM-12, AI-1, AI-4, AI-5, PRV-3, REQ-MSG-44, REQ-MSG-45, REQ-CRM-14; built, not applied, switched off)_
 
 ### D-370

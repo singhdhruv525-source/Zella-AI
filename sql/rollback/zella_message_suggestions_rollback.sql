@@ -14,7 +14,7 @@ set local lock_timeout = '2s';
 set local client_min_messages = warning;
 do $$ declare e record; d text; v text; begin
   for e in select * from (values
-    ('public.zella_ai_text_enqueue_trg()', '2952c97c6fc27e70f5d6f1e2afc01e64', 'ec715072a61e3a20f4dc3c0157d7d583'),
+    ('public.zella_ai_text_enqueue_trg()', '6765bc6af7c0bd545cea8af651380cf0', 'ec715072a61e3a20f4dc3c0157d7d583'),
     ('public.zella_list_drafts(uuid)', 'cf533602b130849210e0a2af565c2a6a', '01943ec2c8812f93618ac459c872f356'),
     ('public.zella_decide_draft(uuid,boolean,text)', 'c9d5059c26f3e9f872527e5e8a8c76fb', 'fbc5e5cb88180e385d982e66936af8b4'),
     ('public.zella_ai_text_decide(uuid)', '28bdd49b77030661072829ef6702387e', 'a01e9ea310c72c56a66576b30b51769d'),
@@ -29,13 +29,17 @@ do $$ declare e record; d text; v text; begin
   end loop;
   for e in select * from (values
     ('public.zella_text_keyword(uuid,text,text)', '339536487477bb2f1cf969243c147561'),
+    ('public.zella_text_looks_spam(uuid,text,text)', '8c98a8fa67e5fbd2e28d96d7ffadc8d2'),
+    ('public.zella_text_sender_lead(uuid)', '147a7c5f547d7896634b36ab60ad1845'),
+    ('public.zella_text_sender_link(uuid,uuid,text)', '98ef25e875f04292236a56c671efd082'),
+    ('public.zella_text_sender_known_trg()', '7feb6ab6cbe1d13d2caad127d621b54b'),
     ('public.zella_text_suggestion_end(uuid,text)', '0ed2d66b144dcacabd281635deab9df0'),
     ('public.zella_text_suggestion_block(uuid)', '1ca9976c8ab592fa5fa09f7179d80ac3'),
     ('public.zella_text_suggestion_ask(uuid)', '49e31a2542d6d734421a9afa95774b34'),
     ('public.zella_text_suggestion_sms_trg()', '284cf5991d3d8a40116ba64cca0cfd06'),
     ('public.zella_text_suggestion_reply_trg()', 'fc557cb373d311cb502495dae3902bfe'),
     ('public.zella_text_suggestion_message_trg()', 'fd22808a45950418aca72c98b5809792'),
-    ('public.zella_text_suggestion_conversation_trg()', '80f082884b14667a79f1ca1935066cf2'),
+    ('public.zella_text_suggestion_conversation_trg()', 'd01351a0f434b06fb0c52932bb11c44e'),
     ('public.zella_text_suggestion_opt_out_trg()', '1a23e7528d4fc43be5b6fd4fe16335d0'),
     ('public.zella_text_has_price_or_promotion(text)', 'c11d63d6a5b1bd2a4bc3eb64d8f70259'),
     ('public.zella_text_suggestion_failed(uuid,text)', '42806d150debab34cfbfd9891c1ef01e'),
@@ -59,8 +63,10 @@ do $$ declare e record; d text; v text; begin
   drop trigger if exists zella_text_suggestion on public.conversation_messages;
   drop trigger if exists zella_text_suggestion on public.conversations;
   drop trigger if exists zzz_zella_text_suggestion on public.contact_consents;
+  drop trigger if exists zella_text_sender_known on public.customers;
+  drop index if exists public.sms_messages_unknown_sender_idx;
   for e in select * from (values
-    ('public.zella_ai_text_enqueue_trg()', '2952c97c6fc27e70f5d6f1e2afc01e64', 'ec715072a61e3a20f4dc3c0157d7d583'),
+    ('public.zella_ai_text_enqueue_trg()', '6765bc6af7c0bd545cea8af651380cf0', 'ec715072a61e3a20f4dc3c0157d7d583'),
     ('public.zella_list_drafts(uuid)', 'cf533602b130849210e0a2af565c2a6a', '01943ec2c8812f93618ac459c872f356'),
     ('public.zella_decide_draft(uuid,boolean,text)', 'c9d5059c26f3e9f872527e5e8a8c76fb', 'fbc5e5cb88180e385d982e66936af8b4'),
     ('public.zella_ai_text_decide(uuid)', '28bdd49b77030661072829ef6702387e', 'a01e9ea310c72c56a66576b30b51769d'),
@@ -82,6 +88,10 @@ do $$ declare e record; d text; v text; begin
   drop table if exists public.text_suggestion_jobs;
   for e in select * from (values
     ('public.zella_text_keyword(uuid,text,text)', ''),
+    ('public.zella_text_looks_spam(uuid,text,text)', ''),
+    ('public.zella_text_sender_lead(uuid)', ''),
+    ('public.zella_text_sender_link(uuid,uuid,text)', ''),
+    ('public.zella_text_sender_known_trg()', ''),
     ('public.zella_text_suggestion_end(uuid,text)', ''),
     ('public.zella_text_suggestion_block(uuid)', ''),
     ('public.zella_text_suggestion_ask(uuid)', ''),
