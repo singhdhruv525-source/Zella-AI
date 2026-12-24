@@ -32,8 +32,8 @@ Hours, services, booking rules	oa	save what services need	select public.zella_re
 Lead sources, integrations	oa	switch an integration off	select public.zella_set_integration('5c270000-0000-4000-8000-00000000a001', '5c270000-0000-4000-8000-00000000f001', 'off')
 Lead sources, integrations	oa	switch the Meta flow	select public.zella_meta_set_flow('5c270000-0000-4000-8000-00000000a001', 'page-1', true)::text
 Lead sources, integrations	oa	change Meta settings	select public.zella_meta_settings('5c270000-0000-4000-8000-00000000a001', 'page-1', true, true, array['price'])::text
-Lead sources, integrations	oa	make a website form	select public.zella_create_website_form('5c270000-0000-4000-8000-00000000a001', 'Second', '{}')
-Lead sources, integrations	oa	change a website form	select public.zella_website_form_save('5c270000-0000-4000-8000-00000000f011', 'Site', '{}', true)
+Lead sources, integrations	oa	make a website form	select public.zella_create_website_form('5c270000-0000-4000-8000-00000000a001', 'Second', array['https://second.example.test'])
+Lead sources, integrations	oa	change a website form	select public.zella_website_form_save('5c270000-0000-4000-8000-00000000f011', 'Site', array['https://site.example.test'], true)
 Lead sources, integrations	oa	read: list website forms	select jsonb_array_length(public.zella_website_forms('5c270000-0000-4000-8000-00000000a001'))
 Lead sources, integrations	oa	read: see the Google leads status	select public.zella_google_lead_status('5c270000-0000-4000-8000-00000000a001') ->> 'has_key'
 Data-rights requests	oa	log a data request	select public.zella_log_data_rights_request('5c270000-0000-4000-8000-00000000a001', 'export', null, 'Pat', 'pat@example.test', null)
