@@ -1,4 +1,4 @@
-// Siva, Overview (D-380): the week, the voice, greeting and tone, today's calls, which channels it answers, open questions and the call rules in short.
+// The receptionist's page, Overview (D-380): the week, the voice, greeting and tone, today's calls, which channels it answers, open questions and the call rules in short.
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";

@@ -1,4 +1,4 @@
-// Siva, Knowledge base (D-380; D-276): the questions nobody could answer, the answers it may give, the plan's words and the website it reads. The whole team
+// The receptionist's page, Knowledge base (D-380; D-276): the questions nobody could answer, the answers it may give, the plan's words and the website it reads. The whole team
 // opens it: an owner, admin or manager approves, staff suggest a draft, a viewer reads. The database checks each answer as it is saved.
 import { useId, useState } from "react";
 import { Badge } from "@/components/ui/badge";

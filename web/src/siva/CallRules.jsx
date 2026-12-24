@@ -1,4 +1,4 @@
-// Siva, Call rules (D-380): when a call is transferred and where, what happens after hours, what it must never say or do, and its instructions. Emergencies are
+// The receptionist's page, Call rules (D-380): when a call is transferred and where, what happens after hours, what it must never say or do, and its instructions. Emergencies are
 // always on (AI-4). Hours, services and booking rules stay in Settings.
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";

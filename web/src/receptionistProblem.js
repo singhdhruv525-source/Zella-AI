@@ -15,7 +15,7 @@ export const RECEPTIONIST_UNCHECKED = "Couldn't check whether calls can use your
 // false apology. The apology then shows when that version couldn't be used, or when the last call couldn't be served and
 // none has been served since. When the status didn't load, the list is the fallback: its published version failed, the
 // apology; anything else, the "couldn't check" line. Only owners, admins and managers open the receptionist editor that
-// shows it (MANAGE in BusinessReceptionist.jsx); staff and viewers never load either.
+// shows it (siva/SivaHub.jsx); staff and viewers never load either.
 export function receptionistProblem(versions, status = null) {
   if (status) {
     if (status.version?.sync_status === "failed") return RECEPTIONIST_PROBLEM;
@@ -39,16 +39,6 @@ export function editorProblem({ status = null, statusFailed = false, versions = 
   if (versionsFailed) return RECEPTIONIST_UNCHECKED;
   return versions ? receptionistProblem(versions, null) : null;
 }
-
-// The notice's look (Impeccable Design Review nitpick on #291): the apology says the receptionist has failed, so it is
-// the danger banner (.ba-banner.error); the "couldn't check" line keeps the default banner's warning colours.
-const LOOK = { failed: { className: "ba-banner error ba-problem-notice" }, unchecked: { className: "ba-banner ba-problem-notice" } };
-export const problemNoticeClass = (text) => (text === RECEPTIONIST_PROBLEM ? LOOK.failed : LOOK.unchecked).className;
-
-// Whether the editor's notice offers its own Try again (CodeAnt nitpick on #291): when the status read failed, the
-// notice says "Try again", but the page's error banner, which has the button, shows only when the versions read failed.
-// So the notice offers it whenever the status failed and that banner doesn't already offer one.
-export const statusRetry = ({ statusFailed = false, versionsFailed = false } = {}) => statusFailed && !versionsFailed;
 
 // A database time to microseconds since 1970 (NaN when unreadable). The database sends microseconds and Date.parse keeps
 // only milliseconds, so a call served less than a millisecond after the problem would compare equal (CodeAnt on #291).

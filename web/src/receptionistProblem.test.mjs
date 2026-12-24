@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED, editorProblem, problemNoticeClass, receptionistProblem, statusRetry } from "./receptionistProblem.js";
+import { RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED, editorProblem, receptionistProblem } from "./receptionistProblem.js";
 
 const TECHNICAL = "model setting missing: provider rejected the request";
 
@@ -61,7 +61,7 @@ test("the apology is plain: brand in full, no technical text, no exclamation mar
 });
 
 test("business pages never ask for or show the technical reason (UX-3: the server doesn't send it either)", () => {
-  for (const file of ["./BusinessReceptionist.jsx", "./BusinessSettings.jsx"]) {
+  for (const file of ["./siva/SivaHub.jsx", "./siva/Versions.jsx", "./BusinessSettings.jsx"]) {
     const src = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.ok(!src.includes("sync_error"), `${file} reads sync_error`);
     assert.ok(!/last_problem|\.problems\b/.test(src), `${file} reads delivery problems`);
@@ -166,35 +166,9 @@ test("both refreshes failed after earlier successes: neither stale read decides"
 // CodeAnt nitpick on #291: when the status read fails but the versions list loads, the notice says "Try again" with
 // nothing to press (the page's error banner, which has the button, shows only when the versions read failed). The
 // notice offers its own Try again whenever the status read failed and the page's banner doesn't already offer one.
-test("a failed status read with the versions list loaded: the notice offers Try again", () => {
-  assert.equal(statusRetry({ statusFailed: true, versionsFailed: false }), true);
-  // the notice it goes with is the "couldn't check" line, or the apology from a list that shows a failed version
+test("a failed status read: the notice says so and offers Try again, a full tap target high, and only then", () => {
   assert.equal(editorProblem({ statusFailed: true, versions: [{ id: "1", status: "published", sync_status: "live" }] }), RECEPTIONIST_UNCHECKED);
-});
-test("no Try again of its own when the status loaded, or when the page's error banner already offers one", () => {
-  assert.equal(statusRetry({ statusFailed: false, versionsFailed: false }), false);
-  assert.equal(statusRetry({ statusFailed: false, versionsFailed: true }), false);
-  assert.equal(statusRetry({ statusFailed: true, versionsFailed: true }), false);
-  assert.equal(statusRetry({}), false);
-});
-
-// CodeAnt design nitpick on #291: the notice's Try again is a small button (32px), so on phones it gets the 44px tap
-// minimum, as the call actions and the emergency check notice do
-test("the notice's Try again is at least 44px tall on phones", () => {
-  const jsx = readFileSync(new URL("./BusinessReceptionist.jsx", import.meta.url), "utf8");
-  const css = readFileSync(new URL("./BusinessApp.css", import.meta.url), "utf8");
-  assert.match(jsx, /<div className=\{problemNoticeClass\(text\)\} role="status">/);
-  for (const text of [RECEPTIONIST_PROBLEM, RECEPTIONIST_UNCHECKED]) assert.match(problemNoticeClass(text), /\bba-problem-notice\b/);
-  const phone = css.slice(css.indexOf("@media (max-width: 640px) {\n  .ba-call-head"));
-  const block = phone.slice(0, phone.indexOf("\n}\n"));
-  assert.match(block, /\.ba-problem-notice \.ba-btn\.sm \{ height: auto; min-height: var\(--zella-tap-min\); \}/);
-});
-
-// The apology says the receptionist has failed: the danger banner. "Couldn't check" keeps the warning look of the default
-// banner (Impeccable Design Review nitpick on #291, BusinessReceptionist.jsx:222).
-test("the notice is a danger banner for the apology and a warning banner for couldn't check", () => {
-  assert.equal(problemNoticeClass(RECEPTIONIST_PROBLEM), "ba-banner error ba-problem-notice");
-  assert.equal(problemNoticeClass(RECEPTIONIST_UNCHECKED), "ba-banner ba-problem-notice");
-  const src = readFileSync(new URL("./BusinessReceptionist.jsx", import.meta.url), "utf8");
-  assert.ok(src.includes("className={problemNoticeClass(text)}"), "ProblemNotice uses problemNoticeClass");
+  const page = readFileSync(new URL("./siva/SivaHub.jsx", import.meta.url), "utf8");
+  assert.match(page, /\{trouble && <Notice [^\n]*action=\{delivery\.error \? <Button [^\n]*className=\{H\} onClick=\{delivery\.reload\}>Try again<\/Button> : null\}>\{trouble\}<\/Notice>\}/);
+  assert.match(readFileSync(new URL("./siva/parts.jsx", import.meta.url), "utf8"), /H = "tw:min-h-\[var\(--zella-tap-min\)\]"/);
 });

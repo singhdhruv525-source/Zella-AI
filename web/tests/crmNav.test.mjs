@@ -43,7 +43,7 @@ test("every page keeps exactly the gates it had, for every role, plan and kind o
     }
     assert.deepEqual([...got].filter((p) => !(p in BEFORE) && p !== "record-settings"), [], "no page the old menu didn't have");
   }
-  assert.equal(checked, 5 * 4 * 8 * 37);
+  assert.equal(checked, 5 * 4 * 8 * 36);
 });
 
 test("each page is in the menu once, and leads back to its item", () => {

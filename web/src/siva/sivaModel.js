@@ -1,4 +1,4 @@
-// The Siva page (D-380): what the receptionist's settings are called, which of them a draft changes, and what the week's numbers say. Pure: tests/sivaPage.test.mjs.
+// The receptionist's page (D-380): what the receptionist's settings are called, which of them a draft changes, and what the week's numbers say. Pure: tests/sivaPage.test.mjs.
 import { formatPhoneUs } from "../lib/format.js";
 import { PERSONALITIES } from "../wizard/receptionistOptions.js";
 

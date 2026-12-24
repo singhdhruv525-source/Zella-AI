@@ -1,4 +1,4 @@
-// Siva, Versions (D-380): what was published, by whom and what changed, with Restore; and the draft beside what is live.
+// The receptionist's page, Versions (D-380): what was published, by whom and what changed, with Restore; and the draft beside what is live.
 import { useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
