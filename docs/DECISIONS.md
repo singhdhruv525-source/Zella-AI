@@ -359,6 +359,7 @@ Not found (no record anywhere).
 | [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
 | [D-369](#d-369) | 23 Dec 2026 | Decided (built, not applied) | With AI texting Siva answers texts by itself and a person can take over; after that, or without AI texting, it only suggests replies a person sends; suggestions are for every business | ARCHITECTURE §14.3; `sql/zella_message_suggestions.sql` |
 | [D-370](#d-370) | 24 Dec 2026 | Decided (built, not deployed) | Tasks is a day board (next up, the day, columns by day), one page for every industry, and does not reuse the Calls and Messages layout | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
+| [D-371](#d-371) | 24 Dec 2026 | Decided (built, not deployed) | Clients and Leads are one page with their own look (groups, people as cards, leads along steps), and one person is a full page instead of a pop up | ARCHITECTURE §18.4b; `sql/zella_clients.sql` |
 
 ## Each decision
 
@@ -2886,6 +2887,14 @@ message chnage thatmake something creative while using shadcn ui kit". The secon
 "Approve Tasks board". One page for every industry: one task to do next, how the day goes, the tasks as columns by day, and an open task that slides
 in from the side. The built page, seen with made up data: "Tasks page is good" (24 Dec 2026). It replaces the tabs of 23 Dec (D-352); Follow through is opened from the board and keeps its address.
 _(24 Dec 2026; Decided; rules: UX-3, ARC-11, REQ-CRM-13; built, not deployed)_
+
+### D-371
+
+**Clients, Leads and one person's page (owner, 24 Dec 2026).** The owner saw the list of what should be there ("Draw Clients") and the mock-up
+("approve"). Clients and Leads are one item with two choices; people show as cards with the months they came; leads move along New, Talking, Good
+fit and Booked; one person opens as a full page with one story. Our reading, for the owner to know: "Contacted" is shown as Talking and "Qualified"
+as Good fit; a regular came 3 times or more in a year; "not seen for a while" is over 90 days, or twice their usual gap when that is longer.
+_(24 Dec 2026; Decided; rules: UX-3, ARC-11, PRV-3, REQ-CRM-05, REQ-CRM-07; built, not deployed)_
 
 ## Needs a number or conflicts
 

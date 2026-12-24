@@ -5503,6 +5503,25 @@ sidebar. Under 1024 px the list comes first and a call opens over it. What is op
 Voicemail has no choice and no section: nothing records one yet (REQ-VOX-11). A transcript is saved as plain text without times, so
 its lines show no time and aren't marked while the recording plays; the page already does both for a transcript saved with times.
 
+**Clients and Leads (REQ-CRM-05, REQ-CRM-07; D-371; approved and built 24 Dec 2026, not deployed; `web/src/clients/`).** One item for every
+industry, in its own word, with its own look (no page reuses another's layout, D-370). Addresses: `/app/customers`, `/app/leads` (`?view=list` for
+the table), and `?person=<id>` on the first for one person, opened from anywhere in the app. It replaces the clients table and the profile pop up.
+
+- **The list:** groups on top (new this month, regulars, not seen for a while, birthdays this week) that narrow it; then people as cards or as a
+  table, with the months they came in the last 12, the next visit and who they usually see. Searched, filtered, ordered and paged by the server
+  (`zella_clients_list`, `zella_clients_groups`). A list never shows a phone number. A business that books no visits sees no visit parts.
+- **Leads:** four steps, New, Talking, Good fit and Booked (stages new, contacted, qualified or quote sent, won in the last 7 days), with how long
+  each waits or who spoke last, and the next thing to do; never to someone who asked not to be reached that way. A drag, or the buttons on the
+  lead's own page, moves it (`zella_set_lead_stage`). The table keeps its filters, bulk changes and follow up plan.
+- **One person:** the next visit, Call, Message, Book and Add task; visits, last visit, paid and owed (only when the server sends money); one story
+  in pages (`zella_client_story`) with notes; what is coming up (open callbacks and tasks, automatic follow ups with their payment pause); what the
+  team should know; the industry's records; contact and how they may be reached; family and consent; files. Editing sends only what was changed.
+- **Behind the three dots:** quotes and follow up, a merge (manager and up; it asks first, it can't be undone) and copying or deleting their data
+  (the data rights roles).
+- **Who may:** a viewer reads; the payment stop is read only (R12b); staff move their own leads and nobody's (D-231). Each part can fail on its own
+  and says so.
+- **Before `sql/zella_clients.sql` is applied** the list shows without visits and groups, leads open as the table, and the story says it starts soon.
+
 **Tasks (REQ-CRM-13; D-370, a day board; approved and built 24 Dec 2026, not deployed; `web/src/tasks/`).** One page for every industry; it
 does not use the Calls and Messages layout (owner). Addresses: `/app/tasks` the board, `?view=list` and `?view=done` its lists, `/app/follow` the
 approvals and dates of the records; the older `?show=` addresses still open.
