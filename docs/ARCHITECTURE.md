@@ -5574,7 +5574,8 @@ days, with the Calendar's `zella_calendar_hours`), `zella_staff_person`, `zella_
 |---|---|---|---|---|---|
 | Everyone's details, access, results | ✓ | ✓ | ✓ | their own | no |
 | The schedule | ✓ | ✓ | ✓ | when others are booked, never with whom | no |
-| Hours, adding, deactivating, time off, answering requests | ✓ | ✓ | ✓ | asks for their own time off | no |
+| Hours, adding, time off, answering requests | ✓ | ✓ | ✓ | asks for their own time off | no |
+| Deactivating (`zella_staff_leave_guard`, on the table itself) | ✓ | ✓ (never the owner, an Admin or themselves) | ✓ (the same) | no | no |
 | Inviting, linking, removing access, on call | ✓ | ✓ (never an Admin's) | no | no | no |
 | Changing a role | ✓ | no | no | no | no |
 

@@ -31,7 +31,8 @@ const REFUSED = {
   ONLY_OWNER_CAN_INVITE_ADMIN: "Only the owner can invite an Admin.", MEMBER_ROLE_PROTECTED: "That person is an owner or Admin here. An invitation can't change their role.",
   TOO_MANY_INVITES: "Too many invitations in a short time. Try again later.", TEAM_LIMIT_REACHED: "Your plan's team limit is reached. Remove someone's access or change your plan.",
   ONE_OWNER_ONLY: "The owner's role changes only with an ownership transfer.", LAST_OWNER: "The owner's access can't be removed.", CHANGED_SINCE: "Their role changed in the meantime. Reload the page.",
-  ALREADY_INACTIVE: "This person is already inactive.", NOT_YOURSELF: "You can't remove your own access.",
+  OWNER_ONLY: "Only the owner can do this for an owner or Admin.",
+  ALREADY_INACTIVE: "This person is already inactive.", NOT_YOURSELF: "You can't do this for yourself. Ask the owner.",
   RESEND_TOO_SOON: "This invitation was sent a few minutes ago. Wait 10 minutes before sending it again.", CANNOT_RESEND: "This invitation is already closed.", CANNOT_CANCEL: "This invitation is already closed.",
   STAFF_NAME_REQUIRED: "Enter a name.", STAFF_NAME_TOO_LONG: "Use up to 120 characters for the name.", STAFF_ROLE_TOO_LONG: "Use up to 80 characters for the job title.", STAFF_PHONE_NOT_US: "Enter a US phone number.", STAFF_EMAIL_INVALID: "Enter a valid email address.",
   STAFF_NEEDS_PHONE: "This person needs a phone number first.", INVALID_STAFF: "Choose an active person.", INVALID_TIMES: "Check the days and times.", TOO_MANY_SHIFTS: "The on call schedule is full. Remove a shift first.",
@@ -87,6 +88,8 @@ export function rowsOf(page) {
   return [...people, ...members, ...invites.filter((i) => !used.has(i.id)).map((i) => ({ key: i.id, kind: "invite", name: i.name, email: i.email, invite: i, is_active: true, joined_at: null }))];
 }
 export const accessOf = (r) => (r.role ? { word: roleWord(r.role), role: r.role } : r.invite ? { word: roleWord(r.invite.role), role: r.invite.role, note: r.invite.status === "expired" ? "Invitation expired" : r.invite.status === "failed" ? "Invitation not sent" : "Invitation pending" } : { word: "No access", role: null });
+// who may be taken off the schedule, as the database has it (zella_staff_leave_guard): the owner's and an Admin's place by the owner only, and nobody else their own
+export const mayDeactivate = (r, page) => page.can_manage && (page.can_set_roles || (!['owner', 'admin'].includes(r.role) && r.user_id !== page.me));
 export const SHOWS = [["active", "Active"], ["pending", "Pending invitations"], ["none", "No access"], ["inactive", "Inactive"]];
 const SHOW = { active: (r) => r.is_active, pending: (r) => Boolean(r.invite), none: (r) => r.is_active && !r.role && !r.invite, inactive: (r) => !r.is_active };
 export const COLUMNS = [["title", "Job title"], ["status", "Status"], ["booked", null], ["access", "Access"], ["joined", "Joined"]];

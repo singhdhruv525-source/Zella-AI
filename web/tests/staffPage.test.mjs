@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { COLORS, accessOf, affectsWords, blocksOf, byWeekday, colorOf, datesWords, dayOf, durationWords, headline, hoursProblem, hrefOf, initialsOf, nextColor, offTimes, pick, placeIn, refused, rolesFor, rowsOf, statusOf, tabIn } from "../src/staff/staffModel.js";
+import { COLORS, accessOf, affectsWords, blocksOf, byWeekday, colorOf, datesWords, dayOf, durationWords, headline, hoursProblem, hrefOf, mayDeactivate, initialsOf, nextColor, offTimes, pick, placeIn, refused, rolesFor, rowsOf, statusOf, tabIn } from "../src/staff/staffModel.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"), TZ = "America/New_York";
 const at = (d, t) => new Date(`${d}T${t}:00-05:00`).toISOString(), DAY = "2027-01-14";   // a Thursday, in winter time
@@ -91,7 +91,7 @@ test("colors, names, roles and the on call week", () => {
 });
 
 test("a refusal is said in words, the longest code first", () => {
-  assert.match(refused({ message: "ALREADY_INVITED" }, () => "x"), /pending invitation/); assert.match(refused({ message: "NOT_YOURSELF" }, () => "x"), /your own access/); assert.equal(refused({ message: "else" }, () => "x"), "x");
+  assert.match(refused({ message: "ALREADY_INVITED" }, () => "x"), /pending invitation/); assert.match(refused({ message: "NOT_YOURSELF" }, () => "x"), /for yourself/); assert.match(refused({ message: "OWNER_ONLY" }, () => "x"), /Only the owner/); assert.equal(refused({ message: "else" }, () => "x"), "x");
 });
 
 test("the page uses professional words and never shows a stranger what a role can't have", () => {
@@ -109,4 +109,14 @@ test("no box around a section: only what is pressed or typed in has an outline (
     assert.doesNotMatch(src(`staff/${f}.jsx`), /import \{[^}]*\bCard\b[^}]*\} from "@\/components\/ui\/card"/, `${f} uses this page's own Card`);
     assert.doesNotMatch(src(`staff/${f}.jsx`), /border-dashed|tw:rounded-xl/, f);
   }
+});
+
+test("Deactivate is offered only for somebody the database lets this person take off the schedule (review of #1011)", () => {
+  const page = (me, o = {}) => ({ me, can_manage: true, can_set_roles: false, ...o }), who = (role, user_id) => ({ role, user_id });
+  const can = (p) => [who("owner", "o"), who("admin", "a"), who("manager", "m"), who("staff", "s"), who(null, null)].map((r) => mayDeactivate(r, p));
+  assert.deepEqual(can(page("m")), [false, false, false, true, true], "a manager: not above them, not themselves");
+  assert.deepEqual(can(page("a")), [false, false, true, true, true], "an Admin");
+  assert.deepEqual(can(page("o", { can_set_roles: true })), [true, true, true, true, true], "the owner, themselves too");
+  assert.deepEqual(can(page("s", { can_manage: false })), [false, false, false, false, false]);
+  assert.match(src("staff/People.jsx"), /r\.is_active \? mayDeactivate\(r, page\) && \["person_off", "Deactivate"/);
 });

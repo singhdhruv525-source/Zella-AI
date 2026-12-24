@@ -10,7 +10,7 @@ import { StateView } from "@/components/zv/StateView.jsx";
 import { Icon } from "@/Icon";
 import { formatDate } from "../lib/format";
 import { Card, Bar, Face, H, Light, MUTED, NOTE } from "./parts";
-import { COLUMNS, SHOWS, accessOf, dayOf, pick, rowsOf, statusOf } from "./staffModel";
+import { COLUMNS, SHOWS, accessOf, dayOf, mayDeactivate, pick, rowsOf, statusOf } from "./staffModel";
 
 const SIZE = 25;
 // what can be done with somebody, by who asks. a: the page's own actions
@@ -20,7 +20,7 @@ function actionsFor(r, page, a) {
   const list = [person && ["person", "View profile", () => a.open(r)], person && page.can_manage && ["edit", "Edit", () => a.edit(r)], person && r.is_active && page.can_manage && ["event_busy", "Add time off", () => a.timeOff(r)],
     r.role && page.can_manage && ["swap_horiz", "Reassign work", () => a.reassign(r)], r.invite && page.can_access && ["send", "Send again", () => a.resend(r.invite)], r.invite && page.can_access && ["close", "Cancel invitation", () => a.cancelInvite(r)],
     !r.invite && r.is_active && page.can_access && !owner && !self && ["key", r.role ? "Change access" : "Give access", () => a.access(r)], r.kind === "member" && page.can_access && ["calendar_add_on", "Add to schedule", () => a.toSchedule(r)]].filter(Boolean);
-  const last = person && page.can_manage ? (r.is_active ? ["person_off", "Deactivate", () => a.deactivate(r)] : ["person_check", "Reactivate", () => a.reactivate(r)]) : null;
+  const last = person && page.can_manage ? (r.is_active ? mayDeactivate(r, page) && ["person_off", "Deactivate", () => a.deactivate(r)] : ["person_check", "Reactivate", () => a.reactivate(r)]) : null;
   return last ? [...list, null, last] : list;
 }
 export function Actions({ r, page, actions }) {
