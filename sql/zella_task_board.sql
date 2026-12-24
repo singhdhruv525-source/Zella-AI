@@ -36,7 +36,7 @@ set local lock_timeout = '2s';
 set local client_min_messages = warning;
 
 create function pg_temp.mine() returns table (sig text, want text) language sql as $$ values
-  ('public.zella_complete_task(uuid,boolean)', '314bc856505b9592205e02bd777ad51b'),
+  ('public.zella_complete_task(uuid,boolean)', '47c2648310777af5260894e87b13c136'),
   ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', '99263101ab1b19c9058d0f2d4321af1e'),
   ('public.zella_task_links()', '43c6ee133be0d6e98b727c7f8a7fd111'),
   ('public.zella_task_person(uuid,uuid,text)', 'f95d090fd1fcc9f7f8f03b7403f63065'),
@@ -239,12 +239,14 @@ begin
   return v_note;
 end $$;
 
+-- not zella_task_mine: an erased customer's open task holds none of their words and is still closed, or it would stay on the board for good
 create or replace function public.zella_complete_task(p_task_id uuid, p_cancel boolean default false) returns boolean
 language plpgsql security definer set search_path = public as $$
 declare v_b uuid; v_to uuid;
 begin
   select business_id, assigned_to into v_b, v_to from public.crm_tasks where id = p_task_id for update;
   if v_b is null or not public.zella_can_edit(v_b) then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   /* zella_staff_own_work (D-91, D-231) */ if not public.zella_staff_may_work(v_b, v_to, true) then raise exception 'NOT_YOURS'; end if;
   update public.crm_tasks set status = case when p_cancel then 'cancelled' else 'done' end, completed_at = now(), completed_by = auth.uid() where id = p_task_id and status = 'open';
   if not found then return false; end if;

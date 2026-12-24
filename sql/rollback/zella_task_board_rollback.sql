@@ -20,7 +20,7 @@ begin
   if not exists (select 1 from jsonb_each_text(olds) o where md5(pg_get_functiondef(to_regprocedure(o.key))) is distinct from o.value)
      and to_regprocedure('public.zella_task_story(uuid)') is null then return; end if;
   for r in select * from (/*mine*/ values
-  ('public.zella_complete_task(uuid,boolean)', '314bc856505b9592205e02bd777ad51b'),
+  ('public.zella_complete_task(uuid,boolean)', '47c2648310777af5260894e87b13c136'),
   ('public.zella_ai_text_tool(uuid,uuid,text,text,jsonb)', '99263101ab1b19c9058d0f2d4321af1e'),
   ('public.zella_task_links()', '43c6ee133be0d6e98b727c7f8a7fd111'),
   ('public.zella_task_person(uuid,uuid,text)', 'f95d090fd1fcc9f7f8f03b7403f63065'),
