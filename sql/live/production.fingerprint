@@ -1,7 +1,7 @@
 # Production's fingerprint (sql/live/fingerprint.sql run read only on production): one line per group, the group and
-# the first 8 characters of its hash. Captured 23 Dec 2026 after zella_business_purge_complete, zella_merge_opt_out_backfill,
-# zella_fallback_number_required and zella_location_fallback_number: 256 groups, 8,711 items (monthly partitions left out); md5 of the lines below (each followed by a
-# newline) 4246b4677bcb22f9fb435ad2f25e3872, the same read only on production and on an isolated build with the same files
+# the first 8 characters of its hash. Captured 24 Dec 2026 after zella_receptionist_problem_privacy: 256 groups,
+# 8,711 items (monthly partitions left out); md5 of the lines below (each followed by a
+# newline) f0e4eb8b3ace42b62ef982dc7185dfa3, the same read only on production and on an isolated build with the same files
 # applied (ZPG_COLLATION=icu:und). It covers functions, columns, triggers, policies and indexes, not grants.
 # Refresh it read only after every production apply, in the same pull request that appends to sql/MANIFEST.
 00 6f6ca999
@@ -250,7 +250,7 @@ f2 db2f16b5
 f3 bc421110
 f4 9a080de1
 f5 387ade87
-f6 138692d3
+f6 7e9a3696
 f7 e0907c15
 f8 6a3cacee
 f9 b65045a6
