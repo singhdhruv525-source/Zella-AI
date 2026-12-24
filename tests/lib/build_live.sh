@@ -44,6 +44,7 @@ if [ "${1:-}" = --drop-states ]; then   # only databases with this prefix, a num
 fi
 DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
+[[ "${ZLIVE_PENDING:-}" =~ ^[[:space:]]*(zella_[a-z0-9_]+([[:space:]]+|$))*$ ]] || { echo "build_live: ZLIVE_PENDING takes names of files in sql/ (zella_ and small letters, digits, _), not '$ZLIVE_PENDING'" >&2; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" template || exit 1   # it may build a template in place
 #   ZPG_COLLATION=icu:<locale> (sql/baseline/restore.sh; default C) builds with that default collation, as production
 #   sorts text; its default template is then zlive_icu_<locale>, and the collation is part of the template's fingerprint.
@@ -198,7 +199,7 @@ drop "$DB"
 out=$("${P[@]}" -d postgres -c "create database \"$DB\" template $TPL" 2>&1) || { echo "build_live: copy failed: $(why "$out" $?)" >&2; exit 1; }
 zrec "$DB" || exit 1
 for n in ${ZLIVE_PENDING:-}; do
-  grep -qE "^$n( |\$)" "$REPO/sql/MANIFEST" && continue
+  awk -v n="$n" '$1 == n { found = 1 } END { exit !found }' "$REPO/sql/MANIFEST" && continue
   out=$("${P[@]}" -d "$DB" -f "$REPO/sql/$n.sql" 2>&1) || { echo "build_live: the pending $n did not apply: $(why "$out" $?)" >&2; exit 1; }
   "$REPO/tests/lib/pending_note.sh" "$n" >&2
 done
