@@ -6,21 +6,22 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { ATTENTION_START, attentionCount, attentionReduce, attentionWarning } from "./crm/attention";
 import {
   AutomationsPage, CalendarPage, CustomersPage, LeadsPage,
-  MessagesPage, ReceptionistPage,
+  ReceptionistPage,
 } from "./BusinessPages";
 import { BusinessSettingsPage } from "./BusinessSettings";
 import { ReconnectBanner } from "./BusinessReports";
 import { TeamPage } from "./BusinessTeam";
-import { DraftsPage, LiveNoticeBanner, LiveNoticeModal } from "./BusinessDrafts";
-import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./BusinessAccess";
+import { LiveNoticeBanner, LiveNoticeModal } from "./BusinessDrafts";
+import { AccessPage, ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
 import PersonProfile from "./BusinessProfile";
 import { KnowledgePage } from "./BusinessKnowledge";
 import { RecordSettingsPage, RecordsPage, useRecordTypes } from "./BusinessRecords";
 import { NotificationsBell, TasksPage, WaitlistPage } from "./BusinessWork";
+import { MessagesPage } from "./messages/MessagesPage";
+import { LIST_TABS, tabPage } from "./messages/messageModel";
 import { CallsSection } from "./calls/CallsHub";
 import { CALL_PAGES } from "./calls/callsHub";
 import { useCallsTodo } from "./calls/useCallsTodo";
-import { InboxPage } from "./BusinessInbox";
 import { CheckInsPage } from "./BusinessCheckIns";
 import { TablesPage } from "./BusinessTables";
 import { DispatchPage, RecurringPage, ResourcesPage } from "./BusinessScheduling";
@@ -219,6 +220,8 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   const [refreshKey, setRefreshKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNoticeRaw] = useState("");
+  const [messagesChanged, setMessagesChanged] = useState(0);   // the menu's count is read again when Messages changes something
+  const [messageList, setMessageList] = useState("todo");   // Messages: which of its lists is open (To do, All, Spam)
   // P21: on a phone, messages after an action appear above the bar (a toast) instead of the banner at the top.
   // `phone` and `toaster` are set further down; this only runs later, from an event.
   const setNotice = (message) => (phone && message ? toaster.show(warm(message, workspace)) : setNoticeRaw(warm(message, workspace)));
@@ -377,7 +380,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   // read on every screen size: the bell shows "Needs you now" too (owner, 25 Nov 2026)
   const signals = useCrmSignals(workspace, { enabled: !navPreview, attention, refreshKey });
   // the menu's counts beside the waiting callers: Home counts only what is urgent (owner, 22 Dec 2026)
-  const counts = useMenuCounts(workspace, { enabled: !navPreview, refreshKey });
+  const counts = useMenuCounts(workspace, { enabled: !navPreview, refreshKey: `${refreshKey}:${messagesChanged}` });
   // who waits on Calls: its To do list and the number beside Calls are one answer (D-367)
   const callsTodo = useCallsTodo(workspace, { enabled: !navPreview && nav.status === "ready", refreshKey: `${refreshKey}|${attention}`, canCalls: canGo("calls") });
   const badges = { urgent: attention + (counts.callbacks ?? 0), attention, calls: callsTodo.rows?.length ?? 0, messages: counts.messages ?? 0 };
@@ -459,7 +462,6 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         <CallsSection page={key} workspace={workspace} base={base} can={canGo} todo={callsTodo} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
           onChanged={() => { countAttention(); callsTodo.reload(); }} onBook={canBook ? (customer) => openBooking({ customer }) : undefined} />
       )}
-      {key === "messages" && <MessagesPage workspace={workspace} refreshKey={refreshKey} onOpenPerson={openPerson} />}
       {key === "receptionist" && <ReceptionistPage workspace={workspace} paymentStop={paymentStop} onNotice={setNotice} onReload={onReload} />}
       {key === "automations" && <AutomationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "tasks" && <TasksPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={tasksChanged} />}
@@ -482,13 +484,16 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
         <RecordSettingsPage workspace={workspace} types={records.types} loaded={records.loaded} canManage={["owner", "admin", "manager"].includes(workspace.role)} onNotice={setNotice} onChanged={records.reload} loadError={records.error} />
       )}
       {key === "team" && <TeamPage workspace={workspace} email={email} refreshKey={refreshKey} onNotice={setNotice} />}
-      {key === "drafts" && <DraftsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "access" && <AccessPage workspace={workspace} userId={userId} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "approvals" && <ApprovalsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
-      {key === "failed" && <FailedWorkPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
       {key === "security" && <SecurityLogPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "checkins" && <CheckInsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} onChanged={countAttention} />}
-      {key === "inbox" && <InboxPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson} />}
+      {["inbox", "messages", "drafts", "failed"].includes(key) && (
+        <MessagesPage key={workspace.id} workspace={workspace} userId={userId} page={key} list={messageList} onChanged={() => setMessagesChanged((n) => n + 1)} refreshKey={refreshKey} onNotice={setNotice} onOpenPerson={openPerson}
+          callHref={canGo("calls") ? (id) => `${base}/calls?call=${id}` : undefined} onOpenCall={navigate} onBook={canBook ? (customer) => openBooking({ customer }) : undefined}
+          onPlans={["owner", "admin"].includes(workspace.role) ? () => navigate(`${base}/settings/billing`) : undefined}
+          onTab={(tab) => { if (LIST_TABS.includes(tab)) setMessageList(tab); if (tabPage(tab) !== current.key) setPage(tabPage(tab)); }} />
+      )}
       {key === "lead-sources" && <LeadSourcesPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "reports" && <ReportsPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "integrations" && <IntegrationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}

@@ -13,6 +13,7 @@
 //   icon      Material Symbols name (outline)
 //   badge     live counter shown beside it ("urgent", "calls", "messages")
 //   pages     the pages the item holds, its own first
+//   ownTabs   its page draws them as its own tabs, so no row of links above it
 // Page fields: id, label, icon, badge, and
 //   page      the CRM page key it opens (routes: /app/<page>)
 //   settings  instead of a page: a Settings address, "<category>/<page>"
@@ -55,7 +56,7 @@ export const NAV_ITEMS = [
     { id: "callbacks", label: "Callbacks", icon: "phone_callback", page: "callbacks" },
     { id: "transcripts", label: "Transcripts", icon: "insights", page: "transcripts", module: [AI, "calls"], roles: WORK_ROLES },
   ] },
-  { id: "messages", group: "customers", label: "Messages", icon: "chat", badge: "messages", pages: [
+  { id: "messages", group: "customers", label: "Messages", icon: "chat", badge: "messages", ownTabs: true, pages: [
     { id: "inbox", label: "Inbox", icon: "inbox", page: "inbox" },
     { id: "messages", label: "Texts and emails", icon: "chat", page: "messages" },
     { id: "drafts", label: "Suggested messages", icon: "mark_email_unread", page: "drafts", roles: WORK_ROLES },

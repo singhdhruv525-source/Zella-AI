@@ -1,16 +1,14 @@
-import { useRef, useState } from "react";
-import { inFlight } from "./crm/inFlight";
+import { useState } from "react";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, friendly, orThrow, plural, useLoad } from "./BusinessShared";
 import { MEMBER_ROLES, humanize } from "./copy/labels";
-import { byChannel, failedReason } from "./copy/sendReasons";
 import { INVITE_EMAILS_OFF_TEXT, emailsOffPopup, inviteOutcome, notEmailedYet } from "./copy/inviteOutcome";
 import { formatInstant } from "./lib/time";
 import { keepBrand } from "./ui/popupLogic";
 
-// Approvals, Team access, Failed work and the Security log.
+// Approvals, Team access and the Security log. Sending failed is a tab of Messages (messages/SendingFailed.jsx).
 // Every action goes through a Supabase function that checks the person's role itself.
 
 const ERRORS = {
@@ -323,64 +321,6 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
         setTimeout(() => document.querySelector(`[data-resend="${id}"]`)?.focus(), 0);
       }} />}
       {modal?.kind === "handover" && <HandoverModal workspace={workspace} people={roster} me={userId} onClose={() => setModal(null)} onDone={done} />}
-    </>
-  );
-}
-
-/* ---------- Failed work ---------- */
-const FAILED = [["tasks", "task", "Follow up"], ["reminders", "reminder", "Appointment reminder"], ["social", "social", "Social message"]];
-
-export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
-  const { data, error, loading, reload } = useLoad(async () => {
-    const { data: d, error: e } = await supabase.rpc("zella_failed_work", { p_business_id: workspace.id });
-    if (e) throw e;
-    if (!d) throw new Error("Failed messages unavailable.");
-    return d;
-  }, [workspace.id, refreshKey]);
-  const rows = FAILED.flatMap(([key, kind, label]) => (data?.[key] ?? []).map((r) => ({ ...r, kind, label })));
-
-  // one request per row at a time: both its buttons stay disabled until it ends, and only the pressed one says so (UX-4)
-  const [sending, setSending] = useState(() => new Set());
-  const flight = useRef(null);
-  flight.current ??= inFlight(() => setSending(flight.current.ids()));
-  const againKey = (r) => `again-${r.kind}-${r.id}`;
-  const sentKey = (r) => `sent-${r.kind}-${r.id}`;
-  const busy = (r) => sending.has(againKey(r)) || sending.has(sentKey(r));
-  async function retry(row) {
-    const r = await flight.current.run(againKey(row), () => supabase.rpc("zella_retry_failed", { p_business_id: workspace.id, p_kind: row.kind, p_id: row.id }), [sentKey(row)]);
-    if (r.skipped) return;
-    if (r.value.error) return onNotice(say(r.value.error));
-    onNotice("Queued to send again. It goes out on the next sending run.");
-    reload();
-  }
-  // a social reply nobody answered for (sql/zella_send_unknown.sql): someone looks in the business's own inbox and says
-  async function markSent(row) {
-    const r = await flight.current.run(sentKey(row), () => supabase.rpc("zella_social_mark_sent", { p_business_id: workspace.id, p_id: row.id }), [againKey(row)]);
-    if (r.skipped) return;
-    if (r.value.error) return onNotice(say(r.value.error));
-    onNotice("Marked as sent. It won't be sent again.");
-    reload();
-  }
-
-  return (
-    <>
-      <PageHead crumb="Messages / Sending failed" title="Sending failed" sub="Follow ups, appointment reminders and social messages that Zella Voice tried to send in the last 7 days but couldn't. Fix the cause first (for example, reconnect the account), then send again." />
-      <Notice error={error} onRetry={reload} />
-      <section className="ba-panel">
-        {loading || error || !data ? <p className="ba-muted">{loading ? "Loading…" : "Failed messages unavailable"}</p> : !rows.length ? (
-          <div className="ba-panel-body"><Empty title={loading ? "Loading…" : "No failed messages"}>Nothing failed to send in the last 7 days.</Empty></div>
-        ) : (
-          <ul className="ba-threads">
-            {rows.map((r) => (
-              <li key={`${r.kind}-${r.id}`} className="ba-failed-row">
-                <span className="ba-thread-icon"><Icon name="error" size="sm" /></span>
-                <div><strong>{r.label}{byChannel(r.channel)}</strong><small>{failedReason(r)}. {timeAgo(r.at || r.due_at)}</small></div>
-                <div className="ba-thread-meta">{r.unknown && <button type="button" className="ba-btn sm" disabled={busy(r)} onClick={() => markSent(r)}>{sending.has(sentKey(r)) ? "Saving…" : "It was sent"}</button>}<button type="button" className="ba-btn sm" disabled={busy(r)} onClick={() => retry(r)}>{sending.has(againKey(r)) ? "Sending again…" : "Send again"}</button></div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </>
   );
 }

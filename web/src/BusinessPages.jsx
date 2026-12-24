@@ -9,7 +9,7 @@ import { makeTerm, receptionistState } from "./businessWorkspace";
 import { dayRange, formatDay, formatLongDate, formatTime, formatTimeYours, timeAgoLabel, zonedDateTime } from "./businessTime";
 import { formatInstant, yourTime } from "./lib/time";
 import {
-  APPT_LABEL, APPT_TONE, Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, changed, clock, friendly, loadPeople,
+  APPT_LABEL, APPT_TONE, Empty, Notice, PAGE_SIZE, PageHead, Pager, changed, clock, friendly, loadPeople,
   availabilityAt, findConflict, orThrow, sourceLabel, useLoad,
 } from "./BusinessShared";
 import { blockCovers, resourceRefusal } from "./schedulingLogic";
@@ -670,59 +670,6 @@ export function CalendarPage({ workspace, industry, stopped = false, refreshKey,
 /* ------------------------------------------------------------------ */
 /* Messages                                                            */
 /* ------------------------------------------------------------------ */
-
-const CHANNEL_ICON = { sms: "sms", email: "mail", whatsapp: "chat", chat: "chat", voice: "call", phone: "call" };
-
-export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
-  const [filter, setFilter] = useState("all");
-  const { data, error, loading, reload } = useLoad(async () => {
-    const rows = orThrow(await supabase
-      .from("conversations")
-      .select("id, subject, channel, status, last_message_at, customer_id, ai_handled")
-      .eq("business_id", workspace.id)
-      .order("last_message_at", { ascending: false, nullsFirst: false })
-      .limit(200));
-    return { rows, people: await loadPeople(rows.map((r) => r.customer_id)) };
-  }, [workspace.id, refreshKey]);
-
-  const channels = [...new Set((data?.rows ?? []).map((r) => r.channel).filter(Boolean))];
-  const rows = (data?.rows ?? []).filter((r) => filter === "all" || r.channel === filter);
-  return (
-    <>
-      <PageHead crumb="Messages / Messages" title="Messages" sub="Conversations by text and email. Your AI receptionist answers the routine ones.">
-        {channels.length > 1 && (
-          <Segment label="Channel" value={filter} onChange={setFilter} options={[["all", "All"], ...channels.map((c) => [c, humanize(c)])]} />
-        )}
-      </PageHead>
-      <Notice error={error} onRetry={reload} />
-      <section className="ba-panel">
-        {loading && !data ? <div className="ba-panel-body"><ZellaLoader /></div> : error && !data ? null : !rows.length ? (
-          <div className="ba-panel-body"><Empty title="No conversations yet">Texts and emails from your {makeTerm(workspace)("customers").toLowerCase()} will appear here.</Empty></div>
-        ) : (
-          <ul className="ba-threads ba-message-threads">
-            {rows.map((r) => {
-              const name = personName(data.people[r.customer_id]) ?? "Unknown contact";
-              return (
-                <li key={r.id}>
-                  <span className="ba-thread-icon"><Icon name={CHANNEL_ICON[r.channel] ?? "forum"} size="sm" /></span>
-                  <div>
-                    {r.customer_id ? <button type="button" className="ba-namebtn strong" onClick={() => onOpenPerson(r.customer_id)}>{name}</button> : <strong>{name}</strong>}
-                    <small>{r.subject || (r.channel ? `${humanize(r.channel)} conversation` : "Conversation")}</small>
-                  </div>
-                  <div className="ba-thread-meta">
-                    {r.ai_handled && <Pill tone="indigo">AI</Pill>}
-                    <Pill tone={r.status === "open" ? "warning" : r.status === "pending" ? "info" : ""}>{humanize(r.status)}</Pill>
-                    <span>{r.last_message_at ? timeAgoLabel(r.last_message_at) : <span className="ba-muted">Time not recorded</span>}</span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-    </>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* AI Receptionist and automations                                     */

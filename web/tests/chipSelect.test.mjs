@@ -23,12 +23,8 @@ test("the chip uses tokens only, shows focus, and is a full touch target on phon
   for (const t of ["danger", "warning", "success", "info"]) assert.match(css, new RegExp(`\\.zv-chip-select\\.tone-${t} \\.zv-chip-lead \\{ color: var\\(--zella-${t}\\); \\}`));
 });
 
-test("the Inbox uses chips for assigned to, priority and status", () => {
-  const src = read("BusinessInbox.jsx");
-  assert.match(src, /<ChipSelect label="Assigned to"/);
-  assert.match(src, /<ChipSelect label="Priority"/);
-  assert.match(src, /<ChipSelect label="Status"/);
-  assert.doesNotMatch(src, /<label className="ba-select"><span>Priority<\/span>/);
+test("a conversation in Messages is assigned from its own button, which says who has it", () => {
+  assert.match(read("messages/ConversationPane.jsx"), /aria-label=\{`Assign\. Now: /);
 });
 
 test("every CRM filter dropdown is a chip now, none plain", () => {

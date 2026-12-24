@@ -98,9 +98,9 @@ test("the menu's counts ask for this business only, an hour late for a callback 
   assert.deepEqual(calls, [["eq", "business_id", "biz"], ["not", "status", "in", "(completed,cancelled,needs_review,escalated)"], ["lt", "due_at", "2026-12-22T14:00:00.000Z"]]);
   calls.length = 0;
   messagesWaiting(q, "biz");
-  assert.deepEqual(calls, [["eq", "business_id", "biz"], ["eq", "ai_handled", false], ["not", "handover_at", "is", null], ["neq", "status", "closed"]]);
+  assert.deepEqual(calls, [["eq", "business_id", "biz"], ["eq", "waiting", true]]);
   assert.match(read("calls/todo.js"), /ms > 3600000 \? "danger" : "warning"/, "To do turns a late callback red after the same hour");
-  assert.match(read("BusinessInbox.jsx"), /!item\.convo\.ai_handled && Boolean\(item\.convo\.handover_at\) && item\.convo\.status !== "closed"/);
+  // the To do list asks for the same column (sql/zella_crm_messages.sql, tests/crm_messages/run.sh)
 });
 
 test("answered without help is only said when there were calls", () => {

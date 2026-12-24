@@ -44,14 +44,15 @@ const toDate = (s) => { const [y, m, d] = s.split("-").map(Number); return new D
 const toStr = (d) => todayInput(deviceZone(), d);
 
 // The days Home shows: a preset, or any days picked in the calendar (one day is a single tap, then Apply).
-// all: also "All dates", a null range (the Calls page).
+// all: also "All dates", a null range (Calls and Messages).
 export function DateRangePicker({ range, today, onChange, wide, all }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(undefined);
+  const words = range ? rangeWords(range, today) : "All dates";
   const choose = (next) => { onChange(next); setOpen(false); };
   return (
     <Popover open={open} onOpenChange={(o) => { setOpen(o); setDraft(undefined); }}>
-      <PopoverTrigger asChild><Button variant="outline" aria-label={`Days shown: ${rangeWords(range, today)}. Change`}><Icon name="calendar_today" size="sm" />{rangeWords(range, today)}</Button></PopoverTrigger>
+      <PopoverTrigger asChild><Button variant="outline" aria-label={`Days shown: ${words}. Change`}><Icon name="calendar_today" size="sm" />{words}</Button></PopoverTrigger>
       <PopoverContent align={wide ? "end" : "start"} className="zv tw:max-h-[80dvh] tw:w-auto tw:overflow-y-auto tw:p-0">
         <div className="tw:flex tw:flex-col tw:sm:flex-row">
           <div className="tw:flex tw:flex-row tw:flex-wrap tw:gap-1 tw:border-b tw:border-border tw:p-2 tw:sm:flex-col tw:sm:border-e tw:sm:border-b-0">
@@ -141,7 +142,7 @@ export function NeedsAttentionCard({ workspace, signals, urgent, receptionist, r
     const week = iso(new Date(Date.now() - 7 * 864e5));
     const parts = await Promise.allSettled([
       rowsOf(callbacksOverdue(supabase.from("callbacks").select("id, customer_id, reason, summary, due_at"), id, CB_CLOSED).order("due_at").limit(SHOWN)),
-      rowsOf(messagesWaiting(supabase.from("conversations").select("id, channel, subject, customer_id, handover_at"), id).order("handover_at").limit(SHOWN)),
+      rowsOf(messagesWaiting(supabase.from("conversations").select("id, channel, subject, customer_id, handover_at, last_inbound_at"), id).order("last_inbound_at").limit(SHOWN)),
       rowsOf(supabase.from("calls_view").select("id, customer_id, created_at, metadata").eq("business_id", id).eq("status", "missed").gte("created_at", week).order("created_at", { ascending: false }).limit(50)),
     ]);
     if (parts.every((p) => p.status === "rejected")) throw parts[0].reason;

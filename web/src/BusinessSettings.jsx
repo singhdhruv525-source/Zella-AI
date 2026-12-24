@@ -13,7 +13,7 @@ import { DATA_RIGHTS_ROLES, DataRightsList } from "./BusinessDataRights";
 import { emergencyFact } from "./emergencyPolicy.js";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 import { HoursSection } from "./BusinessHours";
-import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./BusinessAccess";
+import { AccessPage, ApprovalsPage, SecurityLogPage } from "./BusinessAccess";
 import NumberMovesPanel from "./settings/NumberMovesPanel";
 import TextingRegistrationCard from "./settings/TextingRegistrationCard";
 import SupportAccessPanel from "./settings/SupportAccessPanel";
@@ -28,7 +28,8 @@ import { ReceptionistEditor } from "./BusinessReceptionist";
 import { LanguagePanel } from "./settings/LanguagePanel";
 import { VoicePanel } from "./settings/VoicePanel";
 import { CrossSellPanel } from "./settings/CrossSellPanel";
-import { InboxPage } from "./BusinessInbox";
+import { MessagesPage } from "./messages/MessagesPage";
+import { SendingFailed } from "./messages/SendingFailed";
 import SettingsWorkspace from "./settings/SettingsWorkspace";
 import { refusedFor, settingsFor } from "./settings/settingsAccess";
 import { AccountSecurityPanel, MyProfilePanel, SignOutPanel, uploadImage } from "./settings/PersonalPanels";
@@ -1080,7 +1081,7 @@ function registry(w) {
       page("events", "Event based automations", () => <Card title="What starts an automation"><Facts rows={[["New lead", "Fast callback, follow ups"], ["Missed call", "Callback and text when allowed"], ["Appointment booked or moved", "Confirmation and reminders"], ["Appointment canceled", "Waitlist offer"], ["Follow up due", "Quote and lead follow ups"], ["Status changes", "Industry rules"]]} /></Card>, "trigger event"),
       page("history", "Automation history", (c) => <AutomationsPage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "runs executions"),
       page("suggestions", "You might also need", () => <CrossSellPanel w={w} />, "cross sell upsell suggest offer after service follow up"),
-      page("recovery", "Failure recovery", (c) => only(lead, <FailedWorkPage workspace={w} refreshKey={0} onNotice={c.onNotice} />), "failed retry"),
+      page("recovery", "Failure recovery", (c) => only(lead, <Card title="Failure recovery"><SendingFailed workspace={w} refreshKey={0} onNotice={c.onNotice} /></Card>), "failed retry"),
     ] },
     // hidden below Admin (ARCHITECTURE §27): the server refuses their changes too
     manage && { key: "integrations", label: "Integrations", icon: "extension", items: [
@@ -1094,7 +1095,7 @@ function registry(w) {
       page("templates", "Message templates", () => <Templates w={w} />, "sms email templates"),
       page("rules", "Communication rules", () => <Card title="Rules every message follows"><Facts rows={[["Consent", "Checked before every text and email"], ["Opt out", "STOP, unsubscribe links"], ["Quiet hours", "No texts late at night, business time"], ["Duplicates", "The same message isn't sent twice"]]} /></Card>, "consent quiet hours"),
       page("reviews", "Review link", (c) => <><ReviewLinkPanel workspace={w} /><LinkRows rows={[{ title: "Offers and promo codes", detail: "Billing and subscription", onClick: () => c.onGo("settings/billing/offers") }]} /></>, "review link google offers"),
-      page("history", "Delivery history", (c) => <InboxPage workspace={w} refreshKey={0} onNotice={c.onNotice} onOpenPerson={c.onOpenPerson} />, "delivered failed"),
+      page("history", "Delivery history", (c) => <MessagesPage embedded key={w.id} workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} onOpenPerson={c.onOpenPerson} />, "delivered failed"),
     ] },
     { key: "notifications", label: "Notifications", icon: "notifications", items: [
       page("team", "Team notification rules", (c) => <TeamNotificationRules onGo={c.onGo} />, "roles escalation"),

@@ -3838,6 +3838,25 @@ confirmation code to move or cancel it, three wrong tries a day), and the databa
 and a keyword rule's own reply (CONFIRM, a new time, after hours) is left to it while it really answers, with the rule's
 action as information (D-314). Not built: REQ-MSG-46 (moving the next call attempt to a time the customer gives).
 
+**Every text in its conversation, and suggested replies (D-369; `sql/zella_message_suggestions.sql`, `n8n/workflows/zella-text-suggestions.json`;
+built, not applied or deployed, behind `text_suggestions_live`).** Every inbound text except STOP, START and HELP goes into the customer's text
+conversation, whatever the plan; a number nobody knows becomes a new lead. One the spam check flags, or in a held number range (`sms_range_holds`), gets a
+conversation with `spam` `review` and no customer instead; its next texts join it. Not spam (in Messages or Spam protection) makes the lead and links
+the conversation, its texts and its incident; so does the number becoming a customer's in any other way, and then the conversation still waits to be
+checked. A blocked number gets neither. The conversation is the receptionist's only while
+it really answers texts there; otherwise it is the team's and on To do. When the receptionist ends a text without a reply (not in the plan,
+allowance used, tries used up, a switch off), the conversation becomes the team's in the same transaction.
+
+| Step | What happens |
+|---|---|
+| Asked for | One item in `text_suggestion_jobs` for a text the team has to answer; also when a person takes over, or spam turns out not to be. None for spam, a blocked sender, an opt out, a business that isn't active or is stopped for a failed payment, or a text a keyword rule answers |
+| Written | The worker claims it (2 minute claim, 2 tries), asks the AI once with the call's facts and no tools, and reports. In a regulated or sensitive industry only that message goes, without the name or earlier messages. At most `text_suggestions_daily_cap` a day for one business |
+| Waits | One row in `message_drafts` with its `conversation_id` and the text it answers; `zella_list_drafts` returns it with `kind` `reply` |
+| Ends | A newer message, any reply, handing back to the receptionist, closing, spam or an opt out: `superseded`, never sent |
+| Sent | `zella_decide_draft`, once, as the person who pressed Send, through `zella_message_send` with the suggestion's id: the opt out, stop line and length rules of every reply. No prices or promotions |
+
+The worker's trigger and its once a minute job are created off. Each suggestion asked for is a usage record `ai_text_suggestion`, never charged.
+
 ---
 
 ### 14.4 Emails from Zella Voice to businesses
@@ -5206,7 +5225,7 @@ items (D-353):
 | # | Group | Items | Comes from today |
 |---|---|---|---|
 | 1 | **Home** | Home (the family template's dashboard), with **Needs attention** as a combined view of calls and messages waiting | Today (renamed); Needs attention |
-| 2 | **Customers** | **Calls** (to do, all calls, missed, spam, and voicemail once there are any; D-367); **Messages** (texts and emails: the inbox; suggested messages and sending failed as tabs); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
+| 2 | **Customers** | **Calls** (to do, all calls, missed, spam, and voicemail once there are any; D-367); **Messages** (to do, all, suggested, failed and spam; D-369); the customer list in the industry's word, with Leads as a tab; Tasks | Calls and messages split into two items (D-353); Leads and Customers merged; Tasks and follow ups with Follow through merged in |
 | 3 | **Schedule** | Calendar, or the family's main view (§18.4a.4) | Calendar; Resources, Recurring visits, Check ins, Waitlist become its tabs |
 | 4 | **[Industry work]**, named by the industry ("Jobs", "Listings", "Stays") | The industry's record types, on the family template's pages | Business operations (renamed per industry) and Customize records |
 | 5 | **Siva and growth** (the receptionist's own name; Siva until the business chooses one, D-365) | Siva (voice, knowledge, call rules, transcripts); Automations; Reports (reports, reviews, lead sources) | AI receptionist, Knowledge base, Automations; Reports, Reviews, Lead sources |
@@ -5412,7 +5431,7 @@ The frame every industry shares, and Home. The other pages keep their older look
 **Menu (REQ-CRM-IND-01, REQ-CRM-IND-02).** `buildNavigation` (`navigation/navConfig.js`) returns the six groups. Each item
 lists its pages; each page keeps the gate it had (module, capability, role), proved for every role, plan and kind of work
 by `web/tests/crmNav.test.mjs`. An item opens the first of its pages the person has; if that isn't its own page it takes
-that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`); Calls has its tabs (below). Addresses
+that page's name. A page that will become a tab is a link in a row at the top of its item's pages (`PageFamily`); Calls and Messages have their own tabs (below). Addresses
 are unchanged (`/app` is Home). By role (D-352, §27; 23 Dec 2026): transcripts are for staff and up, the receptionist's
 settings and Automations for a manager and up, Team and Settings for an owner or Admin; `/app/settings` still opens for
 everyone from the account menu; staff and viewers find only their own profile and sign in, their notifications and help there
@@ -5444,7 +5463,7 @@ on its own (`home/useCard.js`), and days are the business's own (`home/homeReads
 | Calls answered | `calls_view`, `ai_handled`, by `created_at` |
 | Missed calls | `calls_view`, status `missed` |
 | Bookings | `appointments` not canceled or no show, by `start_time` |
-| Messages waiting (and the Messages count) | `conversations` handed over (`handover_at`), not with the AI, not closed: the Inbox's "Needs a person" |
+| Messages waiting (and the Messages count) | `conversations` handed over (`handover_at`), not with the AI, not closed, and not a call's (those are on Calls): Messages' "Needs a person" |
 | Tasks due today | `crm_tasks` open, due today |
 | Callers asking for a person | `calls_view` `needs_human` not resolved (the same read as the bell) |
 | Late callbacks | `callbacks` more than an hour past due, not closed and not already with a person |
@@ -5509,6 +5528,40 @@ its lines show no time and aren't marked while the recording plays; the page alr
 
 Left out because nothing provides it: the receptionist's voice name, a "Get the app" link (the app isn't out), and team
 actions in Recent activity. "Finish setting up" has its place, with nothing in it until it is built.
+
+**Messages (REQ-CRM-06, REQ-CRM-14, REQ-CRM-15; D-353, D-367, D-369; approved and built 23 Dec 2026, not deployed).** One page
+(`web/src/messages/`) in the Calls layout: the title and its buttons, the choices as plain words with a line, the list on the left, the
+open conversation on the right (over the list on a phone). `ownTabs` in `navConfig.js`, so no `PageFamily` row.
+- **Choices:** To do, All, Suggested (staff and up), Failed (manager and up), Spam. `/app/inbox` and `/app/messages` open the list,
+  `/app/drafts` Suggested, `/app/failed` Failed. The channel (texts, emails, social) is a filter.
+- **To do** is one worked out column, `conversations.waiting`: the customer wrote after the team last did, the receptionist isn't
+  answering, not done, not spam, not a call. The list, its number in the menu and Home all read it. Needs a person first, then the
+  longest wait.
+- **Who answers (D-369):** the receptionist by itself (Take over), or a person or the team, and then it only suggests. Hand back is there
+  only where it really answers texts by itself (`zella_messages_ai`). A suggestion sits above the reply box and goes only when a person
+  presses Send.
+- **One story:** the person's calls and the team's notes sit among the messages; their next visit is on top.
+- **Spam (REQ-MC-13):** `conversations.spam` is `review` (the check isn't sure) or `spam` (a person said so). Nobody is answered while it
+  is set, there is no reply box, and a manager and up decides; Spam protection and Messages follow each other.
+- **Saved replies** are the business's own rows of `message_templates` (`saved_reply_...`), so row security, export, purge and the payment
+  stop already cover them. Picking one only fills the reply box.
+- The first conversation of the list is open beside it, but only one a person opens is marked read.
+- Settings shows the same page (Delivery history) and the same failures.
+
+| Shown or done | Through |
+|---|---|
+| The list, its counts, search, days and paging | `zella_messages_page` (security invoker: the member's own row security); no calls, D-353. `waiting` is the row's own column, the one the menu counts, so the menu's number is what To do shows |
+| The list before `sql/zella_crm_messages.sql` is applied | `conversations` (`oldList.js`): no search, days, counts, New message or replies; the page says so |
+| Previews, people, connected channels, live or not | `zella_inbox_previews`, `customers`, `integrations`, `zella_messaging_status`; each fails on its own |
+| One conversation | `conversations`, `conversation_messages` (the newest 100, then earlier ones), `conversation_notes`, `contact_consents` |
+| What became of a message | its row in `sms_message_log` or `email_message_log`, written in the same transaction (same `created_at`), or `metadata.sms_id` |
+| Send, reply or write first | `zella_message_send(business, request id, ...)`, which goes through `zella_inbox_reply` |
+| Suggested; failed | `zella_list_drafts`, `zella_decide_draft`; `zella_messages_failed` (before the file: `zella_failed_work`), `zella_retry_failed`, `zella_social_mark_sent` |
+
+*Sending once (`ARC-4`, `NN-11`).* The browser makes a request id when Send is pressed. No answer: it asks again with the same id, and
+the server answers `already` if the first one went. Still no answer: the text stays, locked, with Check again. Only a refusal by the
+database is called a refusal. *Opt outs (`NN-8`):* the server refuses on the person's switches or their latest consent record; the page
+also hides the reply box, and hides it when it couldn't check. *Viewer:* `zella_inbox_conv` now refuses a viewer every write (§27).
 
 ### 18.5 Platform admin pages
 
@@ -7055,7 +7108,7 @@ The database enforces every cell; the UI only reflects it.
 | Records and jobs assigned to them: work on, update, close (D-91) | ✓ | ✓ | ✓ | A (D-91, D-231) | — |
 | Tasks and records nobody is assigned to: finish or edit; leads nobody is assigned to: close (D-361). Callbacks stay A | ✓ | ✓ | ✓ | ✓ | — |
 | Lead-call sequences: start, pause, stop; cancel a waiting follow-up (`zella_cancel_followup_task`: staff for a customer assigned to them) | ✓ | ✓ | ✓ | A (pause/stop) | — |
-| Inbox: reply, take over from the AI, hand back | ✓ | ✓ | ✓ | ✓ | — |
+| Inbox (Messages): reply, write first, note, assign, take over from the AI, hand back | ✓ | ✓ | ✓ | ✓ | R (`sql/zella_crm_messages.sql`, built, not applied: until then the database lets a viewer write) |
 | Suggested messages: approve and send | ✓ | ✓ | ✓ | ✓ | — |
 | Sending failed: retry | ✓ | ✓ | ✓ | — | — |
 | Industry records: create, update | ✓ | ✓ | ✓ | ✓ | R |
