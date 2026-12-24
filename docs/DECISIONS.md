@@ -371,6 +371,7 @@ Not found (no record anywhere).
 | [D-379](#d-379) | 24 Dec 2026 | Decided (not built) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05 |
 | [D-380](#d-380) | 24 Dec 2026 | Decided (built, not deployed) | The Siva page is built like the other CRM pages: overview, call rules, knowledge base, versions | UX-3, AI-4 |
 | [D-382](#d-382) | 24 Dec 2026 | Decided (built, not deployed) | A business never sees the name of the company behind a voice; the admin dashboard does | PRV-8 |
+| [D-383](#d-383) | 24 Dec 2026 | Decided (not built) | The Staff page is the UI Kit's Users list, and one person is the kit's Profile page | REQ-CRM-23 |
 
 ## Each decision
 
@@ -3140,3 +3141,13 @@ not be opened from here. Its disclosure page says end users are told, before the
 and may be shared with Cartesia and its AI partners: whether the second part applies through Vapi is a question for counsel, with the recording wording.
 Nothing in the greeting changed.
 _(24 Dec 2026; Decided; rules: PRV-8; `web/src/settings/VoiceSelect.jsx`, `showProvider`; built, not deployed)_
+
+### D-383
+
+**The Staff page is the UI Kit's Users list (owner, 24 Dec 2026: "there is a users page in shadcn ui kit", then "approve but make sure about words and
+sentence").** Two looks were turned down first: a table of hours ("too plain") and a page of cards and a timeline. The approved page has four tabs:
+**People** (the Users list: job title, status, appointments, access; an invitation waiting is a row in the same list), **Schedule** (the day as a timeline
+or the week as shifts), **Time off** and **On call**. One person is the kit's Profile page. Its title is the industry's own word. Time off and On call, the row menu
+and the Add panel were drawn after the approval and wait for the owner's own yes. A person on the schedule and their sign in become one record, which the
+database doesn't have today, and an owner's change of a role is to be built.
+_(24 Dec 2026; Decided; rules: UX-3, TEN-9; mock-ups `/dev/mockups/staff-page`, `-person`, `-schedule`, `-week`, `-menu`, `-add`, `-timeoff`, `-oncall`; not built)_
