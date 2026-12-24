@@ -113,6 +113,30 @@ is "a viewer, or another business's owner, can't send" "$(send 05 "$(req)" "$A" 
 is "nor reach another business's conversation or customer through their own" "$(send 09 "$(req)" "$B" "'Hi', '${V}01'" | said) $(send 09 "$(req)" "$B" "'Hi', null, '${C}01', 'sms'" | said)" "NOT_ALLOWED NO_RECIPIENT"
 is "none of the refused ones left a text or an empty conversation" "$(texts "") $(q "select count(*) from public.conversations c where business_id = '$A' and created_at > now() - interval '1 hour' and last_message_at is null")" "$n 0"
 
+# 3b. a text that answers nobody waits for contact hours; the business's clock is set so its hour is the one named, whenever this runs
+clock() { local h=$(( (10#$(date -u +%H) - $1 + 36) % 24 - 12 )); q "update public.businesses set timezone = 'Etc/GMT$([ $h -ge 0 ] && echo "+$h" || echo "$h")' where id = '$A'" > /dev/null; }
+q "insert into public.customers (id, business_id, first_name, phone) select ('${C}2' || n)::uuid, '$A', 'Night ' || n, '+1555555012' || n from generate_series(1, 7) n" > /dev/null || bad "night customers"
+when() { q "select coalesce((select to_char((s.metadata ->> 'send_after')::timestamptz at time zone b.timezone, 'HH24:MI') || case when (s.metadata ->> 'send_after')::timestamptz between now() and now() + interval '1 day' and m.metadata ->> 'send_after' = s.metadata ->> 'send_after' then '' else ' but wrong' end), 'at once')
+  from public.sms_messages s join public.businesses b on b.id = s.business_id left join public.conversation_messages m on m.conversation_id = s.conversation_id and m.created_at = s.created_at where s.customer_id = '${C}$1' and s.direction = 'outbound' order by s.created_at desc limit 1"; }
+new() { send 04 "$(req)" "$A" "'Hello', null, '${C}$1', '${2:-sms}'" | said; }
+wrote() { q "insert into public.conversation_messages (conversation_id, sender_type, content, created_at) select id, 'customer', 'Hi', now() - interval '$2' from public.conversations where customer_id = '${C}$1' and channel = 'sms'" > /dev/null; }
+clock 2; is "a new text at 2 AM is taken, and waits for 9 AM" "$(new 21) $(when 21)" "queued 09:00"
+clock 20; is "at 8 PM too: the next 9 AM" "$(new 22) $(when 22)" "queued 09:00"
+clock 12; is "at noon it goes at once" "$(new 23) $(when 23)" "queued at once"
+clock 2; wrote 23 '2 hours'; is "at 2 AM, to someone who wrote 2 hours ago: at once" "$(new 23) $(when 23)" "queued at once"
+q "insert into public.conversations (id, business_id, customer_id, channel, status, ai_handled) values ('${W:-5d700000-0000-4000-8000-0000000005}24','$A','${C}24','sms','open',false)" > /dev/null; wrote 24 '3 days'
+is "an answer to a message nobody answered for 3 days: at once" "$(new 24) $(when 24)" "queued at once"
+is "writing again after that answer: waits" "$(new 24) $(when 24)" "queued 09:00"
+is "a reply from the conversation itself follows the same rule" "$(send 04 "$(req)" "$A" "'And this', '5d700000-0000-4000-8000-000000000524'" | said) $(when 24)" "queued 09:00"
+has_after() { as 04 "select (public.zella_message_send('$A', '$(req)', 'Hello', null, '${C}25', '$1') ->> 'send_after') is not null"; }
+is "the answer says when it goes" "$(has_after sms)" t
+q "update public.customers set email = 'night@crmmsg.test' where id = '${C}25'" > /dev/null; is "an email goes at once" "$(has_after email)" f
+clock 10; q "update public.customers set timezone = (select 'Etc/GMT' || case when h >= 0 then '+' else '' end || h from (select ((extract(hour from now() at time zone 'UTC')::int - 3 + 36) % 24) - 12 h) z) where id = '${C}26'" > /dev/null
+is "10 AM here but 3 AM for the customer: it waits for their morning too" "$(new 26) $(q "select extract(hour from (metadata ->> 'send_after')::timestamptz at time zone (select timezone from public.customers where id = '${C}26')) >= 7 from public.sms_messages where customer_id = '${C}26'")" "queued t"
+clock 2; new 27 > /dev/null; q "update public.customers set do_not_sms = true where id = '${C}27'; select public.zella_opt_out_cancel('$A', '${C}27', array['sms'], null)" > /dev/null
+is "someone who says stop before it goes: it never goes" "$(q "select status || ' ' || (metadata ->> 'error') from public.sms_messages where customer_id = '${C}27'")" "blocked opted_out"
+q "update public.businesses set timezone = 'UTC' where id = '$A'" > /dev/null
+
 # 4. to do: who needs a person first, then the longest wait; an answer ends it, a new message starts it again
 W=5d700000-0000-4000-8000-0000000005
 q "insert into public.conversations (id, business_id, customer_id, channel, status, ai_handled, last_message_at, last_inbound_at, handover_at) values
