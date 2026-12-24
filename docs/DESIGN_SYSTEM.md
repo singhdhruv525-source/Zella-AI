@@ -48,8 +48,8 @@ Geist everywhere (`--zella-font`, `--zella-display`). Sizes come from `--zella-t
 
 - Corners: 10px for buttons, fields and menus (`--zella-radius-control`, `-sm`, `-md`); 14px for cards and dialogs
   (`--zella-radius-lg`, `-card`, `-panel`).
-- **CRM pages: no box around a section** (owner, 24 Dec 2026, D-383). A section is a heading, its content and space, with a line between rows; only what is pressed or typed
-  in has an outline. New CRM pages start this way. The admin dashboard keeps the cards below.
+- **CRM pages: a section is a card** (owner, 24 Dec 2026: "Boxes like Siva"), as on the receptionist's page, with its heading, content and a line between rows. The Staff page
+  has no cards, as the owner approved it (D-383). Never a card inside a card, and no box around the tabs on top.
 - Cards are flat: white, a hairline edge, `--zella-shadow-md` (a 1px soft shadow). Only floating layers (menus,
   dialogs, sheets) use `--zella-shadow-pop`.
 - Floating surfaces are never see-through (`--zella-surface-solid`).
