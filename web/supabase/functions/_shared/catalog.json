@@ -558,6 +558,7 @@
     "spam.list_added": "Added to spam list",
     "spam.list_removed": "Removed from spam list",
     "spam.settings_updated": "Updated spam settings",
+    "staff.sign_in_linked": "Linked a person to their sign in",
     "staff_invitation.resend_requested": "Asked to send a staff invitation again",
     "staff_invitation.sent": "Sent staff invitation",
     "staff_invited": "Invited staff",

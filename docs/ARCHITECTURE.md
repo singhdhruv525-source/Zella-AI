@@ -5169,7 +5169,7 @@ record type definitions (REQ-IND-07).
 | REQ-CRM-20 | **Outreach settings** | Lead calls and missed-call follow-up | §13.3 and REQ-MC-09 settings | edit (owner/admin) | owner/admin | — |
 | REQ-CRM-21 | **Lead sources** | Connect sources | forms, Google keys, Meta pages, imports | create keys, connect, test | owner/admin | A4 |
 | REQ-CRM-22 | **Integrations** | Calendars, store, reviews | connection health | connect, reconnect, disconnect | owner/admin | A21 |
-| REQ-CRM-23 | **Team** | People and access | members, invites, roles, on-call; who receives urgent texts (the owner decides, a member can't opt out; there is no notification preferences page, §28) | invite, change role, remove | owner/admin | — |
+| REQ-CRM-23 | **Team** (the Staff page, D-383) | People and access | members, invites, roles, schedule, time off, on-call; who receives urgent texts (the owner decides, a member can't opt out; there is no notification preferences page, §28) | invite, change role, remove | owner/admin | — |
 | REQ-CRM-24 | **Settings** | Business profile, hours, services, policies, templates, appearance | — | edit | owner/admin | — |
 | REQ-CRM-25 | **Billing** | Plan and usage | plan, usage vs limits, invoices | change plan, payment portal, cancel | owner | §17 |
 | REQ-CRM-26 | **Support** | Get help | tickets | open, reply | owner/admin | — |
@@ -5564,6 +5564,25 @@ the table), and `?person=<id>` on the first for one person, opened from anywhere
   time of a call the receptionist answers: no call is dropped for this switch. Texts follow the rules of two way AI texting (plan, live, never a regulated industry).
 - **Who reads the settings:** owners, admins and managers (row level security on `ai_agent_configs` and `agent_config_versions`). Every member could before.
 - **Emergencies have no switch** (`AI-4`). Whether calls can use the receptionist is said as before (D-107).
+
+**The Staff page (D-383; approved and built 24 Dec 2026, not deployed; `web/src/staff/`).** One item, two addresses: `/app/team` and the old `/app/access`; `?tab=` People,
+Schedule, Time off or On call, `?person=` one person. `sql/zella_staff_page.sql`: `staff_members.user_id` links a person on the schedule to the member they sign in as (one each,
+never written by the app itself), `business_invitations.staff_id` says whose an invitation is, and joining links them. Reads: `zella_staff_page`, `zella_staff_schedule` (up to 8
+days, with the Calendar's `zella_calendar_hours`), `zella_staff_person`, `zella_time_off_list`.
+
+| | Owner | Admin | Manager | Staff | Viewer |
+|---|---|---|---|---|---|
+| Everyone's details, access, results | ✓ | ✓ | ✓ | their own | no |
+| The schedule | ✓ | ✓ | ✓ | when others are booked, never with whom | no |
+| Hours, adding, time off, answering requests | ✓ | ✓ | ✓ | asks for their own time off | no |
+| Deactivating (`zella_staff_leave_guard`, on the table itself) | ✓ | ✓ (never the owner, an Admin or themselves; a place not linked yet is known by its email address) | ✓ (the same) | no | no |
+| Inviting, linking, removing access, on call | ✓ | ✓ (never an Admin's) | no | no | no |
+| Changing a role | ✓ | no | no | no | no |
+
+During a payment stop (`REQ-BIL-33`, R12b) the page is read only, a panel that was already open included: its button stops saving when the stop begins, and the database refuses every write with `PAYMENT_REQUIRED`. What takes access away stays possible for an owner or Admin (D-132): Remove access and Cancel invitation.
+
+Approved time off blocks the days and sends the appointments in them to Tasks to be rescheduled (`zella_handle_staff_unavailable`). Why somebody is off is read by those who
+decide and the person only: it stays on the request, and is never in a notification, on the calendar's block or in an appointment's notes.
 
 **Calling, texting and emailing from the team's own device (NN-8; built 24 Dec 2026, not deployed).** Every such link in the CRM is a `ContactLink`
 (`web/src/crm/ContactLink.jsx`). It is a link only once `zella_contact_choices` (`sql/zella_contact_choices.sql`) said this customer, or this number, may be

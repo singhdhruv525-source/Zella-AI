@@ -47,12 +47,11 @@ test("one role list in labels.js: Viewer, each with its one line (BRD-4, ARC-7)"
   assert.equal(roleLabel("viewer"), "Viewer");
   assert.equal(roleLabel(undefined), "");
   // the CRM's invite list reads the same list
-  assert.match(src("BusinessAccess.jsx"), /import \{[^}]*MEMBER_ROLES[^}]*\} from "\.\/copy\/labels"/);
-  assert.doesNotMatch(src("BusinessAccess.jsx"), /\["viewer", "View only"\]/);
+  assert.match(src("staff/staffModel.js"), /import \{[^}]*MEMBER_ROLES[^}]*\} from "\.\.\/copy\/labels\.js"/);
 });
 
 test("no screen still says View only", () => {
-  for (const f of ["BusinessAccess.jsx", "BusinessSettings.jsx", "settings/CapabilitiesPanel.jsx", "copy/labels.js"]) {
+  for (const f of ["BusinessAccess.jsx", "staff/Panels.jsx", "staff/staffModel.js", "BusinessSettings.jsx", "settings/CapabilitiesPanel.jsx", "copy/labels.js"]) {
     assert.doesNotMatch(src(f), /[Vv]iew only/, f);
   }
 });

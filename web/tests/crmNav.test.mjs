@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CALL_PAGES } from "../src/calls/callsHub.js";
 import { SIVA_PAGES } from "../src/siva/sivaModel.js";
+import { STAFF_PAGES } from "../src/staff/staffModel.js";
 import { TASK_PAGES } from "../src/tasks/tasksModel.js";
 import { NAV_ITEMS, buildNavigation, flatten, itemOf } from "../src/navigation/navConfig.js";
 import { RECEPTIONIST } from "../src/receptionistName.js";
@@ -15,12 +16,13 @@ import { RECEPTIONIST } from "../src/receptionistName.js";
 // have the approved roles too (ARCHITECTURE section 27, D-352).
 // page: [modules, capability, capability required, roles]
 const AI = "ai-receptionist", LEAD = ["owner", "admin", "manager"], MANAGE = ["owner", "admin"], WORK = ["owner", "admin", "manager", "staff"];
+// team: owners and admins until D-383; a manager runs hours and time off there, a team member sees the schedule and their own time off
 const BEFORE = {
   today: [], calendar: [[], "scheduling"], tables: [[], "tables"], dispatch: [[], "dispatch", true], resources: [[], "scheduling"], recurring: [[], "scheduling"],
   checkins: [[], "checkins"], waitlist: [["calendar"], "waitlist"], tasks: [], follow: [], leads: [], customers: [], money: [[], "money", true, WORK],
   attention: [], inbox: [], messages: [], calls: [["calls"]], callbacks: [], drafts: [[], null, false, WORK], failed: [[], null, false, LEAD], spam: [[], null, false, LEAD],
   receptionist: [[AI], null, false, LEAD], transcripts: [[AI, "calls"], null, false, WORK], knowledge: [[AI]], automations: [["automations"], null, false, LEAD],
-  "lead-sources": [[], null, false, MANAGE], reviews: [[], null, false, LEAD], reports: [[], null, false, LEAD], team: [[], null, false, MANAGE], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
+  "lead-sources": [[], null, false, MANAGE], reviews: [[], null, false, LEAD], reports: [[], null, false, LEAD], team: [[], null, false, WORK], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
   security: [[], null, false, MANAGE], integrations: [[], null, false, MANAGE], "settings/notifications/history": [], settings: [[], null, false, MANAGE],
 };
 const ROLES = ["owner", "admin", "manager", "staff", "viewer"];
@@ -103,6 +105,7 @@ test("old addresses still work: every page key the app knew is still known and d
     if (CALL_PAGES.includes(page)) assert.match(app, /\{CALL_PAGES\.includes\(key\) && \(\s*<CallsSection page=\{key\}/, `${page} is drawn`);
     else if (TASK_PAGES.includes(page)) assert.match(app, /\{TASK_PAGES\.includes\(key\) && \(\s*<TasksSection page=\{key\}/, `${page} is drawn`);   // tests/tasksHub.test.mjs
     else if (SIVA_PAGES.includes(page)) assert.match(app, /\{SIVA_PAGES\.includes\(key\) && \(\s*<SivaSection key=\{workspace\.id\} page=\{key\}/, `${page} is drawn`);   // tests/sivaPage.test.mjs
+    else if (STAFF_PAGES.includes(page)) assert.match(app, /\{STAFF_PAGES\.includes\(key\) && <StaffSection key=\{workspace\.id\}/, `${page} is drawn`);   // tests/staffPage.test.mjs
     else assert.ok(app.includes(`key === "${page}"`) || JSON.parse(messages).includes(page), `${page} is drawn`);
   }
   assert.match(app, /if \(!rest\.length\) return \{ key: "today"/, "/app opens Home");
