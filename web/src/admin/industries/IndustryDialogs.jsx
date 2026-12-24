@@ -15,10 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { callOwnerFunction } from "../../wizard/api";
 import { friendlyError } from "../adminOps.jsx";
-import { launchChoices, launchWords, safetyCount, safetyWords } from "./industries.js";
-
-const REASON_MIN = 10, REASON_MAX = 500;
-const reasonProblem = (r) => (r.trim().length < REASON_MIN || r.trim().length > REASON_MAX ? `Give a reason of ${REASON_MIN} to ${REASON_MAX} characters.` : "");
+import { REASON_MAX, launchChoices, launchWords, reasonProblem, safetyCount, safetyWords } from "./industries.js";
 
 export function NewIndustryDialog({ industries, onClose, onCreated }) {
   const [f, setF] = useState({ name: "", description: "", copyFromId: "" });

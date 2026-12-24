@@ -37,6 +37,7 @@ dropmade() { local o rec=${MADE[$1]:-}
   fi
   unset "MADE[$1]"; }
 trap 'rc=$?; for d in "${!MADE[@]}"; do dropmade "$d" || rc=1; done; exit $rc' EXIT
+export ZLIVE_PENDING="${ZLIVE_PENDING-zella_payment_stop_call_attempts}"   # found by this suite, 23 Dec 2026; empty: production as it is
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate zella_payment_stop
 o=$(dboid "$DB"); [[ "$o" =~ ^[0-9]+$ ]] && MADE[$DB]=$o || { echo "FAIL $DB was built but its OID could not be read; drop it by this exact name"; exit 1; }
 F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_payment_stop_writes_rollback.sql"

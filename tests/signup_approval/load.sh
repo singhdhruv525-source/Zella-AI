@@ -18,9 +18,7 @@ W=$(mktemp -d); trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d po
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
-for f in zella_renewal_checkout zella_autopay_consent zella_self_signup zella_signup_checkout zella_signup_checklist zella_signup_approval; do
-  "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL apply $f"; exit 1; }
-done
+# production now has the file (sql/MANIFEST), so nothing is applied: what production does today is measured
 IND=$(q "select id from public.industries where slug = 'plumbing'")
 N=$((APPS + 1)); OWNER=30ad0000-0000-0000-0000-0000000000aa
 uid() { echo "31ad0000-0000-0000-0000-$(printf '%012d' "$1")"; }; biz() { echo "32ad0000-0000-0000-0000-$(printf '%012d' "$1")"; }
@@ -66,7 +64,7 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 cat "$W"/u*.out "$W"/c*.out > "$W/all.out"
 dl=$(grep -ci deadlock "$W/all.out"); [ "$dl" = 0 ] && ok "no deadlock" || bad "$dl deadlocks"
 errs=$(grep -E 'ERROR:' "$W/all.out" | sed -E 's/^.*ERROR: +([A-Z_]+).*/\1/' | sort | uniq -c | tr '\n' ' ')
-[ -z "$errs" ] && ok "every call succeeded" || { odd=$(grep -E 'ERROR:' "$W/all.out" | grep -vE 'ERROR: +[A-Z_]{4,}' | head -3); [ -z "$odd" ] && ok "refusals all have a clear code: $errs" || bad "unclear errors: $odd"; }
+[ -z "$errs" ] && ok "every call succeeded" || { odd=$(grep -E 'ERROR:' "$W/all.out" | grep -vE 'ERROR: +([A-Z_]{4,}|current transaction is aborted)' | head -3); [ -z "$odd" ] && ok "refusals all have a clear code: $errs" || bad "unclear errors: $odd"; }
 want=$(python3 -c "n=$APPS; print(len([i for i in range(1,n+1) if i%3==1]), len([i for i in range(1,n+1) if i%3==2]), len([i for i in range(1,n+1) if i%3==0]))")
 read -r WA WC WD <<< "$want"
 r=$(q "select count(*) filter (where status = 'approved') || ' ' || count(*) filter (where status = 'changes_requested') || ' ' || count(*) filter (where status = 'declined') from public.signup_applications where id <> '$LAST'")

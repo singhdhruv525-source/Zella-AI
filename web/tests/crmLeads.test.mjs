@@ -5,12 +5,12 @@ import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
 const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
 
-// The approved Leads design (owner, 12 Dec 2026): number cards, quick tabs, then a table like the big CRMs.
-test("Leads opens on the table, with the board one click away", () => {
-  assert.match(src, /useState\("list"\)/);
-  assert.match(src, /\[\["list", "List"\], \["pipeline", "Board"\]\]/);
+// The leads as a table (owner, 12 Dec 2026): number cards, quick tabs, then a table like the big CRMs. The steps are the page's own view
+// (D-371, clientsHub.test.mjs).
+test("rows show tinted initials, and never a phone number", () => {
+  assert.match(src, /ba-avatar sm \$\{avatarHue\(name\)\}/);
+  assert.doesNotMatch(src.slice(src.indexOf("export function LeadsPage"), src.indexOf("function LeadPanel")), /formatPhone/);
 });
-
 test("four number cards come from the server's own counts, never made up", () => {
   for (const label of ["New", "In progress", "Overdue", "Converted"]) assert.match(src, new RegExp(`label: "${label}"`));
   assert.match(src, /columnCount\("new"\)/);
@@ -30,8 +30,8 @@ test("number card tiles have a tone for each meaning", () => {
 });
 
 test("each row has one action (call, or email when there is no phone) that does not open the panel", () => {
-  assert.match(src, /href=\{`tel:\$\{p\.phone\}`\}/);
-  assert.match(src, /href=\{`mailto:\$\{p\.email\}`\}/);
+  assert.match(src, /<ContactLink channel="call" id=\{p\.id\} to=\{p\.phone\}/);
+  assert.match(src, /<ContactLink channel="email" id=\{p\.id\} to=\{p\.email\}/);
   assert.match(src, /onClick=\{\(e\) => e\.stopPropagation\(\)\}/);
 });
 
@@ -41,17 +41,9 @@ test("empty values follow the writing rules", () => {
   assert.doesNotMatch(src, /Not yet<\/span>/);
 });
 
-test("lead cards and rows show tinted initials", () => {
-  assert.match(src, /ba-avatar sm \$\{avatarHue\(name\)\}/);
-});
-
 test("a loading list shows the Zella Voice loader, not the word Loading", () => {
   assert.match(src, /<ZellaLoader \/>/);
   assert.doesNotMatch(src, /<p className="ba-muted">Loading…<\/p>/);
-});
-
-test("an empty board column says whether filters are hiding leads", () => {
-  assert.match(src, /filtered \? "None match" : "No leads here yet"/);
 });
 
 test("on a phone the lead table folds its details under the name instead of scrolling", () => {
@@ -62,10 +54,6 @@ test("on a phone the lead table folds its details under the name instead of scro
 test("on a phone the row action is a 44px icon button with its name kept for screen readers", () => {
   assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
   assert.match(src, /aria-label=\{`Call \$\{name\}`\}/);
-});
-
-test("board cards say Not planned instead of leaving the follow up blank", () => {
-  assert.doesNotMatch(src, /formatDay\(p\.next_follow_up_at, tz\)\}<\/span> : <span \/>\}/);
 });
 
 test("no matches tells people to change the filters", () => {
@@ -79,11 +67,6 @@ test("Enter on a row's Call or Email link does not also open the row", () => {
 
 test("with filters on, the Overdue card says it counts every lead (the server's overdue_total is unfiltered)", () => {
   assert.match(src, /filtered \? "Across all leads" : overdueCount \? "Follow up now" : "Nothing late"/);
-});
-
-test("a long email or phone line is cut with an ellipsis and its full value kept in a tip, so phones never scroll", () => {
-  assert.match(src, /<small className="ba-cell-truncate" title=\{p\.phone \? formatPhone\(p\.phone\) : p\.email \?\? ""\}>/);
-  assert.match(css, /\.ba-lead-table \.ba-cell-truncate \{[^}]*text-overflow: ellipsis/);
 });
 
 test("a missing follow up time reads Not planned, since Not set is kept for settings", () => {
@@ -105,15 +88,13 @@ test("the lead's name is a real button that opens it; the row is not a fake cont
   assert.match(src, /<tr key=\{p\.id\} onClick=\{\(\) => setOpenId\(p\.id\)\}[ >]/);
 });
 
-test("on a phone the List and Board switch is a 44px target", () => {
-  assert.match(css, /\.ba-lead-head \.ba-segment button \{ min-height: var\(--zella-tap-min\); \}/);
-});
-
 test("a row's Call and Email respect the lead's opt outs, and a lead who opted out of both says so", () => {
   assert.match(src, /const canCall = Boolean\(p\.phone\) && !p\.do_not_contact && !p\.do_not_call;/);
   assert.match(src, /const canEmail = Boolean\(p\.email\) && !p\.do_not_contact && !p\.do_not_email;/);
-  assert.match(src, /\{canCall\n\s+\? <a className="ba-btn sm" href=\{`tel:/);
-  assert.match(src, /: p\.do_not_contact \|\| p\.do_not_call \|\| p\.do_not_email \? <span className="ba-muted">Opted out<\/span> : null\}/);
+  // one button: the way that works; when none does it is greyed out and says why (owner, 24 Dec 2026). The consent record is the shared link's to ask
+  assert.match(src, /const by = canCall \? "call" : canEmail \? "email" : p\.phone \? "call" : p\.email \? "email" : null;/);
+  assert.match(src, /\{by === "call" && <ContactLink channel="call" id=\{p\.id\} to=\{p\.phone\} never=\{p\.do_not_contact\}/);
+  assert.match(src, /\{by === "email" && <ContactLink channel="email" id=\{p\.id\} to=\{p\.email\} never=\{p\.do_not_contact\}/);
 });
 
 test("on a phone an assigned lead never reads Unassigned while the team list loads or fails", () => {
@@ -131,16 +112,14 @@ test("Leads switch to the phone layout at the same width as the phone navigation
 test("overdue follow ups are flagged in the danger colour (red), and phone targets use the shared tap size token", () => {
   const src = readFileSync(new URL("../src/BusinessLeads.jsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("../src/BusinessApp.css", import.meta.url), "utf8");
-  assert.equal((src.match(/<span className="ba-flag danger"><Icon name="schedule" size="sm" \/>/g) ?? []).length, 3);
+  assert.equal((src.match(/<span className="ba-flag danger"><Icon name="schedule" size="sm" \/>/g) ?? []).length, 2);
   assert.doesNotMatch(src, /<span className="ba-flag"><Icon name="schedule"/);
   assert.match(css, /\.ba-flag\.danger \{ color: var\(--ba-danger\); \}/);
-  assert.match(css, /\.ba-lead-head \.ba-segment button \{ min-height: var\(--zella-tap-min\); \}/);
   assert.match(css, /\.ba-lead-table \.col-actions \.ba-btn \{ min-width: var\(--zella-tap-min\); min-height: var\(--zella-tap-min\);/);
 });
 
-test("the lead panel offers no Call link for a lead who opted out of calls or of all contact", () => {
-  assert.match(src, /const panelCanCall = Boolean\(person\.phone\) && !person\.do_not_contact && !person\.do_not_call;/);
-  assert.match(src, /\{panelCanCall\n\s+\? <a className="ba-btn sm" href=\{`tel:\$\{person\.phone\}`\}><Icon name="call" size="sm" \/>\{formatPhone\(person\.phone\)\}<\/a>\n\s+: person\.phone && <span className="ba-muted">\{formatPhone\(person\.phone\)\}, opted out of calls<\/span>\}/);
+test("the lead panel's Call is the shared link, greyed out for a lead who opted out of calls or of all contact", () => {
+  assert.match(src, /<ContactLink channel="call" id=\{person\.id\} to=\{person\.phone\} never=\{person\.do_not_contact\} className="ba-btn sm"><Icon name="call" size="sm" \/>\{formatPhone\(person\.phone\)\}<\/ContactLink>/);
 });
 
 test("on a phone the folded follow up line keeps the time, so two follow ups on one day differ", () => {

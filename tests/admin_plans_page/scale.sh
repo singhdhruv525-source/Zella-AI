@@ -11,7 +11,7 @@ DB=${ZT_DB:-zella_plansbe}_scale
 "$REPO/tests/lib/build_live.sh" $DB || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
 q() { "${P[@]}" -c "$1"; }
-"${P[@]}" -f "$REPO/sql/zella_admin_plans_page.sql" > /dev/null 2>&1 || { echo "FAIL zella_admin_plans_page"; exit 1; }
+# production now has the file (sql/MANIFEST), so nothing is applied: what production does today is measured
 A=d6000000-0000-0000-0000-000000000001
 q "insert into auth.users (id, email, invited_at) values ('$A','o@scale.test',now())" > /dev/null
 q "insert into public.platform_admins (user_id, role) values ('$A','zella_owner')" > /dev/null

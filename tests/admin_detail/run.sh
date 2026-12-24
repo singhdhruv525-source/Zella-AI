@@ -7,6 +7,7 @@
 #   - routingFrom (detail.ts) gives what zella_admin_routing_get gives an admin for the same rules;
 #   - usageSummary over the current period's balances (reserve included) equals zella_billing_overview's numbers for a billing.view admin.
 set -uo pipefail
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zle_admin_detail_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1

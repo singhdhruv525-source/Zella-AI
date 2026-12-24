@@ -9,6 +9,7 @@
 #   ZTI_FILES="sql/a.sql sql/b.sql"          built files applied first, in this order, to show what they close (default
 #                                            none: production as it is)
 set -uo pipefail
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTI_DB:-zti_proof_$$}   # one database per run, so two runs never share or drop each other's
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
@@ -22,6 +23,7 @@ exec {run_lock}> "$LOCKS/$DB.run.lock" && flock "$run_lock" || { echo "FAIL coul
 [[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ ]] \
   && { echo "FAIL ZTI_DB $DB is a template of other tests; choose another name"; exit 1; }
 trap 'psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
+export ZLIVE_PENDING="${ZLIVE_PENDING-zella_tenant_late_links}"   # the links found without their business's key, 23 Dec 2026; empty: production as it is
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 for f in ${ZTI_FILES:-}; do
   psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB" -f "$(cd "$REPO" && realpath "$f")" > /dev/null || { echo "FAIL apply $f"; exit 1; }

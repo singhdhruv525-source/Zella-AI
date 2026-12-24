@@ -8,6 +8,7 @@
 # both ways; rollback exact (production's fingerprint), twice, keeping every member.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Nothing is emailed. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_staffjoined}
+. "$REPO/tests/lib/own_state.sh" zella_staff_joined_owners   # applied: production just before this file, then production now
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_staff_joined_owners.sql"; RB="$REPO/sql/rollback/zella_staff_joined_owners_rollback.sql"
 LIVE_V2=205dcae8f464882c9d41c3b21ac027aa   # production's zella_accept_staff_invitations_v2 since zella_invitation_keeps_role was applied (23 Dec 2026)
@@ -39,6 +40,7 @@ told() { # the staff_joined notices, as "who:count" for each person told, in a f
 clear() { q "delete from public.staff_notifications where kind = 'staff_joined'" > /dev/null; }
 leak() { q "select count(*) from public.staff_notifications where kind = 'staff_joined' and business_id <> '$A'"; }
 
+if ! zown_now; then   # production now has the file: nothing is applied there
 [ "$(md)" = "$LIVE_V2" ] && ok "before: production's acceptance function" || bad "before: not production's version ($(md))"
 p=$(invite "${U}3" staff); accept "$p"
 [ "$(member "$p")/$(told)" = "1/ADMIN:1" ] && ok "before: an admin's invitation tells the Zella Voice admin, not the owners (the defect)" || bad "before: $(member "$p")/$(told)"
@@ -49,6 +51,7 @@ clear
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" != "$LIVE_V2" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 NEW=$(md)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$NEW" ] && ok "applies again with no change" || bad "second apply"
+fi
 
 p=$(invite "${U}3" staff); accept "$p"
 [ "$(member "$p")/$(told)/$(leak)" = "1/O1:1/0" ] \
@@ -125,6 +128,7 @@ p=$(invite "${U}3" staff); accept "$p"
   && ok "the words are unchanged" || bad "words"
 clear
 
+if ! zown_now; then   # production now has the file: nothing is applied there
 # drift: a different acceptance function stops the file and the rollback, changing nothing
 q "alter function public.zella_accept_staff_invitations_v2() set work_mem = '64kB'" > /dev/null; D=$(md)
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(md)" = "$D" ] && ok "rollback refuses a function it didn't install" || bad "rollback drift"
@@ -136,6 +140,7 @@ K=$(q "select count(*) from public.business_members where business_id = '$A' and
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(md)" = "$LIVE_V2" ] && ok "rollback again changes nothing" || bad "second rollback"
 [ "$(q "select count(*) from public.business_members where business_id = '$A' and status = 'active'")" = "$K" ] && ok "rollback keeps every member" || bad "members kept"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$NEW" ] && ok "applies again after the rollback" || bad "reapply"
+fi
 
 finish
 r=$?; "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1; exit $r

@@ -237,7 +237,7 @@ grep -qE '^ok \| [0-9]+ passed \| 0 failed' <<< "$FOUT" && ok "the worker flow w
 eq "$(q "select coalesce(string_agg(p.oid::regprocedure::text, ', '), 'none') from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and p.prosrc like '%''iterations''%'")" none "no live function builds a body with iterations"
 eq "$(q "select count(*) from public.billing_outbox where body::text like '%iterations%'")" 0 "and no command has it"
 [ "$(q "select count(*) from public.billing_outbox where path like '/v1/subscription_schedules/%' and body ? 'phases'")" -gt 5 ] && ok "(the commands checked include every schedule above)" || bad "no schedule commands"
-if [ "${BEFORE:-0}" != 1 ]; then
+if [ "${BEFORE:-0}" != 1 ] && ! zown_now; then   # (a rollback is never run on production now: later files changed the same functions)
   out=$("${P[@]}" -d "$DB" -f "$ZF_REPO/sql/rollback/${M}_rollback.sql" 2>&1); [[ "$out" == *ROLLBACK_IN_USE* ]] && ok "the rollback refuses once a schedule or an all-in total was made with it" || bad "rollback in use: $(grep -m1 ERROR <<< "$out")"
 fi
 echo "$fails failed"; [ "$fails" = 0 ]

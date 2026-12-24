@@ -1,0 +1,4 @@
+# Who may be called, texted or emailed (NN-8): every Call, Text and Email link in the web app asks it, and shows nothing without an answer, so this
+# goes before the web app.
+sql: sql/zella_contact_choices.sql
+after: zella_clients

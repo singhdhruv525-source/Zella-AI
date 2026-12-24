@@ -65,7 +65,7 @@ function initialState(scenario) {
         { name: "Jordan Lee", title: "Stylist", email: "jordan@maplestreet.example.test", phone: null },
         { name: "Alex Kim", title: "Stylist", email: null, phone: "+15550104455" }] } },
       receptionist_phone: { status: "to_review", note: null, admin_note: null, data: {
-        name: "Ava", greeting: "Thanks for calling Maple Street Salon, this is Ava. How can I help?", language: "en-US", voice_id: null,
+        name: "Mia", greeting: "Thanks for calling Maple Street Salon, this is Mia. How can I help?", language: "en-US", voice_id: null,
         transfer_to: { type: "owner", name: "", phone: "" }, fallback_number: "+15550102040",
         phone_setup: { mode: "call_forwarding", forward_from: "+15550102040", area_code: "" },
         numbers: [{ e164: "+15550109999", status: "active" }] } },

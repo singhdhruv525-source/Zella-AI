@@ -24,10 +24,14 @@ select ('e1000000-0000-0000-0000-00000000000' || n)::uuid, 'Test Connections ' |
   from generate_series(1, 8) n;
 insert into public.business_members (business_id, user_id, role, status)
   values ('e1000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-0000000000c4', 'owner', 'active') on conflict do nothing;
+begin;   -- in one step: a live business is never without a receptionist with a fallback number
 delete from public.ai_agents where business_id::text like 'e1000000%';
 insert into public.ai_agents (business_id, name, agent_type, status, is_default)
 select b.id, 'Receptionist', 'receptionist', case when b.id::text like '%3' then 'paused' else 'active' end, true
   from public.businesses b where b.id::text like 'e1000000%';
+insert into public.ai_agent_configs (agent_id, business_id, escalation_rules)
+select id, business_id, '{"fallback_number": "+12125550186"}' from public.ai_agents where business_id::text like 'e1000000%';
+commit;
 insert into public.business_phone_numbers (business_id, e164, vapi_phone_number_id, status) values
   ('e1000000-0000-0000-0000-000000000001', '+15550100001', 'test-vapi-1', 'active'),
   ('e1000000-0000-0000-0000-000000000002', '+15550100002', null, 'active'),

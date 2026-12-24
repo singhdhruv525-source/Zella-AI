@@ -440,8 +440,7 @@
 .owner-button-primary:disabled,
 .ba-btn.primary:disabled,
 .zs-btn.primary:disabled,
-.cp-button:disabled,
-.bp-primary:disabled {
+.cp-button:disabled {
   background: var(--zella-subtle);
   color: var(--zella-text-faint);
   border: 1px solid var(--zella-border);
@@ -1043,7 +1042,7 @@
 @keyframes zella-sheet { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
 
 /* Wide tables scroll sideways inside their box; the box takes keyboard focus so it can be scrolled without a mouse. */
-:is(.owner-table-wrap, .zs-table-wrap, .ba-table-wrap, .sc-table-wrap, .ba-tg):focus-visible {
+:is(.owner-table-wrap, .zs-table-wrap, .ba-table-wrap, .sc-table-wrap):focus-visible {
   outline: 2px solid var(--zella-primary);
   outline-offset: 2px;
 }
@@ -1387,6 +1386,6 @@ html:root:has(.ba-root) .ba-menu-label { letter-spacing: 0; text-transform: none
 /* The kit's switch and a link button keep their drawn size, with a touch area of at least 44px around them (UX-19,
    --zella-tap-min), in the setup wizard and on the plan step (CodeAnt on #848: the wizard's phone rule exempts them from
    its 44px height, and the plan step's free trial switch had none) */
-/* .zv-hours: the day picker outside the wizard (signup Teach Ava hours, CodeAnt on PR 940) */
+/* .zv-hours: the day picker outside the wizard (signup teach step hours, CodeAnt on PR 940) */
 :is(.wiz, .ps, .zv-hours) :is([data-slot="switch"], [data-slot="button"][data-variant="link"]) { position: relative; }
 :is(.wiz, .ps, .zv-hours) :is([data-slot="switch"], [data-slot="button"][data-variant="link"])::after { content: ""; position: absolute; top: 50%; left: 50%; width: 100%; height: 100%; min-width: var(--zella-tap-min); min-height: var(--zella-tap-min); transform: translate(-50%, -50%); }

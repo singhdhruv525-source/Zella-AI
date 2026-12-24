@@ -225,9 +225,9 @@ test("the applicant: the changes asked with where to fix each, then Send back fo
   assert.match(app, /<SignupChecklist \{\.\.\.props\} \/>/);
 });
 
-test("the applicant: approved says Ava is getting ready; declined gives the reason and the refund", () => {
+test("the applicant: approved says the receptionist is getting ready; declined gives the reason and the refund", () => {
   assert.equal(waitingState({ application: null, decided: { status: "approved" } }), "approved");
-  assert.match(waiting, /title="Ava is getting ready"/);
+  assert.match(waiting, /title=\{`\$\{RECEPTIONIST\} is getting ready`\}/);
   assert.match(waiting, /data\.decided\?\.reason/);
   assert.match(waiting, /refundStatusWords\(data\.decided\.refund\)/);
   assert.match(refundStatusWords({ state: "sending", amount_minor: 88600 }), /full refund of \$886 has started, the setup fee included/);

@@ -317,6 +317,8 @@ test("history rows: what, when in the location's zone, who and why", () => {
   const r = historyRow({ at: "2026-12-01T21:20:00Z", action: "location.setting_changed", by_name: "Sam Okafor", by: "platform", reason: "Owner asked by phone", after: { key: "transfers" } }, "America/Chicago", "CT");
   assert.deepEqual(r, { title: "Changed a setting for one location: transfers", meta: "Dec 1, 3:20 PM CT. Sam Okafor, Zella Voice team. Reason: Owner asked by phone." });
   assert.equal(historyRow({ at: "2026-12-01T21:20:00Z", action: "location.resumed", by: "schedule" }, "America/New_York", "").meta, "Dec 1, 4:20 PM. On its scheduled date.");
+  // a business gets our people's changes without a person or a side (D-363)
+  assert.equal(historyRow({ at: "2026-12-01T21:20:00Z", action: "location.resumed", by_name: "Zella Voice", by_user: null, by: null }, "America/New_York", "").meta, "Dec 1, 4:20 PM. Zella Voice.");
 });
 
 test("why a booking can't move, and the close flow's tiles", () => {

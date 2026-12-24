@@ -18,9 +18,11 @@ html.pn-phone {
   --pn-bar-bg: var(--zella-sidebar);
   --pn-sheet-bg: var(--zella-card);
   overscroll-behavior-y: contain;             /* our pull to refresh, not the browser's */
+  /* what the keyboard or a link brings into view stops above the bar, the strip and the sticky action */
+  scroll-padding-bottom: calc(var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h) + var(--pn-action-h) + 8px);
 }
 html.pn-phone:root { --pn-mark: var(--zella-nav-marker); }   /* coral, the selected mark (D-283) */
-html.pn-phone.pn-has-strip { --pn-strip-h: 52px; }
+html.pn-phone.pn-has-strip { --pn-strip-h: 56px; }
 html.pn-phone.pn-has-action { --pn-action-h: 60px; }
 html.pn-phone.pn-has-action [data-pn-page-action] { display: none; }
 
@@ -70,6 +72,11 @@ html:root .pn-top { background: color-mix(in srgb, var(--zella-bg) 92%, transpar
 .pn-iconbtn:active { background: var(--zella-nav-hover); }
 /* the bells keep their own popovers; on a phone their buttons get the full 44px target */
 html.pn-phone .pn-top :is(.owner-icon-button, .ba-btn.icon) { min-width: 44px; min-height: 44px; }
+
+/* What must stay in reach at the bottom of a long page (Messages: the reply box) sits above the bar and the strip, never
+   under them; without them (a tablet, or the keyboard open) at the window's own bottom */
+@media (max-width: 1023px) { .pn-pin { position: sticky; bottom: 0; z-index: 2; max-height: 60dvh; overflow-y: auto; } }
+html.pn-phone:not(.pn-kb) .pn-pin { bottom: calc(var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h) + 4px); box-shadow: 0 64px 0 var(--zella-card); }   /* nothing shows between it and the bar */
 
 /* ---------- Bottom stack: sticky action, live strip, tab bar ---------- */
 .pn-bottom {
@@ -389,7 +396,6 @@ html.pn-phone .pn-top .owner-bell-count { top: 4px; right: 2px; }
 html.pn-phone .st-layout { grid-template-columns: minmax(0, 1fr); }
 html.pn-phone :is(.st-layout, .ba-content, .owner-content) > section:has(> .pn-list) { min-width: 0; }
 html.pn-phone .pn-list { max-width: 100%; }
-html.pn-phone .ba-root[data-pn-action] .cal-toolbar > .ba-btn.primary { display: none; }
 .pn-item .pn-meta.wide { max-width: 150px; }   /* a date and a time (callbacks) */
 /* a count that couldn't be read ("!") or may be out of date: quiet grey, never a confident red number */
 .pn-count.failed { background: var(--zella-text-secondary); }

@@ -2,6 +2,7 @@
 // payment needed"; any other message_only skip keeps today's words (UX-1, AUT-4, NN-11).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { rowWords } from "../src/calls/todo.js";
 import { readFileSync } from "node:fs";
 import { NOT_SENT, PAYMENT_PAUSED, PAYMENT_STOP_NOT_INSTALLED, loadPaymentStop, pausedForPayment, paymentStopStatus } from "../src/paymentStop.js";
 
@@ -34,27 +35,25 @@ test("otherwise today's words stay", () => {
 });
 
 test("the follow-up and callback screens use it", () => {
-  const profile = readFileSync(new URL("../src/BusinessProfile.jsx", import.meta.url), "utf8");
+  const profile = readFileSync(new URL("../src/clients/ComingUp.jsx", import.meta.url), "utf8");
   const callbacks = readFileSync(new URL("../src/BusinessCallbacks.jsx", import.meta.url), "utf8");
   // the profile's follow up words live in followUps.js since CodeAnt's nitpicks on #682; the profile loads the state
   const followUps = readFileSync(new URL("../src/followUps.js", import.meta.url), "utf8");
   assert.match(followUps, /if \(pausedForPayment\(f, stop\)\) return PAYMENT_PAUSED;/);
-  assert.match(profile, /followLabel\(e\.follow, data\.stop\)/);
+  assert.match(profile, /followLabel\(f, stop\)/);
   assert.match(profile, /zella_payment_stop_state/);
-  assert.match(callbacks, /paymentStopStatus\(c, data\.stop\)\?\.\[0\]/);   // the phone row
   assert.match(callbacks, /paymentStopStatus\(cb, stop\)/);   // the detail pill (paused, or Not sent when unknown)
 });
 
-test("the phone callback queue shows the same label as the desktop table", () => {
-  // CodeAnt #682: the phone rows were drawn without the pause label (UX-1, UX-14: status always has a word)
-  const callbacks = readFileSync(new URL("../src/BusinessCallbacks.jsx", import.meta.url), "utf8");
-  const phone = callbacks.slice(callbacks.indexOf('<ul className="pn-list pn-swipes">'), callbacks.indexOf('<section className="ba-panel">'));
-  assert.ok(phone.length > 0, "the phone branch is there");
-  // the same words as the desktop pill, from paymentStopStatus: "Paused: plan payment needed", or "Not sent" when the
-  // state couldn't be read (CodeAnt nitpick on #682, BusinessCallbacks.jsx:283)
-  assert.match(phone, /const stopWord = paymentStopStatus\(c, data\.stop\)\?\.\[0\];/);
-  assert.match(phone, /\{stopWord && <small>\{stopWord\}<\/small>\}/, "its own line, so it isn't cut off");
-  assert.match(phone, /\{!stopWord && <span className=\{`pn-meta wide/);
+test("the To do list and the open call show the same label as the callback's own pop up", () => {
+  // CodeAnt #682: a row was once drawn without the pause label (UX-1, UX-14: status always has a word). The words come from
+  // paymentStopStatus: "Paused: plan payment needed", or "Not sent" when the state couldn't be read
+  const list = readFileSync(new URL("../src/calls/TodoList.jsx", import.meta.url), "utf8"), view = readFileSync(new URL("../src/calls/CallView.jsx", import.meta.url), "utf8");
+  assert.match(list, /stopWords: row\.kind === "callback" \? paymentStopStatus\(row\.item, todo\.stop\) : null/);
+  assert.match(view, /paymentStopStatus\(own, stop\) \?\? CB_STATUS/, "the callback that is open");
+  assert.match(view, /paymentStopStatus\(cb, stop\) \?\? CB_STATUS/, "its line on the call");
+  const row = { kind: "callback", item: { status: "completed", attempts: 0, summary: "Asked about prices" }, at: 0, more: 0 };
+  assert.equal(rowWords(row, { receptionist: "Nora", tz: "UTC", stopWords: [PAYMENT_PAUSED, "warning"], now: 1 }).badge, PAYMENT_PAUSED);
 });
 
 // CodeAnt design review on #682 (coordinator's wording A, 9 Dec 2026): a failed read of the state is kept apart from a
@@ -64,7 +63,7 @@ test("the phone callback queue shows the same label as the desktop table", () =>
 // detail never also says the AI receptionist will call or that Zella Voice retries it
 test("a callback paused for payment never says the AI receptionist will call", () => {
   const callbacks = readFileSync(new URL("../src/BusinessCallbacks.jsx", import.meta.url), "utf8");
-  const detail = callbacks.slice(callbacks.indexOf("function CallbackDetail("), callbacks.indexOf("export function CallbacksPage("));
+  const detail = callbacks.slice(callbacks.indexOf("function CallbackDetail("));
   assert.match(detail, /const paused = pausedForPayment\(cb, stop\);/);
   assert.match(detail, /\{!paused && cb\.status === "retry_scheduled" && <Pill tone="info">Zella Voice retries/);
   assert.match(detail, /\{!paused && cb\.auto_call && !closed && <Pill tone="info">Your AI receptionist will call<\/Pill>\}/);
@@ -98,5 +97,4 @@ test("with the state unknown a message_only skip reads Not sent, never Done", ()
   const callbacks = readFileSync(new URL("../src/BusinessCallbacks.jsx", import.meta.url), "utf8");
   assert.doesNotMatch(callbacks, /pausedForPayment\((cb|c), (stop|data\.stop)\) \? \[PAYMENT_PAUSED, "warning"\]/, "the callback pills use paymentStopStatus");
   assert.match(callbacks, /paymentStopStatus\(cb, stop\) \?\? CB_STATUS/);
-  assert.match(callbacks, /paymentStopStatus\(c, data\.stop\) \?\? CB_STATUS/);
 });

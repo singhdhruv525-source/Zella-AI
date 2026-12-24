@@ -85,11 +85,13 @@ for (const [k, ind] of list.entries()) {
   check(ind.slug, "B", "no FAQ: nothing invented", r.status === 200 && /no_information|no approved information/i.test(r.text), r.text);
 
   // booking
+  const asked = Date.now();
   r = await tool(`call-${ids.A}`, "check_availability", { days: 3 });
   const slots = r.out?.times ?? r.out?.slots ?? [];   // voice-rules hands the times to the assistant as "times"
   if (bookable) {
-    check(ind.slug, "A", "times are offered, none inside the 2 hours' notice", slots.length > 0 && slots.every((s) => new Date(s.start) >= new Date(Date.now() + 2 * 3600e3 - 60e3)), r.text);
-    const b = await tool(`call-${ids.A}`, "book_appointment", { start: slots[0]?.start, first_name: "Test", last_name: "Caller", phone: `+15125559${String(k).padStart(3, "0")}`, title: "Visit", confirmed: true });
+    check(ind.slug, "A", "times are offered, none inside the 2 hours' notice", slots.length > 0 && slots.every((s) => new Date(s.start) >= new Date(asked + 2 * 3600e3)), r.text);
+    // the second time: the first can come inside the notice between the offer and the booking, and is then rightly refused
+    const b = await tool(`call-${ids.A}`, "book_appointment", { start: (slots[1] ?? slots[0])?.start, first_name: "Test", last_name: "Caller", phone: `+15125559${String(k).padStart(3, "0")}`, title: "Visit", confirmed: true });
     check(ind.slug, "A", "an offered time books (booked or requested, never invented)", /"status":"(booked|requested)"|booked|requested/.test(b.text) && !/error/i.test(b.out?.status ?? ""), b.text);
   } else {
     check(ind.slug, "A", "the industry takes no bookings: refused", /not_available/.test(r.text), r.text);

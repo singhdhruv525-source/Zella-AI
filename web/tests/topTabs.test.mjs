@@ -154,17 +154,11 @@ test("the price list: a tab of the Plans and offers page, every plan side by sid
   assert.match(s, /onClick=\{\(\) => onTab\("price"\)\} aria-label=\{`See \$\{c\.name\} in the price list`\}/);
 });
 
-test("Settings: the workspace keeps its tabs layout and the business app its tree; the admin uses the kit side menu", () => {
-  const w = src("settings/SettingsWorkspace.jsx");
-  assert.match(w, /layout = "tree"/);
-  assert.match(w, /if \(layout === "tabs"\) \{/);
-  assert.match(w, /idPrefix: "zs-cat"/);
-  assert.match(w, /<PillNav label=\{`\$\{cat\.label\} pages`\} className="zt-sub"/);
-  assert.match(w, /actions=\{\[\{ key: "search", node: searchBox \}\]\}/, "the search stays, in the header");
-  // the admin's Settings is the owner's UI Kit settings page now (owner, 20 Dec 2026): a side menu, not tabs
+test("Settings: the admin uses the kit side menu, the business app tabs across the top and no menu beside them (D-385)", () => {
   assert.doesNotMatch(src("SettingsPage.jsx"), /SettingsWorkspace|layout="tabs"/);
   assert.match(src("SettingsPage.jsx"), /<SettingsLayout active=\{active\} go=\{go\}/);
-  assert.doesNotMatch(src("BusinessSettings.jsx"), /layout="tabs"/, "the CRM is out of scope");
+  assert.doesNotMatch(src("settings/crm/SettingsHub.jsx"), /SettingsLayout|<nav|<aside/);
+  assert.match(src("settings/crm/SettingsHub.jsx"), /<TabsList variant="line"/);
 });
 
 test("the screens that already had top tabs use the same pills", () => {
