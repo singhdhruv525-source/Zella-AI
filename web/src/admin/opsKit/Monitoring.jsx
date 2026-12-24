@@ -125,7 +125,7 @@ export function FailedEventsPanel({ onOpenBusiness, canRetry = false }) {
             sub={<>
               {e.business_name
                 ? <Button type="button" variant="link" className="tw:h-auto tw:p-0" onClick={() => onOpenBusiness(e.business_id)}>{e.business_name}</Button>
-                : "Unknown business"}
+                : e.business_id ? "Unknown business" : "No business"}
               {", "}{formatDateTime(e.received_at)}, {e.attempts} attempts
               {(e.error_category || e.error_message) && <span className="tw:block tw:text-[var(--zella-danger)]">{[e.error_category && humanize(e.error_category), e.error_message].filter(Boolean).join(": ")}</span>}
             </>}

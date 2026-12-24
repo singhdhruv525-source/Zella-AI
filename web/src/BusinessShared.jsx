@@ -197,6 +197,11 @@ export const friendly = (error) => {
   if (CODES[message.trim()]) return CODES[message.trim()];
   // an internal code no screen explains yet: say what happened and keep the code for support
   if (/^[A-Z][A-Z0-9_]{2,}$/.test(message.trim())) return `That didn't work. Try again, or contact Zella Voice support if it keeps happening. Reference: ${message.trim()}.`;
+  // the database's or the API's own technical sentence ("JSON object requested, multiple (or no) rows returned",
+  // "duplicate key value violates unique constraint") is never shown: plain words, the code kept for support (UX-1).
+  // Zella Voice's own refusals are codes ("NOT_ALLOWED", "BAD_FIELD:Name") or plain raises (P0001): those pass as before.
+  const code = String(error?.code ?? "");
+  if (/^(PGRST\d+|(?!P000)[0-9A-Z]{5})$/.test(code) && !/^[A-Z][A-Z0-9_]{2,}(:|$)/.test(message.trim())) return `That didn't work. Try again, or contact Zella Voice support if it keeps happening. Reference: ${code}.`;
   return message;
 };
 

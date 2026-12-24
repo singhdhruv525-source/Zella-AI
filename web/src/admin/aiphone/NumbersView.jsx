@@ -145,7 +145,7 @@ function NumberPanel({ row, ctx, manage, onBack, onAction }) {
       {s.word === "Not linked to voice" && manage && <div><button type="button" className="zp-btn" onClick={() => onAction({ kind: "link", row })}>Link to voice</button></div>}
       <IconRows>
         <IconRow icon="support_agent" label="Reaches" value={reaches} right={row.agent ? <Tag tone={row.agent.status === "active" ? "on" : ""}>{row.agent.status === "active" ? "On" : "Off"}</Tag> : <Tag tone="w">Missing</Tag>} />
-        <IconRow icon="verified_user" label="Carrier status" value="Carrier checks aren't built" right={<Tag>Unknown</Tag>} />
+        <IconRow icon="verified_user" label="Carrier status" value="Carrier checks aren't built" right={<Tag>Not available yet</Tag>} />
         <IconRow icon="sell" label="Label" value={row.label || <EmptyValue label="No label" />} />
       </IconRows>
       <Box title="History">

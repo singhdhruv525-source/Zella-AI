@@ -66,3 +66,40 @@ test("a count that couldn't be read is never sent as 0", () => {
   assert.equal(quality.match(/qualityCount\(/g)?.length, 5);
   assert.match(fn, /return res\.error \|\| typeof res\.count !== "number" \? null : res\.count;/);
 });
+
+// ---------- not in this plan, over the list's limit, and the database's own technical sentences ----------
+import vm from "node:vm";
+import { authErrorIs } from "../src/authCodes.js";
+import { answeredTile } from "../src/business/vitals.js";
+
+test("another meaning has its own words: not in this plan, no business, not available yet", () => {
+  const price = src("admin/priceList.js");
+  assert.match(price, /const NOT_IN_PLAN = "Not in this plan";/);
+  assert.equal(price.match(/return cell\(NOT_IN_PLAN\);/g)?.length, 2);
+  assert.doesNotMatch(price, /cell\("Not available"\)/);
+  // left as it is on purpose: under "Answered by the AI", "Over 100 calls" would read as the AI answering that many
+  assert.deepEqual(answeredTile({ data: { rows: new Array(100).fill({}), total: 240 } }), { label: "Answered by the AI", value: "Not available", note: "Over 100 calls, see AI and phone" });
+  assert.match(src("admin/opsKit/Monitoring.jsx"), /: e\.business_id \? "Unknown business" : "No business"\}/);
+  assert.match(src("admin/aiphone/NumbersView.jsx"), /value="Carrier checks aren't built" right=\{<Tag>Not available yet<\/Tag>\}/);
+  assert.match(src("settings/CallingUsagePanels.jsx"), /\["Used so far", a\.percent_used == null \? EMPTY : `\$\{a\.percent_used\}%`\]/);
+});
+
+test("the database's own technical sentence is never shown; Zella Voice's own refusals still are", () => {
+  const source = src("BusinessShared.jsx");
+  const start = source.indexOf("const NEEDS_UPDATE");
+  const end = source.indexOf("return message;\n};", start) + "return message;\n};".length;
+  const context = vm.createContext({ authErrorIs });
+  vm.runInContext(`${source.slice(start, end).replaceAll("export ", "")}; this.friendly = friendly;`, context);
+  const f = context.friendly;
+  const plain = /^That didn't work\. Try again, or contact Zella Voice support if it keeps happening\. Reference: /;
+  assert.match(f({ code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned" }), plain);
+  assert.equal(f({ code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned" }).endsWith("Reference: PGRST116."), true);
+  assert.match(f({ code: "23505", message: 'duplicate key value violates unique constraint "customers_pkey"' }), plain);
+  assert.match(f({ code: "42501", message: "new row violates row-level security policy" }), plain);
+  // a plain raise (P0001) is a sentence written for people, and a code with its detail keeps its own handling
+  assert.equal(f({ code: "P0001", message: "Pick a time in the future." }), "Pick a time in the future.");
+  assert.equal(f({ code: "22023", message: "BAD_FIELD:Name" }), "BAD_FIELD:Name");
+  assert.match(f({ code: "42501", message: "PAYMENT_REQUIRED" }), /^The Zella Voice plan payment failed/);
+  // no code at all (a message this app wrote): shown as written
+  assert.equal(f({ message: "Choose a customer first." }), "Choose a customer first.");
+});
