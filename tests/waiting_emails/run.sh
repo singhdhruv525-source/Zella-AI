@@ -17,6 +17,7 @@
 # named (AA21, AA27). Isolated server only (QA-1); fake businesses, people and numbers (SEC-4).
 #   ZWAIT_SCRATCH=<folder> tests/waiting_emails/run.sh       (template ZPG_TEMPLATE, default zwait_live)
 set -u
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zwait_live}
 # production now (deploy queue repair, 15 Dec 2026): most of these files are in production since; the pending files
 # before the first of them still pending come in deploy order (tests/lib/pending_until.sh). sql/zella_email_emergency_ack.sql
@@ -81,7 +82,7 @@ for M in "${FILES[@]}"; do echo "-- $M"
   # and changes nothing: only these, each named, so a missing prerequisite or other drift still fails)
   if in_production $M; then S_M=$(snapshot); apply $M; rc=$?
     case $M in zella_email_number_moves) superseded='public.zella_email_number_move_trg()';;
-      zella_support_access) superseded='public.zella_support_access_read(uuid,text,integer,integer)';; *) superseded='';; esac   # sql/zella_support_access_mask.sql changed it
+      zella_support_access) superseded='public.zella_support_access_list(uuid)';; *) superseded='';; esac   # sql/zella_support_access_admin_end.sql changed it
     { [ $rc = 0 ] || { [ -n "$superseded" ] && grep -qF "VERSION_MISMATCH: $superseded is not the version this file makes" <<< "$(apply_err $M)"; }; } \
       && [ "$(snapshot)" = "$S_M" ] && ok "in production: applying it again changes nothing" || bad "$M reapply: $(apply_err $M)"
   else apply_cycle $M; fi

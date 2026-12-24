@@ -7,6 +7,7 @@
 # later change; the read only pre-apply check. No model name is written here: an accepted value is read from the
 # function's own list at run time, as tests/model_defaults/run.sh does.
 set -uo pipefail
+export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${ZVML_DB:-zvoice_model_list}

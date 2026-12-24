@@ -101,12 +101,13 @@ got=$(q "select count(*) || ':' || bool_and(summary = 'First unknown caller' and
   from public.callbacks where business_id = '0a200000-0000-0000-0000-0000000000a1' and contact_number = '+15555550482'")
 [ "$got" = "2:true" ] && ok "an earlier-started unknown caller never rewrites a later unknown caller's callback" || bad "unknown race: $got"
 # today's production (the full sql/MANIFEST: this file applied on 7 Dec 2026, with its exact-text fix, then #725 and #727):
-# zella_message_customer and zella_resolve_duplicate are this file's; zella_ai_voice is #725's edit of this file's, whose
+# zella_message_customer is this file's; zella_resolve_duplicate is sql/zella_merge_keeps_opt_out.sql's edit of this file's
+# (#728, applied 23 Dec 2026, from da85e9e8c0192121b255377403b98609); zella_ai_voice is #725's edit of this file's, whose
 # behavior is tests/callback_customer's (cases 16 and 16b change there, as the owner decided)
 NOW="${DB}_now"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$NOW" || exit 1
 if "$REPO/tests/lib/build_live.sh" "$NOW" > /dev/null; then
   got=$("${P[@]}" -d "$NOW" -c "select md5(pg_get_functiondef('public.zella_message_customer(uuid,text,text,text)'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure))")
-  [ "$got" = "a5303149351791ef979a5895888dbe67 da85e9e8c0192121b255377403b98609" ] && ok "on today's production (the full manifest) zella_message_customer and zella_resolve_duplicate are this file's" || bad "on today's production: $got"
+  [ "$got" = "a5303149351791ef979a5895888dbe67 28b330c6463828d23e237c28ce739145" ] && ok "on today's production (the full manifest) zella_message_customer is this file's, and zella_resolve_duplicate #728's edit of it" || bad "on today's production: $got"
 else bad "build of today's production"; fi
 "${P[@]}" -d postgres -c "drop database if exists $NOW" > /dev/null 2>&1
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

@@ -5,7 +5,10 @@
 # Covers: #705 on production now, a second run, both ends of its rollback, and every changed list. (#705 before #676 can no longer
 # happen; that order was tested until 9 Dec 2026.)
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only.
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_staffinvite_order}
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+ZOWN_ONLY_BEFORE="it checks applying and rolling back a file that is applied; tests/admin_staff_invite/run.sh checks what it does on production now"
+. "$REPO/tests/lib/own_state.sh" zella_admin_staff_invite
+DB=${DB:-zr8_staffinvite_order}
 . "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate zella_payment_stop
 F="$REPO/sql/zella_admin_staff_invite.sql"; RB="$REPO/sql/rollback/zella_admin_staff_invite_rollback.sql"
 apply() { local e; e=$("${P[@]}" -f "$1" 2>&1 | grep -m1 ERROR); [ -z "$e" ] && echo ok || echo "$e"; }
