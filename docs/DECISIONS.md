@@ -369,6 +369,7 @@ Not found (no record anywhere).
 | [D-377](#d-377) | 24 Dec 2026 | Decided (built, not deployed) | An open task stays closable after its customer is erased; finishing any task needs the two step code | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 | [D-378](#d-378) | 24 Dec 2026 | Decided (built, not deployed) | A Call, Text, Email or Message button that can't be used is greyed out and says why in a small popup above it; it never just disappears | `web/src/crm/ContactLink.jsx`; ARCHITECTURE §18.4b |
 | [D-379](#d-379) | 24 Dec 2026 | Decided (not built) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05 |
+| [D-380](#d-380) | 24 Dec 2026 | Decided (not built) | The Siva page is built like the other CRM pages: overview, call rules, knowledge base, versions | UX-3, AI-4 |
 
 ## Each decision
 
@@ -3116,3 +3117,12 @@ number or an address there is still no button. In a menu the reason stands under
 tabs: **Plan and usage** (what the business pays Zella Voice: minutes, texts and emails left, packs, plan, renewal, card, invoices; the business
 owner only, as `TEN-9` has it) and **Customer payments** (what Money has today, by role). Usage updates within seconds (REQ-BIL-05, not built).
 The page is listed and drawn for approval before it is built.
+
+### D-380
+
+**The Siva page (owner, 24 Dec 2026).** After several looks were turned down (reports, a dashboard, a profile, a plain form: "too much simple build it
+like other pages"), the owner approved the page built like the Clients and Calendar pages. Four tabs: **Overview** (results, voice, greeting, tone,
+activity, which channels Siva answers, unanswered questions, a summary of the call rules), **Call rules**, **Knowledge base** and **Versions**. Changes
+are a draft until they are published. Hours, services and booking rules stay in Settings. To check before it is built: how turning calls off for Siva
+works with the phone system. The other three tabs are drawn for approval next.
+_(24 Dec 2026; Decided; rules: UX-3, AI-4, ARC-11; mock-up `/dev/mockups/siva-page`, not built)_

@@ -1,6 +1,6 @@
 // Mock-up only (24 Dec 2026): the receptionist's page built like the approved CRM pages (owner: "too much simple build it like other pages").
 // From the Clients page: the summary card, the wide and narrow columns, tinted activity icons, switches in a side card. From Calendar: the tinted notice buttons.
-// /dev/mockups/siva-page. Made-up data only; nothing reads or writes the server.
+// Approved 24 Dec 2026 ("approve", D-380). /dev/mockups/siva-page; the other tabs are KitSivaTabs.jsx. Made-up data only; nothing reads or writes the server.
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,11 +14,11 @@ import { Icon } from "@/Icon";
 import { Shell } from "./KitCrmCommonBase.jsx";
 
 const BIZ = { name: "Example Salon", customers: "Clients", group: "Salon", items: [{ id: "cards", label: "Client cards", icon: "palette" }, { id: "memberships", label: "Memberships", icon: "card_membership" }] };
-const H = "tw:h-11", MUTED = "tw:text-muted-foreground";
-const TINT = { info: "tw:bg-[var(--zella-info-bg)] tw:text-[var(--zella-info)]", success: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]", warning: "tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]", coral: "tw:bg-[var(--zella-primary-soft)] tw:text-foreground" };
-const Dot = ({ icon, tint }) => <span aria-hidden="true" className={cn("tw:flex tw:size-9 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full", TINT[tint])}><Icon name={icon} size="sm" /></span>;
-const Act = ({ children, label }) => <CardAction className="tw:-mt-2.5 tw:-me-3"><Button variant="ghost" aria-label={label} className={cn(H, "tw:px-3")}>{children}</Button></CardAction>;
-const Title = ({ children }) => <CardTitle className="tw:text-base">{children}</CardTitle>;
+export const H = "tw:h-11", MUTED = "tw:text-muted-foreground";
+export const TINT = { info: "tw:bg-[var(--zella-info-bg)] tw:text-[var(--zella-info)]", success: "tw:bg-[var(--zella-success-bg)] tw:text-[var(--zella-success)]", warning: "tw:bg-[var(--zella-warning-bg)] tw:text-[var(--zella-warning)]", coral: "tw:bg-[var(--zella-primary-soft)] tw:text-foreground" };
+export const Dot = ({ icon, tint }) => <span aria-hidden="true" className={cn("tw:flex tw:size-9 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full", TINT[tint])}><Icon name={icon} size="sm" /></span>;
+export const Act = ({ children, label }) => <CardAction className="tw:-mt-2.5 tw:-me-3"><Button variant="ghost" aria-label={label} className={cn(H, "tw:px-3")}>{children}</Button></CardAction>;
+export const Title = ({ children }) => <CardTitle className="tw:text-base">{children}</CardTitle>;
 
 const STATS = [["Calls answered", "72", "of 79 in 7 days"], ["Texts answered", "41", "8 more than last week"], ["Booked", "18", "3 more than last week"], ["Transferred", "6", "All to Maya"], ["Average call", "2 min", "Per answered call"]];
 const VOICES = [["Katie", "Female", "coral"], ["Burt", "Male", "info"], ["Andrea", "Female", "success"], ["Steve", "Male", "warning"]];
@@ -26,13 +26,18 @@ const DID = [["event_available", "success", "Booked a haircut", "Leo Example, Fr
 const RULES = [["phone_forwarded", "info", "Transfers", "Maya, during opening hours"], ["bedtime", "coral", "After hours", "Takes a message"], ["emergency", "warning", "Emergencies", "Always on"], ["block", "coral", "Never say or do", "3 rules"]];
 const ASKED = [["Do you do bridal hair at the venue?", "4 times"], ["Is there parking behind the salon?", "2 times"], ["Do you sell gift cards online?", "Once"]];
 
-const Page = () => (
+export const Frame = ({ tab, children }) => (
   <Shell current="ava" biz={BIZ}>
     <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-4">
       <div><div className="tw:flex tw:items-center tw:gap-3"><h1 className="tw:m-0 tw:text-2xl tw:font-semibold tw:tracking-tight">Siva</h1><Badge variant="outline" className="tw:gap-2 tw:bg-card"><span aria-hidden="true" className="tw:size-2 tw:rounded-full tw:bg-[var(--zella-success)]" />Answering</Badge></div><p className={cn("tw:m-0 tw:pt-1 tw:text-sm", MUTED)}>AI receptionist on (555) 555-0142</p></div>
       <div className="tw:flex tw:gap-2"><Button variant="outline" className={H}><Icon name="call" size="sm" />Test call</Button><Button className={H}>Publish 2 changes</Button></div>
     </div>
-    <Tabs defaultValue="Overview" className="tw:w-full tw:overflow-x-auto tw:border-b tw:border-border"><TabsList variant="line" className="tw:h-11! tw:gap-6 tw:border-0! tw:p-0">{["Overview", "Call rules", "Knowledge base", "Versions"].map((t) => <TabsTrigger key={t} value={t} className="tw:h-11 tw:flex-none tw:px-0 tw:text-sm tw:after:bottom-0! tw:after:bg-[var(--zella-live)]!">{t}{t === "Knowledge base" && <Badge variant="secondary" aria-label="3 unanswered questions">3</Badge>}</TabsTrigger>)}</TabsList></Tabs>
+    <Tabs value={tab} className="tw:w-full tw:overflow-x-auto tw:border-b tw:border-border"><TabsList variant="line" className="tw:h-11! tw:gap-6 tw:border-0! tw:p-0">{["Overview", "Call rules", "Knowledge base", "Versions"].map((t) => <TabsTrigger key={t} value={t} className="tw:h-11 tw:flex-none tw:px-0 tw:text-sm tw:after:bottom-0! tw:after:bg-[var(--zella-live)]!">{t}{t === "Knowledge base" && <Badge variant="secondary" aria-label="3 unanswered questions">3</Badge>}</TabsTrigger>)}</TabsList></Tabs>
+    {children}
+  </Shell>
+);
+const Page = () => (
+  <Frame tab="Overview">
     <Card className="tw:p-0"><dl className="tw:m-0 tw:grid tw:grid-cols-2 tw:gap-y-1 tw:px-2 tw:py-4 tw:md:grid-cols-5">{STATS.map(([l, v, n]) => <div key={l} className="tw:px-4 tw:py-2"><dt className={cn("tw:text-xs", MUTED)}>{l}</dt><dd className="tw:m-0 tw:pt-1 tw:text-xl tw:font-semibold tw:tabular-nums">{v}<span className={cn("tw:block tw:pt-0.5 tw:text-xs tw:font-normal", MUTED)}>{n}</span></dd></div>)}</dl></Card>
     <div className="tw:grid tw:items-start tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="tw:flex tw:min-w-0 tw:flex-col tw:gap-6">
@@ -54,6 +59,6 @@ const Page = () => (
         <Card className="tw:gap-3"><CardHeader><Title>Call rules</Title><Act label="Edit call rules">Edit</Act></CardHeader><CardContent><ul className="tw:m-0 tw:list-none tw:p-0">{RULES.map(([icon, tint, l, v]) => <li key={l} className="tw:flex tw:items-center tw:gap-3 tw:py-2 tw:text-sm"><Dot icon={icon} tint={tint} /><span><b className="tw:font-medium">{l}</b><span className={cn("tw:block tw:text-xs tw:pt-0.5", MUTED)}>{v}</span></span></li>)}</ul></CardContent></Card>
       </div>
     </div>
-  </Shell>
+  </Frame>
 );
 export const SIVA_PAGE = { "siva-page": Page };
