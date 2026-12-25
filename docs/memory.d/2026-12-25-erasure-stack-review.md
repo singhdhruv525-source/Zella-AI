@@ -1,0 +1,33 @@
+# 25 Dec 2026: a review of the erasure and export pull requests (#692, #696, #269). Built, not applied
+
+Eight points were raised. Two were real gaps and are fixed. Two were not reachable today and are closed as hardening.
+Four pointed at code that is no longer in the branches. Each change has a test that failed first.
+
+- **#692, the export's file list.** `zella_export_files` listed every record file whose row was not removed, so a file the
+  content check refused, and one not checked yet, went into a whole business export. It now lists a record file only while
+  its row is `ready`. Fingerprint `47c98f01` -> `7886e278` (`tests/erase_customer_export_copies/files.sql`).
+- **#696, workflow runs (hardening, not a leak today).** The erasure redacted a run's steps but left `current_step` and
+  `provider_refs`. Today the only caller, the n8n event router, passes the last step's fixed name and never passes provider
+  references (`n8n/src/build.mjs`, `n8n/src/router-result.js`), so neither held a customer's words. But
+  `zella_finish_execution` stores whatever it is given, and the erasure already treats the steps that way. The step is now
+  cleared and the references redacted, not emptied: same shape and keys, so which provider was called stays known and the
+  retry checks that read `provider_refs` still see that a provider received a request. `zella_erase_customer_records`
+  after this file is `110436fb` (was `9d639be0`); the two files above it follow: `dd1e8ac8` after #698 (was `f4965e65`),
+  `4a55fad6` after #700 (was `0223a917`). `tests/erase_customer_unkeyed_copies/race.sh` used to say the erasure keeps
+  provider references: that note is gone.
+- **#269, closing the mailed pop-up (hardening).** Through the API a password only session of an owner with a second
+  factor was already refused before any function ran (`zella_pre_request`). `zella_owner_export_seen` itself had no
+  `zella_mfa_satisfied()` check, unlike the owner's other functions in the file. It now refuses such a session itself and
+  records nothing. Fingerprint `54510370` -> `0836b719` (`tests/export_owner_delivery/cases.sql`, which calls the function
+  in the database, past the API's check).
+- **#269, the admin list of exports.** `export_status` returned `decision_reason` as stored to everyone with
+  `security.view`. It is free text from before owners asked for their own exports, and the page never showed it. It is no
+  longer read or returned (`owner-provision-business/lifecycle_test.ts`).
+- **Not in the branches any more:** the admin download dialog whose words about how long its links work were questioned
+  (removed with staff downloads, D-84), and the owner's three screens (`OwnerExport.jsx`, `ExportMailedNotice.jsx`,
+  `ExportLinkPage.jsx`: left out of #269 until their mock-up is approved). The points about them (a qualified promise, the
+  export id's shape, clearing the notice only once the server confirms, 44px touch targets) are for those screens when they
+  are built. The email's "works for 24 hours" follows D-368, and the link's endpoint answers a link that ended early in
+  plain words, with how to ask for a new export (`export-link/logic.ts`).
+- **Lesson:** a fingerprint that changes low in a stack changes every guard above it. Each was found by searching for the
+  old value in `sql/`, `tests/` and `docs/`, and each file was applied and rolled back on a scratch copy before its suite ran.
