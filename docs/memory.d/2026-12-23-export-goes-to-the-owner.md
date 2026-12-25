@@ -10,3 +10,9 @@
 - The emailed link works for 24 hours, and stops at once when a customer in the export is erased (D-368). Nothing new was needed for the stop:
   the link is checked in our database at each use, and #692 ends the export. A storage address could not have been ended.
 - Not built: the automatic final export of a cancelled business (D-176, D-196).
+
+**25 Dec 2026, D-368 confirmed.** The pull request session reported that the owner confirmed D-368 there first-hand: the emailed link
+works for 24 hours, not for one download only. Nothing in the build had to change: `zella_export_link_mint` ends the link 24 hours
+after the send and `zella_export_link_open` refuses it from that moment, in the database. Added: a test at the boundary (one second
+left opens; at 24 hours and one second after, `LINK_EXPIRED`), and one code comment that still said "one-time link" now says what the
+link does. Still open before #269 can merge: the page the link opens has no mock-up.

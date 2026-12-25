@@ -293,6 +293,17 @@ begin
   -- an expired link fails
   update public.business_export_links set expires_at = now() - interval '1 minute' where job_id = j;
   assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) = 'LINK_EXPIRED', 'an expired link opened';
+  -- the 24 hours exactly (D-368), on the server's clock and never the reader's: a send stores the end 24 hours later, to
+  -- the moment. now() stands still inside this transaction, so the stored end is moved in place of the clock: with one
+  -- second left the link opens; at the 24 hours, and one second after, it does not
+  perform public.zella_export_link_mint(e, h);
+  assert (select expires_at = now() + interval '24 hours' from public.business_export_links where job_id = j), 'a send does not end the link exactly 24 hours later';
+  update public.business_export_links set expires_at = now() + interval '1 second' where job_id = j;   -- 23:59:59 after the send
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) like '%' || j || '/manifest.json%', 'the link did not open one second before its 24 hours';
+  update public.business_export_links set expires_at = now() where job_id = j;                         -- 24:00:00 after the send
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) = 'LINK_EXPIRED', 'the link opened at its 24 hours';
+  update public.business_export_links set expires_at = now() - interval '1 second' where job_id = j;   -- 24:00:01 after the send
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) = 'LINK_EXPIRED', 'the link opened one second after its 24 hours';
   update public.business_export_links set expires_at = now() + interval '1 day' where job_id = j;
   -- the asker is no longer an owner: it stops
   update public.business_members set role = 'admin' where user_id = 'd1000000-0000-4000-8000-000000000001';

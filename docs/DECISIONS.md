@@ -359,7 +359,7 @@ Not found (no record anywhere).
 | [D-366](#d-366) | 23 Dec 2026 | Decided (built, not applied) | The admin chooses each industry's CRM dashboard and parts on a CRM tab of the industry's page | ARCHITECTURE §18.4a.7, REQ-ADM-17; `sql/zella_industry_crm_dashboard.sql` |
 | [D-365](#d-365) | 23 Dec 2026 | Decided (built, not applied or deployed) | The AI receptionist's starting name is Siva, replacing Ava; a business's own name for it always comes first | ARCHITECTURE §18.4b; `web/src/receptionistName.js`, `sql/zella_receptionist_name.sql` |
 | [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
-| [D-368](#d-368) | 23 Dec 2026 | Decided (relayed, built, not merged) | An emailed export link works for 24 hours after it is sent, and stops at once when a customer in the export is erased | [#269](https://github.com/singhdhruv525-source/Zella-AI/pull/269) (open, the link), [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open, ends the export) |
+| [D-368](#d-368) | 23 Dec 2026 | Decided (confirmed by the owner in the pull request session, 25 Dec 2026; built, not merged) | An emailed export link works for 24 hours after it is sent, and stops at once when a customer in the export is erased | [#269](https://github.com/singhdhruv525-source/Zella-AI/pull/269) (open, the link), [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open, ends the export) |
 | [D-369](#d-369) | 23 Dec 2026 | Decided (built, not applied) | With AI texting Siva answers texts by itself and a person can take over; after that, or without AI texting, it only suggests replies a person sends; suggestions are for every business | ARCHITECTURE §14.3; `sql/zella_message_suggestions.sql` |
 | [D-370](#d-370) | 24 Dec 2026 | Decided (built, not deployed) | Tasks is a day board (next up, the day, columns by day), one page for every industry, and does not reuse the Calls and Messages layout | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 | [D-371](#d-371) | 24 Dec 2026 | Decided (built, not deployed) | Clients and Leads are one page with their own look (groups, people as cards, leads along steps), and one person is a full page instead of a pop up | ARCHITECTURE §18.4b; `sql/zella_clients.sql` |
@@ -2895,10 +2895,13 @@ Architecture §18.4b. _(23 Dec 2026; Decided, built, not deployed; rules: REQ-CR
 ### D-368
 
 **An emailed export link works for 24 hours after it is sent, and stops when a customer's details are erased.** The owner's answer to the
-question D-264 left open (relayed by the pull request session, 23 Dec 2026). It replaces the 7 days of D-92 and D-196; the export itself is
+question D-264 left open (relayed by the pull request session, 23 Dec 2026; the owner confirmed it first-hand in that session on
+25 Dec 2026: the link works for 24 hours, not for one download only). It replaces the 7 days of D-92 and D-196; the export itself is
 still kept 7 days.
 - **24 hours** from the moment the email is sent, checked by our server each time the button is pressed: the link is a code whose hash and
-  end time are in our database, never a storage address, so it can be ended.
+  end time are in our database, never a storage address, so it can be ended. In those 24 hours it can be used more than once; each
+  download is audited. The database decides (`zella_export_link_open`), never the page or the reader's clock: it opens with one second
+  left and not at the 24 hours or after (`tests/export_owner_delivery/cases.sql`).
 - **Erasing a customer** ends every ready export made after that customer existed, in the same step, so a link to it stops at once, also
   while the switch that deletes the files is off. An export made before the customer existed doesn't hold them and stays.
 - **Not taken back:** file addresses handed out by a press just before the erasure work for up to 5 minutes; and a file somebody has already

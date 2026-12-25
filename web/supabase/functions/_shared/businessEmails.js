@@ -479,7 +479,7 @@ export const EMAILS = [
   e("V6", "service", "Data export ready", "an export the owner asked for is ready", M, (d) => ({
     tone: "good", icon: "doc", label: "Export", subject: "Your data export is ready", headline: "Your export is ready",
     summary: { text: "The export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for 24 hours, only for this export. After that, sign in to Zella Voice and ask for a new export. Please don't forward this email." },
-    // D-92: the stored copy carries EXPORT_LINK_PLACEHOLDER; the sender puts the one-time link in as it sends (D-84)
+    // D-92: the stored copy carries EXPORT_LINK_PLACEHOLDER; the sender puts the real link in as it sends (D-84); it works for 24 hours, any number of times (D-368)
     button: ["Download your export", d.exportLink || L(d, "/app/settings/security/data")], footer: SVC_FOOT })),
 
   // ---- the Must emails of the email review (2 Dec 2026). Each is queued in the same transaction as its event
