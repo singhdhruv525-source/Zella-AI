@@ -23,6 +23,8 @@
 - "Mark as reviewed" dismisses the run's open dead letters, with who and when, as `zella_dismiss_dead_letter` does. `dismissed`
   already means "closed by a person without a retry", the "Needs you" count reads `open`, and no reader knows a fourth state, so
   the table's check was not widened. A dead letter that was retried or dismissed before keeps its own who and when.
+- The admin page showed "Mark as reviewed" while the dead letter was not `resolved`, which is always. It now shows it while the
+  dead letter is open, there is none, or the run still needs a person (`mayReviewRun`, `web/src/admin/opsKit/opsWords.js`).
 - `sql/zella_erase_customer_unkeyed_copies.sql` (pull request #696, pending) replaces neither function. It adds a trigger on
   `automation_events` that refuses a change to an erased customer's event. The two files apply in either order: this suite passes
   with that file applied first, and that file's suite passes with this one applied first (run on copies, 25 Dec 2026).

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { AUTOMATION_VIEWS, GO_LIVE_PATH, PLAIN_LABEL, TABS, may, opsLegacyTarget, opsPath, opsRoute, plainDetail, plainLabel, techName, vendorWords } from "../src/admin/opsKit/opsWords.js";
+import { AUTOMATION_VIEWS, GO_LIVE_PATH, PLAIN_LABEL, TABS, may, mayReviewRun, opsLegacyTarget, opsPath, opsRoute, plainDetail, plainLabel, techName, vendorWords } from "../src/admin/opsKit/opsWords.js";
 import { healthSummary } from "../src/admin/opsKit/healthSummary.js";
 import { NEEDS_YOU } from "../src/admin/needsYou.js";
 
@@ -106,6 +106,22 @@ test("every recorded change still asks for a reason and calls the same database 
   const k = src("kit.jsx");
   assert.match(k, /reason\.trim\(\)\.length < 3/);
   assert.match(k, /Give a short reason \(it goes in the audit log\)\./);
+});
+
+test("Mark as reviewed shows only while a failed run has something to close", () => {
+  const failed = { status: "failed", needs_manual: false };
+  assert.equal(mayReviewRun("workflow", failed, { status: "open" }), true, "an open dead letter");
+  assert.equal(mayReviewRun("workflow", failed, { status: "dismissed" }), false, "reviewed already: its dead letter is dismissed");
+  assert.equal(mayReviewRun("workflow", failed, { status: "retried" }), false, "a manager sent it back already");
+  assert.equal(mayReviewRun("workflow", { ...failed, needs_manual: true }, { status: "dismissed" }), true, "it still needs a person");
+  assert.equal(mayReviewRun("workflow", failed, null), true, "no dead letter, as before");
+  assert.equal(mayReviewRun("workflow", failed, undefined), true);
+  assert.equal(mayReviewRun("workflow", { status: "succeeded", needs_manual: true }, { status: "open" }), false, "only a failed run");
+  assert.equal(mayReviewRun("run", failed, { status: "open" }), false, "only a workflow run");
+  assert.equal(mayReviewRun("workflow", undefined, undefined), false, "nothing loaded yet");
+  const a = src("AutomationsTab.jsx");
+  assert.match(a, /const mayReview = mayReviewRun\(row\.kind, r, d\.data\?\.dead_letter\);/);
+  assert.doesNotMatch(a, /"resolved"/, "no dead letter is ever resolved: the states are open, retried and dismissed");
 });
 
 test("no raw ids or correlation ids on screen", () => {

@@ -75,3 +75,9 @@ export const plainLabel = (row) => PLAIN_LABEL[row?.key] ?? row?.label ?? "";
 // Who sees a change button (owner, 20 Dec 2026): an admin whose role has the permission, or a Zella Voice owner, who
 // always passes in the database too. Hiding is not forbidding (UX-3): the database checks every change again.
 export const may = (me, permission) => me?.platform_owner === true || Boolean(me?.permissions?.includes(permission));
+
+// "Mark as reviewed" shows while it has something to close: a failed workflow run whose dead letter is still open, or that
+// has none, or that still needs a person. A dead letter is open, retried or dismissed (a reviewed one is dismissed); there
+// is no "resolved" state, so the old test for it offered the button again on a run that was already reviewed.
+export const mayReviewRun = (kind, run, deadLetter) =>
+  Boolean(run) && kind === "workflow" && run.status === "failed" && (!deadLetter || deadLetter.status === "open" || Boolean(run.needs_manual));
