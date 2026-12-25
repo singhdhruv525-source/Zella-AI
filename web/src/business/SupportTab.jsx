@@ -70,13 +70,14 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { PRIORITIES, PRIORITY_TONE, STATUSES, STATUS_TONE, categoryText, label as text, ticketTitle } from "../supportLabels";
+import { TICKET_WORDS_NEED_SUPPORT, ticketSubjectsMayShow } from "../copy/ticketWords.js";
 import { BodyState, EmptyBlock, Facts, Section } from "./kit";
 import { SHOWN_TICKETS, wentLive } from "./sectionKit.js";
 import { Icon } from "@/Icon";
 
 export default function SupportTab({ data, b, can, businessId }) {
   const tickets = data.tickets ?? [];
-  const words = data.ticketSubjectsShown !== false;
+  const words = ticketSubjectsMayShow(data.ticketSubjectsShown, can);
   const [picked, setPicked] = useState(null);
   const ticket = tickets.find((t) => t.id === picked) ?? null;
   if (picked !== null && !ticket) setPicked(null);
@@ -89,7 +90,7 @@ export default function SupportTab({ data, b, can, businessId }) {
   return (
     <Section flush title="Support tickets"
       description={tickets.length
-        ? `${tickets.length >= SHOWN_TICKETS ? `${open} of the latest ${SHOWN_TICKETS} are open or in progress. ` : `${open} open or in progress. `}${words ? "Answering, assigning and notes happen in Support." : "You need Support access to see what a ticket says."}`
+        ? `${tickets.length >= SHOWN_TICKETS ? `${open} of the latest ${SHOWN_TICKETS} are open or in progress. ` : `${open} open or in progress. `}${words ? "Answering, assigning and notes happen in Support." : TICKET_WORDS_NEED_SUPPORT}`
         : "Requests this business sends to Zella Voice."}
       action={can?.("support.manage") && <Button type="button" variant="outline" size="sm" onClick={() => navigate("/support")}>Open Support</Button>}>
       {tickets.length ? (

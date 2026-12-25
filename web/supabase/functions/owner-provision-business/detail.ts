@@ -13,6 +13,7 @@ import { OPEN_OWNER_INVITATION, latestOwnerInvitation } from "./ownerInvitation.
 import { missingColumn } from "./config.ts";
 import { actorName, PLAN_SNAPSHOT_ACTION, seesPlanSnapshots } from "./access.ts";
 import { MEMBER_SUPPORT_PERMISSION, type Member, reasonProblem, statusProblem } from "./member_support.ts";
+import { TICKET_WORDS_PERMISSION, ticketAuditFor } from "./ticket_words.ts";
 
 // What business_detail borrows from index.ts (passed in, so this module has no import cycle and can be tested).
 export type DetailDeps = {
@@ -581,7 +582,9 @@ const MEMBER_ADMIN_MISSING = "Nothing was changed. Managing team members here is
 export async function businessDetail(admin: SupabaseClient, businessId: string, can: Set<string>, deps: DetailDeps) {
   const setup = await deps.loadSetup(admin, businessId);
   const activityAllowed = can.has("audit.view");
-  const ticketWords = can.has("support.manage");
+  // one rule for everything on this page that is a support ticket's words: the ticket list's subjects and the activity's entries about a ticket
+  // (ticket_words.ts). The answer says it once: ticketSubjectsShown
+  const ticketWords = can.has(TICKET_WORDS_PERMISSION);
   if (deps.viewerId) await recordView(admin, deps.viewerId, businessId);
   const now = new Date();
   const since = new Date(now.getTime() - DETAIL_LIMITS.deliveryDays * 86400000).toISOString();
@@ -631,7 +634,9 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
   if (queryError) throw queryError;
 
   const members = membersResult.data ?? [];
-  const logs = logsResult.data ?? [];
+  // an entry about a support ticket leaves out what the ticket says without it too (ticket_words.ts): the audit record is not changed, the entry
+  // is marked ticket_words_hidden, and ticketSubjectsShown below says so for the page
+  const logs = (logsResult.data ?? []).map((l) => ticketAuditFor(l, ticketWords));
   const userIds = [...members.map((m) => m.user_id), ...logs.map((l) => l.user_id)];
 
   const [who, profilesResult, extra] = await Promise.all([

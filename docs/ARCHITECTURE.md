@@ -5845,6 +5845,22 @@ support tab address redirects); its changes and Support access still need `audit
 change (D-290). A business has one active owner, enforced in the database (`sql/zella_one_active_owner.sql`,
 `ONE_OWNER_ONLY`, built, not applied).
 
+**What a support ticket says needs `support.manage` on every read (audit of 25 Dec 2026; `TEN-6`, `SUP-1`; built, not applied or
+deployed).** A ticket's subject and description are the business's own words. Support (REQ-ADM-13) reads them with `support.manage`;
+every place those words are copied to asks for the same permission, and says so when it leaves them out, never with an empty state:
+
+| Where the words are | Read by | Without `support.manage` |
+| --- | --- | --- |
+| The audit record: `business.request_<kind>` (`zella_business_request`) and `ticket.created` hold the subject | `audit_logs`, `audit_export` (REQ-ADM-14), `business_detail`'s activity | each field that may hold words says "Not shown. Needs Support access." and the entry is marked `ticket_words_hidden`; only status, priority, category, assignee, note added and reply added are sent as stored (`ticket_words.ts`). The answer says `ticketWordsShown` (a business's page says it once for its ticket list and its activity, `ticketSubjectsShown`; the export also `ticketWordsHiddenRows`). The record itself is never changed, and row security gives no admin a row of `audit_logs` |
+| A platform alert of kind `support_urgent_ticket`, `support_cancellation_request` or `support_plan_change_request` | the bell (it reads `platform_alerts` itself), `alerts_list`, the alert email | since `sql/zella_ticket_subjects.sql` the trigger writes the business and the ticket's reference and marks the alert `meta.words = 'none'`, for every admin. An alert from before it (`zella_alert_ticket_words(kind, meta)` is true) is not rewritten: the policy `zella_ticket_alert_words` keeps it from a direct read, `zella_admin_alerts_left_out()` gives the bell the number kept back, `alerts_list` replaces its detail, and `zella_claim_admin_alert_email` hands its detail to no email |
+| The business page's ticket list, Operations' integration requests | `business_detail`, `zella_admin_integration_asks` | #1021: the subject is not read, `ticketSubjectsShown` (the same rule as the activity above, `detail.ts` `ticketWords`); `requests_hidden` |
+
+The screens say "You need Support access to see what a ticket says." (written once, `web/src/copy/ticketWords.js`; the server's permission and stand in once, `ticket_words.ts`). The parts land in the order edge
+function, web app, SQL file: the policy keeps alerts from the bell, and only the new bell says how many, so it is there first and takes
+the missing function as nothing left out; it says "All systems calm" only once that count has come and is zero (`bellPanelLeftOut`, `NN-11`).
+`zella_admin_call_detail` sends a callback's reason as stored beside an outcome that goes through `zella_hide_phone_numbers` (D-292): the
+reason is one of nine fixed words (`callbacks_reason_check`), and `tests/ticket_subjects/run.sh` fails if that check is ever loosened.
+
 Owner decisions of 16 Nov 2026 on platform admin pages (§23.1a):
 - **Growth (REQ-ADM-18): later**, not before launch.
 - **One platform wide default receptionist script (AI-GLOBAL-PROMPT): later.** A default that rolls out to every

@@ -3,9 +3,10 @@ import { Icon } from "./BusinessUI";
 import { supabase } from "./supabase";
 import { formatRelative } from "./lib/format.js";
 import { chime, deviceAlerts, desktopAlert, tabCount, unlockAlerts } from "./liveAlerts";
-import { alertTotal, bellCount, bellPanelState, bellRetry, countBadge } from "./admin/honestNumbers.js";
+import { alertTotal, bellCount, bellHead, bellLeftOut, bellPanelLeftOut, bellPanelState, bellRetry, countBadge } from "./admin/honestNumbers.js";
 import { Popup } from "./ui/Popup";
 import { Alert, Done, Tag, Timeline, TimelineItem } from "./ui/PopupParts";
+import { TICKET_WORDS_NEED_SUPPORT, alertsLeftOutText } from "./copy/ticketWords.js";
 
 // The Zella Voice admin dashboard's bell: open platform alerts (provider down, queues stuck, failed jobs...), newest and most
 // severe first. Acknowledge takes one off the list (zella_admin_acknowledge_alert); Monitoring has the full picture.
@@ -20,7 +21,9 @@ const ICON = {
 const ago = (v) => formatRelative(v) || "Just now";
 const LIST_LIMIT = 40;
 
-export default function AdminAlertsBell({ onOpenMonitoring }) {
+// canAcknowledge: this admin may acknowledge alerts (honestNumbers.js mayAcknowledgeAlerts: support.manage, as the database asks). Without it no
+// "Got it" is offered: the database would refuse it.
+export default function AdminAlertsBell({ onOpenMonitoring, canAcknowledge = false }) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
@@ -32,6 +35,9 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const retries = useRef(0);   // re-reads after "updating" in a row (bellRetry); reset by a load that agrees or the timer
   const seen = useRef(null);
   const bell = useRef(null);
+  // open alerts the database keeps from this admin: one from before sql/zella_ticket_subjects.sql may hold what a support ticket says, which needs Support
+  // access. The bell says how many, so an empty list is never read as "all calm" over one. Kept with the refresh it belongs to, like the counts
+  const [leftOut, setLeftOut] = useState(null);
 
   async function load() {
     const gen = ++refresh.current;
@@ -53,6 +59,10 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
     seen.current = new Set(list.map((a) => a.id));
     setListGen(gen);
     setRows(list);   // the list shows now; the counts follow and never hold it back
+    // a database without the function yet, or a read that failed: none left out, said quietly (bellLeftOut), and the bell works as before
+    Promise.resolve(supabase.rpc("zella_admin_alerts_left_out")).then((r) => r, (err) => ({ error: err })).then((r) => {
+      if (gen === refresh.current) setLeftOut({ gen, n: bellLeftOut(r) });
+    });
     // the true counts, from count queries (row security applies as for the list), never the length of the 40 rows
     const count = (q) => q.then((r) => r, (err) => ({ error: err }));
     const base = () => supabase.from("platform_alerts").select("id", { count: "exact", head: true }).eq("status", "open");
@@ -90,15 +100,17 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
     retries.current = next.tries;
     if (next.reload) load();
   }, [panel, counts]);
+  // the count of the refresh that read this list; null while it is on its way, and "calm" waits for it
+  const kept = leftOut && leftOut.gen === listGen ? leftOut.n : null;
+  const view = bellPanelLeftOut(panel, kept);
   const full = list.length >= LIST_LIMIT;   // a full list may not be every open alert
   const loudTotal = alertTotal(counts?.loud, list.filter((a) => a.severity !== "info").length, full);
   const loud = loudTotal.value;
   const urgent = bellCount(counts?.urgent, list.filter((a) => a.severity === "urgent").length) > 0;   // any urgent one, exact or seen
   const total = alertTotal(counts?.all, list.length, full);
-  const openTotal = total.value;
   const badge = countBadge(loudTotal);   // "?" when a full list shows no loud alerts and the count failed
-  const head = total.atLeast ? `At least ${openTotal} open, exact count unavailable`
-    : openTotal ? `${openTotal} open${openTotal > list.length ? `, newest ${list.length} shown` : ""}` : "";
+  // every open alert, and how many are listed when some are kept from this admin (the notice below says why)
+  const head = bellHead(total, list.length, kept);
   return (
     <div className="owner-bell">
       <button ref={bell} type="button" className="owner-icon-button" aria-label={loadFailed ? "Platform alerts (couldn't load)" : badge === "?" ? "Platform alerts (count unavailable)" : loud ? `${loudTotal.atLeast ? "At least " : ""}${loud} platform alerts` : "Platform alerts"} aria-expanded={open} title="Platform alerts" onClick={() => setOpen(!open)}>
@@ -117,15 +129,16 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
           </>}>
           {error && <Alert tone="d" title="Not acknowledged">{error}</Alert>}
           {loadFailed && <Alert tone="d" title="Couldn't load">Alerts couldn&apos;t be loaded, so this list may be out of date. <button type="button" className="zp-link" onClick={load}>Try again</button></Alert>}
-          {panel === "loading" ? (
+          {kept > 0 && <div className="zp-box" role="status"><span className="zp-muted">{alertsLeftOutText(kept)} {TICKET_WORDS_NEED_SUPPORT}</span></div>}
+          {view === "loading" ? (
             <div className="zp-box" role="status"><Tag>Loading</Tag><span className="zp-muted">Loading alerts…</span></div>
-          ) : panel === "failed" ? null : panel === "calm" ? (
+          ) : view === "failed" || view === "left_out" ? null : view === "calm" ? (
             <Done title="All systems calm."><p className="zp-muted">Nothing needs you right now.</p></Done>
-          ) : panel === "updating" ? (
+          ) : view === "updating" ? (
             <div className="zp-box" role="status"><span className="zp-muted">New alerts are coming in. Updating the list…</span></div>
-          ) : panel === "checking" ? (
+          ) : view === "checking" ? (
             <div className="zp-box" role="status"><span className="zp-muted">Checking for alerts…</span></div>
-          ) : panel === "uncounted" ? (
+          ) : view === "uncounted" ? (
             <Alert tone="w" title="Not counted">No alerts in the list, but they couldn&apos;t be counted, so a new one may not show yet. <button type="button" className="zp-link" onClick={load}>Try again</button></Alert>
           ) : (
             <Timeline label="Open alerts">
@@ -133,8 +146,8 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
                 <TimelineItem key={a.id} state={a.severity === "urgent" ? "bad" : a.severity === "warning" ? "now" : ""} icon={ICON[a.kind] ?? (a.severity === "urgent" ? "error" : "info")}
                   title={a.title}
                   tag={<Tag tone={a.severity === "urgent" ? "d" : a.severity === "warning" ? "w" : ""}>{LABEL[a.severity] ?? "Info"}</Tag>}
-                  note={<>{a.detail && <>{a.detail}<br /></>}{ago(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}{" "}
-                    <button type="button" className="zp-link" disabled={busy} onClick={() => acknowledge(a)} title="Acknowledge">Got it</button></>} />
+                  note={<>{a.detail && <>{a.detail}<br /></>}{ago(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}
+                    {canAcknowledge && <>{" "}<button type="button" className="zp-link" disabled={busy} onClick={() => acknowledge(a)} title="Acknowledge">Got it</button></>}</>} />
               ))}
             </Timeline>
           )}

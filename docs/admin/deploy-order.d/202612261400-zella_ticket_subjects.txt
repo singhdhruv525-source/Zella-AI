@@ -1,0 +1,4 @@
+# What a support ticket says reaches only an admin with support.manage (audit of 25 Dec 2026). It replaces zella_support_ticket_alert_trg and
+# zella_claim_admin_alert_email, which no other pending file touches, and adds a policy on platform_alerts. It goes LAST of its change: after
+# owner-provision-business and the web app, whose bell says how many alerts the policy keeps back (docs/admin/deploy-steps/202612261400-ticket-subjects.md).
+sql: sql/zella_ticket_subjects.sql

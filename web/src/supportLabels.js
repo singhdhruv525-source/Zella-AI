@@ -29,5 +29,6 @@ export const requestType = (t) => kindText(t) || categoryText(t.category) || EMP
 export const ticketTopic = (t) => [kindText(t), kindText(t) && t.category === "other" ? "" : categoryText(t.category)].filter(Boolean).join(". ");
 
 // A ticket's subject is the business's own words: the server sends it only to an admin with Support access (business_detail's
-// ticketSubjectsShown). Without it a ticket is named by its category, and its list says why (CodeAnt on #1021)
+// ticketSubjectsShown). Without it a ticket is named by its category, and its list says why (CodeAnt on #1021), in the one
+// sentence every screen uses for it (copy/ticketWords.js TICKET_WORDS_NEED_SUPPORT)
 export const ticketTitle = (t, words) => (words ? t?.subject || "No subject" : categoryText(t?.category) || "Support ticket");

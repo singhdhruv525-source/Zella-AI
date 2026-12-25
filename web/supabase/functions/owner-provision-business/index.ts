@@ -44,6 +44,7 @@ import { approverStatus, withApprover } from "./approvers.ts";
 import { liveSync, setupSave } from "./setup_saves.ts";
 import { loadAiTexting, saveAiTexting } from "./ai_texting.ts";
 import { accessRole, platformOwner } from "./owner_flag.ts";
+import { TICKET_WORDS_PERMISSION, ticketAlertFor, ticketAuditFor } from "./ticket_words.ts";
 import { assigneeName, ticketCategory } from "./tickets.ts";
 
 const corsHeaders = {
@@ -1389,7 +1390,9 @@ async function overviewData(admin: SupabaseClient) {
   };
 }
 
-async function auditLogList(admin: SupabaseClient, fields: Json, role: string | null = null) {
+// ticketWords: this admin has support.manage. Without it an entry about a support ticket leaves out what the ticket says (ticket_words.ts), and the answer
+// says so (ticketWordsShown false, ticket_words_hidden on each such entry): the audit record itself is never changed. Left out unless said (fails closed).
+export async function auditLogList(admin: SupabaseClient, fields: Json, role: string | null = null, ticketWords = false) {
   // ACC-12: person, dates, action and record filters; a (created_at, id) cursor, so entries with the same time are
   // never skipped (access.ts).
   const limit = AUDIT_PAGE;
@@ -1430,7 +1433,7 @@ async function auditLogList(admin: SupabaseClient, fields: Json, role: string | 
 
   return {
     logs: page.map((r) => ({
-      ...r,
+      ...ticketAuditFor(r, ticketWords),
       actor: actorName(r, r.user_id ? actors[r.user_id] : null),
       business_name: r.business_id ? names[r.business_id] ?? null : null,
     })),
@@ -1438,6 +1441,7 @@ async function auditLogList(admin: SupabaseClient, fields: Json, role: string | 
     businesses,
     people,
     canExport: Boolean(role && AUDIT_EXPORT_ROLES.includes(role)),
+    ticketWordsShown: ticketWords,
   };
 }
 
@@ -3528,6 +3532,9 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     const auditContext = requestContext(req, user.id);
     // server only (owner decision, 3 Dec 2026): called with the service key after the checks above, naming the admin
     const save: Save = (name, args) => setupSave(adminClient, name, args, { ip: auditContext.ip, user_agent: auditContext.userAgent }, InputError, user.id);
+    // What a support ticket says is shown only with support.manage, as Support itself asks (ticket_words.ts): asked only by the reads that could hold
+    // those words (the audit log, its export, the alerts), from the permissions business_detail gets. A failed lookup grants nothing.
+    const ticketWords = async () => (await adminPermissions(adminClient, ownerRole ?? "")).has(TICKET_WORDS_PERMISSION);
     const handlers: Record<string, () => Promise<unknown>> = {
       setup_load: () => loadSetup(adminClient, requireId(fields.businessId)),
       setup_save_business: () => saveBusiness(fields, save),
@@ -3568,7 +3575,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
       },
       business_detail: async () =>
         businessDetail(adminClient, requireId(fields.businessId), await adminPermissions(adminClient, ownerRole ?? ""), { loadSetup, viewerId: user.id, viewerRole: ownerRole }),
-      audit_logs: () => auditLogList(adminClient, fields, ownerRole),
+      audit_logs: async () => auditLogList(adminClient, fields, ownerRole, await ticketWords()),
       industries_list: () => industriesList(adminClient),
       industry_save: () => industrySave(adminClient, fields),
       industry_create: () => industryCreate(adminClient, fields),
@@ -3596,8 +3603,8 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     };
 
     const reqCtx = requestContext(req, user.id);   // the request's origin, for the database's own audit rows (number_assign)
-    const extra = settingsHandlers(adminClient, fields, { userId: user.id, role, platformOwner: owner, aal, mfa: hasMfa, ip: reqCtx.ip, userAgent: reqCtx.userAgent },
-      { text, bool, obj, requireId, validTimezone, InputError, EMAIL_RE, UUID_RE,
+    const extra = settingsHandlers(adminClient, fields, { userId: user.id, role, platformOwner: owner, aal, mfa: hasMfa, ip: reqCtx.ip, userAgent: reqCtx.userAgent, ticketWords },
+      { text, bool, obj, requireId, validTimezone, InputError, EMAIL_RE, UUID_RE, ticketAlertFor,
         draftAges: (a: SupabaseClient, rows: { id: string; name: unknown; created_at: unknown; updated_at: unknown }[]) => draftAges(a, rows, Date.now(), { everyDraft: true }) });
     const onboarding = onboardingHandlers(adminClient, fields, user.id, {
       text, bool, obj, requireId, optionalPhone, getBusiness, getReceptionist, advance, save, InputError, EMAIL_RE, UUID_RE,
@@ -3617,7 +3624,7 @@ if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const enrollmentProof = action === "me_mfa_authorize_add" ? codeEnteredAt(authorization) : null;
     const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, ownerRole,
-      enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
+      enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS, ticketWords);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action] ?? closures.handlers[action] ?? automationPlan.handlers[action] ?? providerHealth.handlers[action] ?? providerMore.handlers[action] ?? industryControls.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
