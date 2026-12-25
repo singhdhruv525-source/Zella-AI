@@ -513,7 +513,7 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
   // SET-DL-EXPORT: the list only. Nobody here asks for, approves, opens or downloads a business's export (D-84, D-88, D-175)
   const exportStatus = async () => {
     const { data, error } = await admin.from("business_export_jobs")
-      .select("id, business_id, business_name, status, requested_by, request_reason, decided_by, decided_at, decision_reason, progress, attempts, started_at, finished_at, expires_at, last_error, created_at")
+      .select("id, business_id, business_name, status, requested_by, request_reason, decided_by, decided_at, progress, attempts, started_at, finished_at, expires_at, last_error, created_at")
       .order("created_at", { ascending: false }).limit(50);
     if (error) {
       if (missingTable(error)) return { available: false, jobs: [] };
@@ -522,8 +522,9 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     const jobs = ((data ?? []) as Json[]).map((j) => {
       const p = obj(j.progress);
       // named fields only: how far an export got and until when, never where its files are (BE-5)
-      // D-88: who asked and when, never the reason or the contents
-      const keep = ["id", "business_id", "business_name", "status", "requested_by", "decided_by", "decided_at", "decision_reason",
+      // D-88: who asked and when, never the reason or the contents. The reason typed with a decision is never read or
+      // returned either: it is free text from before owners asked themselves, and can name a person or a stored file
+      const keep = ["id", "business_id", "business_name", "status", "requested_by", "decided_by", "decided_at",
         "attempts", "started_at", "finished_at", "expires_at", "last_error", "created_at"];
       return { ...Object.fromEntries(keep.map((k) => [k, j[k] ?? null])), last_error: exportFailureText(j.last_error),
         asked_by: j.request_reason === OWNER_ASKED ? "The business's owner" : "A Zella Voice admin, before owners asked themselves",

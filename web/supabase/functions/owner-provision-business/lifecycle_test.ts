@@ -545,6 +545,20 @@ Deno.test("export_status: who asked and when, never the reason, the contents or 
   assertEquals([out.jobs[0].business_name, out.jobs[0].created_at, out.jobs[0].asked_by], ["Glow Dental", "2026-12-04T10:00:00Z", "The business's owner"]);
 });
 
+// Review of 25 Dec 2026 (#269): the reason typed when an export was rejected is free text from before owners asked for
+// their own exports, so it can name a person or a stored file. The list never returns it, as it never returns the
+// reason for asking; who decided and when stay (D-88, PRV-7).
+Deno.test("export_status: the reason typed with a decision is never returned", async () => {
+  const job = { id: A, business_id: B, business_name: "Glow Dental", status: "rejected", requested_by: "admin-1", request_reason: "Support ticket 12",
+    decided_by: "zv-owner", decided_at: "2026-12-04T11:00:00Z", decision_reason: "Rejected: it holds 9f/customers/ana-lopez-passport.jpg", created_at: "2026-12-04T10:00:00Z" };
+  const admin = { from: () => { const c: Record<string, unknown> = {}; for (const m of ["select", "order", "limit"]) c[m] = () => c;
+    c.then = (r: (v: unknown) => unknown) => r({ data: [job], error: null }); return c; } } as unknown as SupabaseClient;
+  const out = await lifecycleHandlers(admin, {}, kit, "someone-else", "read_only_admin").handlers.export_status() as { jobs: Record<string, unknown>[] };
+  const text = JSON.stringify(out);
+  assertEquals(["decision_reason", "passport", "Rejected:"].some((x) => text.includes(x)), false, text);
+  assertEquals([out.jobs[0].status, out.jobs[0].decided_by, out.jobs[0].decided_at], ["rejected", "zv-owner", "2026-12-04T11:00:00Z"]);
+});
+
 // Owner decision, 4 Dec 2026: a business's export is its own; Zella Voice staff never open or download it, whatever
 // their role, and whoever asked for it. No admin action reads or signs the export bucket.
 Deno.test("exports: no Zella Voice admin can download an export or sign a link to its files", async () => {
