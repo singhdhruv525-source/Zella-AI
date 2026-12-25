@@ -5,6 +5,7 @@
 # that file of sql/MANIFEST.
 set -uo pipefail
 export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
+export ZLIVE_PENDING="${ZLIVE_PENDING-zella_siva_transfer_number}"   # scenario 6 publishes a number held in transfer_to.phone, refused since sql/zella_siva_page.sql (found 25 Dec 2026); empty: production as it is
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZDB=${ZDB:-ze2e_$$}
 . "$REPO/tests/lib/isolated_guard.sh"
