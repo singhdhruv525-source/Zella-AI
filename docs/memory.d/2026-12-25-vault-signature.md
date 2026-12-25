@@ -28,6 +28,12 @@ stand-in, so the next file was not protected.
   `net.http_post`, and the view `vault.decrypted_secrets`. In production the migration role may read and delete `vault.secrets` but not
   insert or update it; no file inserts or updates it directly.
 
+**Also found by the audit, same cause.** The stand-in had no `cron.alter_job` at all. Sixteen files switch a job off through it and fall
+back to a direct update of `cron.job` when it is missing (older pg_cron). Production has it and refuses the direct update, so every test
+and rehearsal only ever took the fallback, never production's path (`sql/zella_message_suggestions.sql` is the pending one). The stand-in
+now has `cron.alter_job(job_id bigint, schedule text, command text, database text, username text, active boolean)`, the last five
+optional, as production (read only, 25 Dec 2026); a job that is not there is an error, as in pg_cron.
+
 **Lesson.** A stand-in for something Supabase owns must have production's own shape, read from production, and a difference found by
 one file is fixed in the stand-in (`sql/baseline/00_supabase_stubs.sql`), never worked around in one suite. A check for a function
 Supabase owns asks for what the file calls (name and the arguments it passes), never the exact list of arguments.
