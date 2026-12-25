@@ -6,7 +6,7 @@
 #            steps that carry the customer's words. B waits for the erasure's lock on the run; the erasure has ended
 #            the run (cancelled, customer_erased), so B's finish is ignored (false) and nothing is written back.
 #   finish first: session A finishes the run and holds its transaction open; session B erases. B waits for A, then
-#            redacts the steps A wrote.
+#            redacts the steps and the provider references A wrote and clears the step it stopped at.
 #   after:   a finish that arrives after the erasure committed is ignored too.
 # Synchronized on the locks themselves, never on timing: A holds its transaction open until B is seen waiting on a lock
 # in pg_locks (the activity snapshot cleared before every look). A also holds a run-unique advisory lock that B takes
@@ -36,7 +36,7 @@ SQL
 }
 erase_sql() { echo "select set_config('request.jwt.claims', json_build_object('sub', '$3', 'role', 'authenticated', 'aal', 'aal1')::text, true);
   set local role authenticated; select public.zella_erase_customer('$1', '$2'); reset role;"; }
-finish_sql() { echo "select 'finish=' || public.zella_finish_execution('$1', true, 'reply', '[{\"step\": \"reply\", \"text\": \"RACESECRET reply\"}]'::jsonb, '{\"sms\": \"RACESECRET-ref\"}'::jsonb);"; }
+finish_sql() { echo "select 'finish=' || public.zella_finish_execution('$1', true, 'reply RACESECRET', '[{\"step\": \"reply\", \"text\": \"RACESECRET reply\"}]'::jsonb, '{\"sms\": \"RACESECRET-ref\"}'::jsonb);"; }
 race() {   # <A's statements, in one open transaction> <B's statements>; B's output goes to $BLOG
   : > "$ALOG"; : > "$BLOG"
   ( PGAPPNAME=$AAPP "${P[@]}" -c "begin" -c "select pg_advisory_xact_lock($DONE_KEY)" -c "$1" \
@@ -57,23 +57,24 @@ race() {   # <A's statements, in one open transaction> <B's statements>; B's out
   wait "$apid"; wait "$bpid" || { echo "B failed: $(cat "$BLOG")"; return 1; }
   grep -qx 'a 0' "$ALOG" || { echo "A failed: $(cat "$ALOG")"; return 1; }
 }
-# the steps hold the customer's words (the erasure redacts them); provider references are ids the erasure keeps, so a
-# late finish is checked for both, a finish before the erasure for its steps only
-leaked() { "${P[@]}" -c "select count(*) from public.workflow_executions where id = '$1' and (steps::text like '%RACESECRET%' or ('$2' = 'all' and provider_refs::text like '%RACESECRET%'))"; }
+# the steps, the step it stopped at and the provider references are whatever the workflow wrote, so each can hold the
+# customer's words (review of 25 Dec 2026: the erasure left the last two as a finish just before it wrote them): all
+# three are checked in every order
+leaked() { "${P[@]}" -c "select count(*) from public.workflow_executions where id = '$1' and (steps::text like '%RACESECRET%' or provider_refs::text like '%RACESECRET%' or current_step like '%RACESECRET%')"; }
 out=""
 # erasure first: the late finish waits for the erasure, then is ignored; nothing is written back
 read -r biz cust owner run <<< "$(setup)"
 r=$(race "$(erase_sql "$biz" "$cust" "$owner")" "$(finish_sql "$run")") || out="$out erasure first: $r;"
 grep -qx 'finish=false' "$BLOG" || out="$out erasure first: the late finish was not ignored ($(grep finish= "$BLOG"));"
-[ "$(leaked "$run" all)" = 0 ] || out="$out erasure first: the late finish wrote the erased customer's details back;"
+[ "$(leaked "$run")" = 0 ] || out="$out erasure first: the late finish wrote the erased customer's details back;"
 [ "$("${P[@]}" -c "select status || ' ' || coalesce(error_category, '') from public.workflow_executions where id = '$run'")" = "cancelled customer_erased" ] \
   || out="$out erasure first: the run was not ended as cancelled for the erasure;"
 # finish first: the erasure waits for the finish, then redacts what it wrote
 read -r biz cust owner run <<< "$(setup)"
 r=$(race "$(finish_sql "$run")" "begin; $(erase_sql "$biz" "$cust" "$owner") commit;") || out="$out finish first: $r;"
-[ "$(leaked "$run" steps)" = 0 ] || out="$out finish first: the erasure left the details a finish wrote just before it;"
+[ "$(leaked "$run")" = 0 ] || out="$out finish first: the erasure left the details a finish wrote just before it;"
 # after: a finish arriving once the erasure committed is ignored
 read -r biz cust owner run <<< "$(setup)"
 "${P[@]}" -c "begin" -c "$(erase_sql "$biz" "$cust" "$owner")" -c "commit" > /dev/null || out="$out after: the erasure failed;"
-[ "$("${P[@]}" -c "$(finish_sql "$run")")" = 'finish=false' ] && [ "$(leaked "$run" all)" = 0 ] || out="$out after: a finish after the erasure wrote details back;"
+[ "$("${P[@]}" -c "$(finish_sql "$run")")" = 'finish=false' ] && [ "$(leaked "$run")" = 0 ] || out="$out after: a finish after the erasure wrote details back;"
 [ -z "$out" ] && echo RACE_OK || echo "RACE_FAIL$out"
