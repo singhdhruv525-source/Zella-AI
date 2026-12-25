@@ -1,2 +1,0 @@
-# The failed payment stop's list decides outbound_call_attempts (D-124).
-sql: sql/zella_payment_stop_call_attempts.sql
