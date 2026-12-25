@@ -30,7 +30,9 @@ const FILTERS = [["active", "Open and in progress"], ["overdue", "Waiting too lo
 // refreshRef: given the page's refresh (a promise that settles when the read has finished), for pull to refresh
 // startTicket: { key, businessId, subject, description } opens a new ticket filled in (Live chat's "Create ticket from
 // this chat", D-342); a new key opens it again
-export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, statusReset, startTicket }) {
+// openTicket: { id } opens that ticket once the list holds it (Operations, Integrations: a business's integration request, D-387). It is read when the page opens, and
+// onTicketTaken tells the dashboard it was, so the next visit to Support opens the list again
+export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, statusReset, startTicket, openTicket, onTicketTaken }) {
   // On a phone the list is rows you can swipe (approved 25 Nov 2026, P19 and P20): Assign to yourself or Resolve, shown
   // at once with Undo, and only sent once the Undo window has passed (navigation/phoneHelpers.js deferChange).
   const ui = usePhoneUi();
@@ -58,7 +60,7 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
   // the reply being written, for one ticket: switching tickets (or closing) starts a fresh one
   const [reply, setReplyState] = useState({ ticket: null, text: "" });
   // a ticket just created, opened as soon as a regular list holding it arrives (the overdue tab never holds it)
-  const [openWhenListed, setOpenWhenListed] = useState(null);
+  const [openWhenListed, setOpenWhenListed] = useState(openTicket?.id ?? null);
   const selectTicket = (id) => { setSelectedId(id); setNote(""); setReplyState({ ticket: id, text: "" }); setOpenWhenListed(null); };
 
   // only the latest load may show its result, so an older refresh can't replace the list read after a reply
@@ -111,6 +113,15 @@ export default function SupportTickets({ onOpenBusiness, myEmail, refreshRef, st
       setOpenWhenListed(null);
     }
   }, [openWhenListed, overdueTab, loading, data, setStatusFilter]);
+  // a ticket another page asked for: the effect above opens it as soon as the regular list holds it. The list is the newest tickets only, so one it doesn't hold is said
+  const asked = useRef(openTicket?.id ?? null);
+  useEffect(() => { if (asked.current) onTicketTaken?.(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!asked.current || asked.current !== openWhenListed || loading || error || !data || data.overdueOnly !== false) return;
+    const listed = (data.tickets ?? []).some((t) => t.id === asked.current);
+    asked.current = null;
+    if (!listed) ui.toast("That ticket isn't among the newest tickets listed here.");
+  }, [openWhenListed, loading, error, data]);   // eslint-disable-line react-hooks/exhaustive-deps
   // reply times are known only once the server says conversations are available
   const timesKnown = data?.conversations === true;
 

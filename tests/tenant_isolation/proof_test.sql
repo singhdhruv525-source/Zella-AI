@@ -315,6 +315,9 @@ reset role;
 -- as not verified; the one listed link that has a key on the id alone (support_chats.application_id) is probed too. A monthly partition is judged by its parent's column. Not counted: business_id itself, user and actor columns
 -- (they point at sign in accounts, not at a business's record) and trace columns (correlation_id, causation_id).
 create temp table zti_f10_never (tbl text, col text, why text not null check (length(why) > 20), primary key (tbl, col)) on commit drop;
+-- a table of a built file, listed only once it is there
+insert into zti_f10_never select 'business_export_links', 'job_id', 'an export outlives its business with no business_id (D-229), so no key can pair the two; the link goes with its business'
+ where to_regclass('public.business_export_links') is not null;
 insert into zti_f10_never values
   ('audit_logs', 'entity_id', 'names a row of any table, told by entity_type; the row may be gone, the log stays'),
   ('audit_logs_pre_partition', 'entity_id', 'the old copy of audit_logs: names a row of any table, told by entity_type'),
@@ -335,6 +338,10 @@ insert into zti_f10_never values
   ('concurrent_call_limit_reasons', 'audit_log_id', 'audit_logs is split by month, so its only unique key includes created_at and none can be on (business_id, id)'),
   ('number_orders', 'assigned_number_id', 'a number can move to another business, and the order stays with the one that bought it'),
   ('support_chats', 'application_id', 'a chat keeps its business while its person''s next application has none yet; a guard is probed below instead');
+-- tables of built files, listed only once they are there
+insert into zti_f10_never select t, c, w from (values
+  ('export_file_purges', 'job_id', 'an export and its purge both outlive their business with no business_id (D-229), so no key can pair it'))
+  v(t, c, w) where to_regclass('public.' || t) is not null;
 -- sql/zella_google_profile_sign_in.sql isn't applied yet: its column counts once the table is there (without it, it read as "gone")
 insert into zti_f10_never select 'google_profile_connections', 'sign_in_id', 'a random name for the sign in itself, not another row (sql/zella_google_profile_sign_in.sql)'
   where to_regclass('public.google_profile_connections') is not null;

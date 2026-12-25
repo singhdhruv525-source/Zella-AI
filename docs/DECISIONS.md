@@ -57,7 +57,7 @@ Not found (no record anywhere).
 | [D-36](#d-36) | 9 Nov 2026 | Open | Late arrival before a no-show prompt | open question (ARCHITECTURE §23.2) |
 | [D-37](#d-37) | n/a | Not found | No record on any branch | none |
 | [D-38](#d-38) | 9 Nov 2026 | Open (partly decided) | Platform contact ceiling values | open question (ARCHITECTURE §23.2) |
-| [D-39](#d-39) | 9 Nov 2026 | Open | WhatsApp, Instagram and Messenger | open question (ARCHITECTURE §23.2) |
+| [D-39](#d-39) | 9 Nov 2026 | Decided (25 Dec 2026): left out of launch | WhatsApp, Instagram and Messenger | ARCHITECTURE §23.2; the code stays, switched off |
 | [D-40](#d-40) | 9 Nov 2026 | Open | Push notification service | open question (ARCHITECTURE §23.2) |
 | [D-41](#d-41) | 12 Nov 2026 | Decided (revised 4 Dec 2026) | Commercial policy and plans | main (merged), ARCHITECTURE §17 |
 | [D-42](#d-42) | 13 Nov 2026 | Decided (revised 2 Dec 2026) | Monthly refresh and pack rollover | main (merged), ARCHITECTURE §17.5 |
@@ -110,7 +110,7 @@ Not found (no record anywhere).
 | [D-89](#d-89) | 4 Dec 2026 | Decided | Reusing a released phone number | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open) |
 | [D-90](#d-90) | 4 Dec 2026 | Decided | Google sign-in details | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) to [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open) |
 | [D-91](#d-91) | 4 Dec 2026 | Decided (narrowed by D-231) | Who assigns work | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
-| [D-92](#d-92) | 4 Dec 2026 | Decided (extended by D-176, D-177) | Export download link | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-92](#d-92) | 4 Dec 2026 | Decided (extended by D-176, D-177; 24 hours, not 7 days: D-368) | Export download link | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
 | [D-93](#d-93) | 4 Dec 2026 | Decided (refined by D-234) | Actions promised in emails | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open) |
 | [D-94](#d-94) | 5 Dec 2026 | Decided | Costs hidden from businesses | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
 | [D-95](#d-95) | 5 Dec 2026 | Decided | One callback per failed transfer | [#278](https://github.com/singhdhruv525-source/Zella-AI/pull/278) (open) |
@@ -214,7 +214,7 @@ Not found (no record anywhere).
 | [D-193](#d-193) | 5 Dec 2026 | Decided | Export file purge stays off until go-live | [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open) |
 | [D-194](#d-194) | 5 Dec 2026 | Decided | A PR is done only when CodeAnt finds no issues | working process |
 | [D-195](#d-195) | 5 Dec 2026 | Decided | D-103's data change also stops AI calls on used-up callbacks | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged) |
-| [D-196](#d-196) | 5 Dec 2026 | Decided | A cancelled business's automatic export: the link alone is enough | being built (D-170) |
+| [D-196](#d-196) | 5 Dec 2026 | Decided (24 hours, not 7 days: D-368) | A cancelled business's automatic export: the link alone is enough | being built (D-170) |
 | [D-197](#d-197) | 5 Dec 2026 | Decided | Keep the D4 final notice; retire only D5 | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) |
 | [D-198](#d-198) | 5 Dec 2026 | Decided | One-time hand edit of the call intelligence workflow | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
 | [D-199](#d-199) | 5 Dec 2026 | Decided | "Send again" changes nothing unless emails are on at the last check | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
@@ -282,6 +282,7 @@ Not found (no record anywhere).
 | [D-261](#d-261) | 8 Dec 2026 | Decided | Merges made before #728 get the same opt-out carry, through a one-time backfill applied only with the owner's approval | [#728](https://github.com/singhdhruv525-source/Zella-AI/pull/728) (open), `sql/zella_merge_opt_out_backfill.sql` (built, not applied) |
 | [D-262](#d-262) | 8 Dec 2026 | Decided (not started; after the open pull requests close) | Screen work: the admin dashboard settings reviewed first, then the whole build team reviews and redesigns the CRM and dashboard screens | screen work in HANDOFF's build list, mock-ups first (D-227) |
 | [D-263](#d-263) | 8 Dec 2026 | Decided (not built; grace mapping to confirm) | The owner's answers on the admin dashboard settings review: two-owner deletion switch, two-person legal publishing, prices only through the owner's price list, two menus stay, grace only on request, sender identity | admin settings rebuild, after the mock-ups are approved (D-262) |
+| [D-264](#d-264) | 8 Dec 2026 | Decided | Exports holding an erased customer are deleted first, on the purge worker's next run; export download links work for 24 hours (the emailed link: D-368) | [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open, ends the export), [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open, the deletion) |
 | [D-265](#d-265) | 8 Dec 2026 | Decided (done: the files still pending got the lock in #875, 20 Dec 2026; the rest are applied) | Start building the lock sweep now, before the open pull requests close | #742 (closed 20 Dec 2026), #875 |
 | [D-266](#d-266) | 8 Dec 2026 | Decided (done: a plan only, nothing touched production) | One dedicated deploy agent plans the deploy of every pending file | the deploy plan of 8 Dec 2026 (cards P17, 0, 01 to 13, D1 to D6); not in the repository yet |
 | [D-267](#d-267) | 8 Dec 2026 | Decided (built on an open pull request, not live) | Google reviews: only the 200 most recently updated are imported at first connection | [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open) |
@@ -358,6 +359,7 @@ Not found (no record anywhere).
 | [D-366](#d-366) | 23 Dec 2026 | Decided (built, not applied) | The admin chooses each industry's CRM dashboard and parts on a CRM tab of the industry's page | ARCHITECTURE §18.4a.7, REQ-ADM-17; `sql/zella_industry_crm_dashboard.sql` |
 | [D-365](#d-365) | 23 Dec 2026 | Decided (built, not applied or deployed) | The AI receptionist's starting name is Siva, replacing Ava; a business's own name for it always comes first | ARCHITECTURE §18.4b; `web/src/receptionistName.js`, `sql/zella_receptionist_name.sql` |
 | [D-367](#d-367) | 23 Dec 2026 | Decided (built, not deployed) | Calls is one screen: To do, All calls, Missed, Voicemail (once there are any) and Spam on top, the list left, the open call right, no second sidebar; before a page is designed, what should be there is listed first | ARCHITECTURE §18.4b; replaces D-353's tabs for Calls |
+| [D-368](#d-368) | 23 Dec 2026 | Decided (confirmed by the owner in the pull request session, 25 Dec 2026; built, not merged) | An emailed export link works for 24 hours after it is sent, and stops at once when a customer in the export is erased | [#269](https://github.com/singhdhruv525-source/Zella-AI/pull/269) (open, the link), [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open, ends the export) |
 | [D-369](#d-369) | 23 Dec 2026 | Decided (built, not applied) | With AI texting Siva answers texts by itself and a person can take over; after that, or without AI texting, it only suggests replies a person sends; suggestions are for every business | ARCHITECTURE §14.3; `sql/zella_message_suggestions.sql` |
 | [D-370](#d-370) | 24 Dec 2026 | Decided (built, not deployed) | Tasks is a day board (next up, the day, columns by day), one page for every industry, and does not reuse the Calls and Messages layout | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 | [D-371](#d-371) | 24 Dec 2026 | Decided (built, not deployed) | Clients and Leads are one page with their own look (groups, people as cards, leads along steps), and one person is a full page instead of a pop up | ARCHITECTURE §18.4b; `sql/zella_clients.sql` |
@@ -375,6 +377,7 @@ Not found (no record anywhere).
 | [D-384](#d-384) | 24 Dec 2026 | Decided (built, not applied) | An opt out holds for every record in the business with the same number or address, in sending too | `sql/zella_shared_opt_outs.sql`; ARCHITECTURE §18.4b |
 | [D-385](#d-385) | 24 Dec 2026 | Decided (built, not deployed) | Settings has eight tabs across the top, no second sidebar, with what a setting does beside it | `web/src/settings/crm/`; ARCHITECTURE §18.4b |
 | [D-386](#d-386) | 25 Dec 2026 | Decided (built, not deployed) | The page behind the cards is white, not cream | `web/src/styles/tokens.css` `--zella-bg`; DESIGN_SYSTEM colours |
+| [D-387](#d-387) | 25 Dec 2026 | Decided (built, not applied or deployed) | The Integrations tab is complete: figures, a small card with the service's own logo for each connection, a side panel, Add integration, recent activity, Using another CRM, Request an integration; the admin sees the CRMs businesses use and their requests | `web/src/settings/crm/`; ARCHITECTURE §18.4b; `sql/zella_integrations_page.sql` |
 
 ## Each decision
 
@@ -532,7 +535,13 @@ No document on main or on any remote branch uses D-37. It may have been skipped 
 
 ### D-39
 
-**WhatsApp, Instagram and Messenger.** Whether Meta messaging channels are in launch scope. _(9 Nov 2026; Open; rules: PRV-8; open question (ARCHITECTURE §23.2))_
+**WhatsApp, Instagram and Messenger.** Whether Meta messaging channels are in launch scope.
+
+**Decided (owner, 25 Dec 2026): left out of launch.** Asked while the Integrations page was drawn ("why whatsapp do we hanle whatsapp automations as well?"), the owner chose "Leave them
+out". The first customers are US small businesses, where texts and email are the channels. What is built (the Meta workers, the reply window, WhatsApp templates, `whatsapp` as an
+automation channel) stays in the code, switched off, and no page offers it: Settings, Integrations shows no WhatsApp card, and Facebook and Instagram are there for lead ads only
+(REQ-LEAD-05, a separate feature). It comes back if businesses ask for it ("Request an integration"), with counsel's read of Meta's terms then.
+_(9 Nov 2026, decided 25 Dec 2026; rules: PRV-8; ARCHITECTURE §23.2; mock-up `/dev/mockups/integrations-page`)_
 
 ### D-40
 
@@ -744,7 +753,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-92
 
-**Export download link.** One-click link with no extra sign-in, opening a Zella Voice page with one "Download your export" button (so mail scanners can't download it); valid 7 days, one business and one export, stored only as a hash; removed from the stored copy of the email; each download audited. _(4 Dec 2026; Decided (extended by D-176, D-177); rules: SEC-16, SEC-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_ Owner's words: "No extra signin" (4 Dec 2026).
+**Export download link.** One-click link with no extra sign-in, opening a Zella Voice page with one "Download your export" button (so mail scanners can't download it); valid 7 days (24 hours since D-368), one business and one export, stored only as a hash; removed from the stored copy of the email; each download audited. _(4 Dec 2026; Decided (extended by D-176, D-177); rules: SEC-16, SEC-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_ Owner's words: "No extra signin" (4 Dec 2026).
 
 ### D-93
 
@@ -1148,7 +1157,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-193
 
-**Export file purge stays off until go-live.** The purge of ended business exports' stored files (`export_file_purge_live`) stays switched off because the product isn't live yet, and is turned on at go-live; it is on the go-live switch list in `docs/GO_LIVE.md`. Until then, an owner's export link made before a customer erasure keeps working up to its 7-day expiry. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, PRV-4, PRV-5; [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open))_ Owner's words: "its switched off bcz we are in production right now" (5 Dec 2026, meaning not yet live).
+**Export file purge stays off until go-live.** The purge of ended business exports' stored files (`export_file_purge_live`) stays switched off because the product isn't live yet, and is turned on at go-live; it is on the go-live switch list in `docs/GO_LIVE.md`. Until then, an owner's export link made before a customer erasure keeps working up to its 7-day expiry (no longer: the emailed link stops at once, D-368; only the stored files wait for the purge). _(5 Dec 2026; Decided; rules: ARC-8, NN-3, PRV-4, PRV-5; [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open))_ Owner's words: "its switched off bcz we are in production right now" (5 Dec 2026, meaning not yet live).
 
 ### D-194
 
@@ -1160,7 +1169,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-196
 
-**A cancelled business's automatic export: the link alone is enough.** For a cancelled business's automatic final export (D-176), the link alone is enough: the owner gets no fresh two step code. The link opens the Zella Voice page with one "Download your export" button, valid 7 days, for one business and one export, stored as a hash, with each download audited (D-92). D-175's code applies only to an owner's own export request. _(5 Dec 2026; Decided; rules: PRV-3, SEC-16, SEC-20; being built (D-170))_
+**A cancelled business's automatic export: the link alone is enough.** For a cancelled business's automatic final export (D-176), the link alone is enough: the owner gets no fresh two step code. The link opens the Zella Voice page with one "Download your export" button, valid 7 days (24 hours since D-368), for one business and one export, stored as a hash, with each download audited (D-92). D-175's code applies only to an owner's own export request. _(5 Dec 2026; Decided; rules: PRV-3, SEC-16, SEC-20; being built (D-170))_
 
 ### D-197
 
@@ -1451,6 +1460,13 @@ _(6 Dec 2026; Decided; rules: UX-9, UX-10, BRD-2; [#726](https://github.com/sing
 10. **Zella Voice's own sender number and email** (used for messages to businesses): changing them needs both owners.
 
 Not decided: whether the admin team page moves into Settings (the owner skipped that question). Still pending: the owner's approval of the admin mock-ups. _(8 Dec 2026; Decided; rules: D-227, D-262, `NN-4`, `NN-8`; not built)_
+
+### D-264
+
+**Exports holding an erased customer are deleted first, and export download links work for 24 hours.** When a customer is erased, every business export that includes them is ended (D-139 follow-up 2) and its stored files are deleted ahead of the routine clean up: on the export file purge worker's next timed run, first in its batch (nothing in the repository sets how often that job runs; every 5 minutes is recommended). A download link issued before stops working once its files are deleted. The owner asked for "at once"; the database does not wake the worker itself (that needs a database call to the worker with its address and a key, an owner decision), so the time is that of the worker's next run. This deletion runs only while the switch `export_file_purge_live` is on; turning it on needs the owner's approval. A download link for a business export works for 24 hours after it is made (it was 7 days); the export itself is still kept for 7 days, so the person can ask for fresh links while it exists (ruling recorded with the decision). A link never outlives its export. _(8 Dec 2026; Decided; rules: PRV-4, PRV-5, NN-3, ARC-8; [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open, ends the export), [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open, the deletion))_
+
+The emailed link (23 Dec 2026): the owner answered how long it lasts and what an erasure does to it, D-368. The link itself is #269's (not
+merged). Zella Voice staff can make no link once #258 is deployed (D-84, D-88).
 
 ### D-265
 
@@ -2892,6 +2908,27 @@ last mock-up, "Approve Calls design". So:
 This replaces the tabs D-353 gave Calls (missed calls, callbacks, voicemails and transcripts); the old addresses still open.
 Architecture §18.4b. _(23 Dec 2026; Decided, built, not deployed; rules: REQ-CRM-02, REQ-CRM-04, REQ-MC-13, REQ-VOX-11)_
 
+### D-368
+
+**An emailed export link works for 24 hours after it is sent, and stops when a customer's details are erased.** The owner's answer to the
+question D-264 left open (relayed by the pull request session, 23 Dec 2026; the owner confirmed it first-hand in that session on
+25 Dec 2026: the link works for 24 hours, not for one download only). It replaces the 7 days of D-92 and D-196; the export itself is
+still kept 7 days.
+- **24 hours** from the moment the email is sent, checked by our server each time the button is pressed: the link is a code whose hash and
+  end time are in our database, never a storage address, so it can be ended. In those 24 hours it can be used more than once; each
+  download is audited. The database decides (`zella_export_link_open`), never the page or the reader's clock: it opens with one second
+  left and not at the 24 hours or after (`tests/export_owner_delivery/cases.sql`).
+- **Erasing a customer** ends every ready export made after that customer existed, in the same step, so a link to it stops at once, also
+  while the switch that deletes the files is off. An export made before the customer existed doesn't hold them and stays.
+- **Not taken back:** file addresses handed out by a press just before the erasure work for up to 5 minutes; and a file somebody has already
+  downloaded is theirs.
+- **The email says 24 hours.** A link that is too old, or was ended, says so in plain words and how to ask for a new export.
+- **Links sent before:** none exist. On 23 Dec 2026 production had no exports, no export files and no export emails (read only).
+
+_(23 Dec 2026; Decided; rules: PRV-4, PRV-5, SEC-16, SEC-20, UX-2;
+[#269](https://github.com/singhdhruv525-source/Zella-AI/pull/269) (open, the link),
+[#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open, ends the export); not applied)_
+
 ### D-369
 
 **Who answers a customer's text, and what Siva may do (owner, 23 Dec 2026).** The owner's words: "if the business dosent have ai texting or if the
@@ -3206,3 +3243,18 @@ set apart by its line and its shadow.
 Asked where, the owner: "Everywhere". So the colour a phone's browser shows around the app (`theme-color` in `web/index.html`) is white too. Not changed: the emails a business's
 customers get, which have their own colours, and the dark look.
 _(25 Dec 2026; Decided; rules: UX-16 to UX-19; `web/tests/kitLook.test.mjs`; built, not deployed)_
+
+### D-387
+
+**The Integrations tab is complete (owner, 25 Dec 2026: "Approve, build it").** "we will first complete integration page then industry page". The Integrations tab is complete:
+figures, a small card with the service's own logo for each connection, a side panel, Add integration, recent activity, Using another CRM, Request an integration; in the admin,
+Operations, Integrations shows the CRMs businesses use and their requests. The owner changed the drawing three times: "make smaller cards", "integration card should be smaller"
+and "with their official logo", so each connection is one short row in a card, three across, with the service's own logo unchanged on a white tile. WhatsApp has no card:
+"Leave them out" (D-39). Facebook and Instagram stay for lead ads only, set up by the Zella Voice team on request.
+A card opens its connection on the same page: the status, the account, what it does, its recent activity. A calendar is connected and disconnected there; everything with several
+steps keeps its page. A status that didn't load says so, and is never shown as not connected. Import and HubSpot read "Not available yet". No public API, key or outgoing webhook
+(ARCHITECTURE §36).
+Our reading, for the owner to know: the chat box on a website sends its leads with the website form's key, so it has no status of its own; it reads as connected once leads from it
+arrived in the last 30 days, and otherwise shows no status. A time reads "2 minutes ago", as everywhere in the app, where the drawing had "2 min ago". The drawing's "Sync now",
+the calendar's own name, "Connected by" and "appointments synced in 30 days" are left out: nothing the app can read or do today stands behind them.
+_(25 Dec 2026; Decided; rules: UX-1, UX-2, UX-3, BRD-2; mock-ups `/dev/mockups/integrations-page`, `-panel`, `-add`, `integrations-admin`; `web/tests/integrationsPage.test.mjs`; built, not applied or deployed)_
