@@ -5171,7 +5171,7 @@ record type definitions (REQ-IND-07).
 | REQ-CRM-22 | **Integrations** | Calendars, store, reviews | connection health | connect, reconnect, disconnect | owner/admin | A21 |
 | REQ-CRM-23 | **Team** (the Staff page, D-383) | People and access | members, invites, roles, schedule, time off, on-call; who receives urgent texts (the owner decides, a member can't opt out; there is no notification preferences page, §28) | invite, change role, remove | owner/admin | — |
 | REQ-CRM-24 | **Settings** | Business profile, hours, services, policies, templates, appearance | — | edit | owner/admin | — |
-| REQ-CRM-25 | **Billing** | Plan and usage | plan, usage vs limits, invoices | change plan, payment portal, cancel | owner | §17 |
+| REQ-CRM-25 | **Billing** (D-379, §18.4b) | Plan and usage; customer payments | plan, usage against limits, invoices, card, top ups; the business's own charges and payments | change plan, pay, buy a pack, card page, request to cancel; add a charge, record a payment | Plan and usage: owner. Customer payments: owner, admin, manager, staff | §17 |
 | REQ-CRM-26 | **Support** | Get help | tickets | open, reply | owner/admin | — |
 | REQ-CRM-27 | **Spam protection** | Handle abuse | incidents, allow/block lists | confirm, allow, block | owner/admin | A27 |
 | REQ-CRM-28 | **Security log, data rights** | Oversight | sign-ins, privileged changes (ours shown as "Zella Voice", D-363), requests | export, respond | owner | A30 |
@@ -5232,7 +5232,7 @@ items (D-353):
 | 3 | **Schedule** | Calendar, or the family's main view (§18.4a.4) | Calendar; Resources, Recurring visits, Check ins, Waitlist become its tabs |
 | 4 | **[Industry work]**, named by the industry ("Jobs", "Listings", "Stays") | The industry's record types, on the family template's pages | Business operations (renamed per industry) and Customize records |
 | 5 | **Siva and growth** (the receptionist's own name; Siva until the business chooses one, D-365) | Siva (voice, knowledge, call rules, transcripts); Automations; Reports (reports, reviews, lead sources) | AI receptionist, Knowledge base, Automations; Reports, Reviews, Lead sources |
-| 6 | **Business** | Money (invoices and payments); Team (staff, scorecards, access, approvals); Settings (integrations, notifications, spam protection, security log) | Invoices and payments; Team and staff; Integrations, Notifications, Settings; Spam protection; Security log |
+| 6 | **Business** | Billing (the plan and usage for the owner, and customer payments; it was Money until D-379); Team (staff, scorecards, access, approvals); Settings (integrations, notifications, spam protection, security log) | Invoices and payments; Team and staff; Integrations, Notifications, Settings; Spam protection; Security log |
 
 ```mermaid
 flowchart LR
@@ -5584,13 +5584,41 @@ During a payment stop (`REQ-BIL-33`, R12b) the page is read only, a panel that w
 Approved time off blocks the days and sends the appointments in them to Tasks to be rescheduled (`zella_handle_staff_unavailable`). Why somebody is off is read by those who
 decide and the person only: it stays on the request, and is never in a notification, on the calendar's block or in an appointment's notes.
 
+**Billing (D-379; design approved and built 25 Dec 2026, not applied or deployed; `web/src/billing/crm/`).** One menu item, two pages drawn as tabs, each with its own address
+and gate (`navConfig.js`, proved by `web/tests/crmNav.test.mjs`): `/app/billing`, Plan and usage, for the role `owner` only (`TEN-9`); `/app/money`, Customer payments, for owner,
+admin, manager and staff while the business has the `money` part. Somebody with only the second sees the item as "Customer payments" and no row of tabs.
+
+- **Plan and usage reads**, each answered to the owner alone by the database or `billing-api`: `zella_billing_overview` (plan, period, usage, balances, top up settings, packs; read
+  again every minute, on focus and when a usage notice arrives, `UsageLive.useUsage`), `zella_owner_invoices`, `zella_owner_autopay_status`, `card_summary` (brand, last four digits and
+  end date), and two new reads of `sql/zella_billing_page.sql`: `zella_billing_usage_days` (minutes, texts and emails for each day of the period, on the business's own days) and
+  `zella_billing_period_charges` (what was invoiced in the period, and each invoice's description).
+- **Money never moves on this page.** Pay now and Buy more open the payment pages under Settings (`/app/settings/billing/pay/<invoice>`, `/pack/<code>`), which arrive with their own
+  Content Security Policy, the server's price and the words agreed to; Change plan and Cancel plan open their own pages; a card is changed on Stripe's page (`card_update_start`).
+  Automatic payment changes only through `autopay_set` with the agreement's own words (D-329). Automatic top up saves a preference (`zella_auto_reload_save`), inside the spend cap.
+- **Customer payments reads** `zella_charges_summary` (new: the real balance still due, overdue by the business's own day, received by month and by method; no names) and
+  `customer_charges` a page at a time, filtered and counted by the database. Writes are the functions of `sql/zella_money.sql` (`zella_create_charge`,
+  `zella_record_charge_payment`, `zella_set_charge_status`), which check the role again.
+- **States (`UX-1`):** each part loads and fails on its own, with Try again; a figure the server didn't send is a dash; "Overdue" and the pace line come only from the server's
+  dates and counts. While the plan payment is overdue the page is read only, except Pay now and Update card (D-132).
+
+```mermaid
+flowchart LR
+  O["Owner: /app/billing"] --> R1["zella_billing_overview, zella_owner_invoices,<br/>zella_billing_usage_days, zella_billing_period_charges"]
+  O --> E["billing-api: card_summary, autopay_set, card_update_start"]
+  O -->|"Pay now, Buy more, Change plan"| P["Payment pages under Settings<br/>(server's price, agreement, Stripe's card fields)"]
+  T["Owner, admin, manager, staff: /app/money"] --> R2["zella_charges_summary, customer_charges (a page at a time)"]
+  T -->|"add, record payment, refund"| W["zella_create_charge, zella_record_charge_payment,<br/>zella_set_charge_status (role checked again)"]
+  R1 & R2 & W --> D["Database: owner or role, business, two step check"]
+```
+
 **Settings (D-385; approved and built 24 Dec 2026, not deployed; `web/src/settings/crm/`).** Eight tabs across the top and no menu beside them: `/app/settings/<tab>`, `business`,
 `hours`, `services`, `communication`, `leads`, `integrations`, `notifications`, `security`. No new table or function: it uses the ones the page had.
 
 - **Addresses.** `BusinessSettings.jsx` keeps the registry of every older page (`/app/settings/<category>/<page>`). `placeOf` (`settingsModel.js`) opens each one: as the tab that has it
   now, or as a page of its own with Back to its tab. Google, Outlook and Gmail send people back to `calendar/connections` and `messages/business-email`, so these two never move. `/app/integrations`,
   `/app/approvals` and `/app/security` open their tab.
-- **Billing, My account, Help, Automations and Reports** are pages with their own tabs until each has its place (Billing: D-379).
+- **My account, Help, Automations and Reports** are pages with their own tabs until each has its place. Billing has its own page since D-379 (below); its older pages under
+  `/app/settings/billing/...` still open, and the payment pages stay there.
 - **Who:** owners and admins change everything here; managers see it without Integrations (its addresses, calendar connections included, say the role can't open them), change routing rules, questions and custom fields, and see no log, approvals, forms or lead
   sources; staff and viewers open their own account, notifications and help. The database refuses the rest (`UX-3`).
 - **Somebody else's change is kept:** the profile is saved over what the database has at that moment, only the fields that changed; a field, the hours or the services that somebody

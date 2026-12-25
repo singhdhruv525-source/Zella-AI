@@ -1,0 +1,3 @@
+# The business owner's Billing page (D-379, REQ-BIL-05): three reads, nothing else. Before the web app that shows the page.
+# It changes no existing function and no table, so it follows no pending file: everything it reads is in production already.
+sql: sql/zella_billing_page.sql
