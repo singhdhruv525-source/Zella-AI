@@ -21,10 +21,8 @@ zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1; zella_require_is
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_business_email.sql"; RB="$REPO/sql/rollback/zella_business_email_rollback.sql"
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" != 1 ]; then
-  "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-for d in "$DB" "$DB2"; do "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $d" -c "create database $d template zbase" > /dev/null || exit 1; done
+. "$REPO/tests/lib/zbase_template.sh"; ZBASE=$(zella_zbase_template) || { echo "could not build the baseline's template"; exit 1; }   # never a stale copy of the baseline
+for d in "$DB" "$DB2"; do "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $d" -c "create database $d template $ZBASE" > /dev/null || exit 1; done
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -f "$1" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1; }

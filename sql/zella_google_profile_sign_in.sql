@@ -110,7 +110,12 @@ declare r record; v text;
 begin
   if to_regclass('public.review_sources') is null or to_regclass('public.reviews') is null or to_regclass('public.oauth_states') is null
      or to_regclass('public.zella_function_archive') is null or to_regclass('public.zella_migration_values') is null
-     or to_regprocedure('vault.create_secret(text,text,text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
+     -- any vault.create_secret taking (secret, name, description) first: production's Vault adds an optional key id as a
+     -- fourth argument, so the exact three-argument name is not there (production refused this file for it, 25 Dec 2026)
+     or not exists (select 1 from pg_proc p where p.pronamespace = to_regnamespace('vault') and p.proname = 'create_secret'
+                     and p.pronargs - p.pronargdefaults <= 3 and p.pronargs >= 3
+                     and (p.proargtypes::oid[])[0:2] = array['text'::regtype, 'text'::regtype, 'text'::regtype]::oid[])
+     or to_regprocedure('public.zella_mfa_satisfied()') is null
      or to_regprocedure('public.zella_export_left_out()') is null or to_regprocedure('public.zella_admin_can(text)') is null or to_regprocedure('public.zella_can_manage(uuid)') is null
      or to_regprocedure('public.zella_notify_owners(uuid,text,text,text,text,text)') is null
      or to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null then
