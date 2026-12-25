@@ -29,6 +29,7 @@ export async function handle(req: Request): Promise<Response> {
   let result: Awaited<ReturnType<typeof runExport>> | null = null;
   try {
     result = await runExport({
+      appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
       rpc,
       async upload(path, body, contentType) {
         const r = await fetch(`${base}/storage/v1/object/business-exports/${enc(path)}`, { method: "POST", headers: { ...headers, "Content-Type": contentType, "x-upsert": "true" }, body: body as BodyInit, signal: AbortSignal.timeout(TIMEOUT_MS) });

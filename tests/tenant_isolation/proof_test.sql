@@ -315,6 +315,9 @@ reset role;
 -- as not verified; the one listed link that has a key on the id alone (support_chats.application_id) is probed too. A monthly partition is judged by its parent's column. Not counted: business_id itself, user and actor columns
 -- (they point at sign in accounts, not at a business's record) and trace columns (correlation_id, causation_id).
 create temp table zti_f10_never (tbl text, col text, why text not null check (length(why) > 20), primary key (tbl, col)) on commit drop;
+-- a table of a built file, listed only once it is there
+insert into zti_f10_never select 'business_export_links', 'job_id', 'an export outlives its business with no business_id (D-229), so no key can pair the two; the link goes with its business'
+ where to_regclass('public.business_export_links') is not null;
 insert into zti_f10_never values
   ('audit_logs', 'entity_id', 'names a row of any table, told by entity_type; the row may be gone, the log stays'),
   ('audit_logs_pre_partition', 'entity_id', 'the old copy of audit_logs: names a row of any table, told by entity_type'),

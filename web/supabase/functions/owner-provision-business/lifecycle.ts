@@ -26,16 +26,17 @@ export const LIFECYCLE_PERMISSIONS: Record<string, string> = {
   documents_missing: "businesses.manage",       // the same permission as the Verification queue (documents_queue)
   document_request: "businesses.manage",
   retry_step: "businesses.manage",
-  export_request: "businesses.manage",
-  export_decide: "businesses.manage",   // and the zella_owner role, never the requester (checked again in the database)
+  // no export_request: only the business's owner asks, in the business app (D-88, owner, 4 Dec 2026)
+  // no export_decide: an export needs no Zella Voice approval, it runs when the owner confirms with a code (D-175)
   export_status: "security.view",       // the Data lifecycle page's permission
   // no export_download: Zella Voice staff never open or download a business's export (owner decision, 4 Dec 2026)
 };
 
-// SET-DL-EXPORT defaults (owner can change): an admin requests, a Zella Voice owner other than the requester
-// approves, and the worker writes it to a private bucket where it is kept EXPORT_DAYS. The export is the business's
-// own: no admin action reads, lists or signs a link to its files (owner decision, 4 Dec 2026, PRV-3).
+// SET-DL-EXPORT: the business's owner asks and confirms with a fresh code (D-88, D-175), and the worker writes it to a
+// private bucket where it is kept EXPORT_DAYS. The export is the business's own: no admin action reads, lists or signs a link to its files (owner decision, 4 Dec 2026, PRV-3).
 export const EXPORT_DAYS = 7;
+// the reason zella_owner_export_request records (sql/zella_export_owner_delivery.sql): the business's owner asked
+const OWNER_ASKED = "Asked by the business owner";
 
 // The worker's failure text can name a stored file ("file read failed (500): <path>", business-export/index.ts and
 // logic.ts), and a job that failed before the worker removed addresses still holds one. The status list keeps what went
@@ -509,37 +510,10 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     return { businessId, step, status: text(r.status, 20), added: Number(r.added) || 0, note: text(r.note, 300) || null };
   };
 
-  // SET-DL-EXPORT: request, approve or reject, list and download a whole business export.
-  const exportError = (error: { code?: string; message?: string }) => {
-    const m = error.message ?? "";
-    if (error.code === "PGRST202" || error.code === "42P01") return new InputError("Business exports aren't installed on this database yet.", 503);
-    if (m.includes("EXPORT_OPEN")) return new InputError("This business already has an export waiting or running.", 409);
-    if (m.includes("OWN_REQUEST")) return new InputError("Another Zella Voice owner has to approve your own request.", 403);
-    if (m.includes("NOT_ALLOWED")) return new InputError("Only a Zella Voice owner can approve or reject an export.", 403);
-    if (m.includes("NOT_REQUESTED")) return new InputError("This export was already decided.", 409);
-    if (m.includes("NOT_FOUND")) return new InputError("Not found", 404);
-    if (m.includes("REASON_REQUIRED")) return new InputError("Give a short reason (it goes in the audit log).");
-    return error as unknown as Error;
-  };
-  const exportRequest = async () => {
-    const businessId = kit.requireId(fields.businessId);
-    const reason = text(fields.reason, 300);
-    if (reason.length < 3) throw new InputError("Give a short reason (it goes in the audit log).");
-    const { data, error } = await admin.rpc("zella_export_request", { p_business: businessId, p_actor: userId, p_reason: reason });
-    if (error) throw exportError(error);
-    return { id: String(data), businessId, status: "requested" };
-  };
-  const exportDecide = async () => {
-    if (role !== "zella_owner") throw new InputError("Only a Zella Voice owner can approve or reject an export.", 403);
-    const id = kit.requireId(fields.id, "export");
-    if (typeof fields.approve !== "boolean") throw new InputError("Choose approve or reject.");
-    const { data, error } = await admin.rpc("zella_export_decide", { p_id: id, p_actor: userId, p_approve: fields.approve, p_reason: text(fields.reason, 300) || null });
-    if (error) throw exportError(error);
-    return { id, status: String(data) };
-  };
+  // SET-DL-EXPORT: the list only. Nobody here asks for, approves, opens or downloads a business's export (D-84, D-88, D-175)
   const exportStatus = async () => {
     const { data, error } = await admin.from("business_export_jobs")
-      .select("id, business_id, business_name, status, requested_by, request_reason, decided_by, decided_at, decision_reason, progress, attempts, started_at, finished_at, expires_at, last_error, created_at")
+      .select("id, business_id, business_name, status, requested_by, request_reason, decided_by, decided_at, progress, attempts, started_at, finished_at, expires_at, last_error, created_at")
       .order("created_at", { ascending: false }).limit(50);
     if (error) {
       if (missingTable(error)) return { available: false, jobs: [] };
@@ -548,13 +522,16 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     const jobs = ((data ?? []) as Json[]).map((j) => {
       const p = obj(j.progress);
       // named fields only: how far an export got and until when, never where its files are (BE-5)
-      const keep = ["id", "business_id", "business_name", "status", "requested_by", "request_reason", "decided_by", "decided_at", "decision_reason",
+      // D-88: who asked and when, never the reason or the contents. The reason typed with a decision is never read or
+      // returned either: it is free text from before owners asked themselves, and can name a person or a stored file
+      const keep = ["id", "business_id", "business_name", "status", "requested_by", "decided_by", "decided_at",
         "attempts", "started_at", "finished_at", "expires_at", "last_error", "created_at"];
       return { ...Object.fromEntries(keep.map((k) => [k, j[k] ?? null])), last_error: exportFailureText(j.last_error),
+        asked_by: j.request_reason === OWNER_ASKED ? "The business's owner" : "A Zella Voice admin, before owners asked themselves",
         progress: { tables: Array.isArray(p.tables_done) ? p.tables_done.length : 0, tablesTotal: Number(p.tables_total) || null,
         files: Number(p.files_done) || 0, filesTotal: Number(p.files_total) || null }, mine: j.requested_by === userId };
     });
-    return { available: true, jobs, days: EXPORT_DAYS, canDecide: role === "zella_owner" };
+    return { available: true, jobs, days: EXPORT_DAYS };
   };
   const handlers: Record<string, () => Promise<unknown>> = {
     setup_check_duplicates: checkDuplicates,
@@ -562,13 +539,10 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     documents_missing: documentsMissing,
     document_request: documentRequest,
     retry_step: retryStep,
-    export_request: exportRequest,
-    export_decide: exportDecide,
     export_status: exportStatus,
   };
 
   // business_delete_draft and retry_step are audited by their database functions, in the same transaction.
-  // export_request and export_decide are audited by their database functions.
   const audited: Record<string, (r: Json) => Json | null> = {   // null: already audited (no second row)
     // written by zella_request_documents itself, in the same transaction, once that migration is applied
     document_request: (r) => r.auditedInDatabase ? null : ({ action: "business.documents_requested", business_id: r.businessId, entity_type: "business", entity_id: r.businessId,

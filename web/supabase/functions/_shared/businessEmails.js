@@ -67,6 +67,7 @@ export const GROUPS = [
 const CT = ", Chicago time";
 export const SAMPLE = {
   appUrl: "https://app.example.com", supportEmail: "support@example.com",
+  exportLink: "https://app.example.com/export#j=00000000-0000-4000-8000-000000000000&t=sample",
   business: "Harbor Hair Studio", owner: "Morgan", person: "Jordan Lee", role: "owner", recipientName: "Morgan Hale",
   plan: "Apex", period: "Jan 1 to Jan 31, 2027", amount: "$1,079.00", total: "$1,134.40", setupFee: "$599.00", card: "4242",
   date: "Jan 1, 2027", dueDate: "Jan 4, 2027", renewDate: "Feb 1, 2027", trialEnd: "Dec 7, 2026", pauseDate: "Jan 5, 2027",
@@ -477,7 +478,9 @@ export const EMAILS = [
     button: ["Open the request", L(d, "/app/settings/security/privacy")], footer: SVC_FOOT })),
   e("V6", "service", "Data export ready", "an export the owner asked for is ready", M, (d) => ({
     tone: "good", icon: "doc", label: "Export", subject: "Your data export is ready", headline: "Your export is ready",
-    summary: { text: "The export you asked for is ready to download. The link works for 7 days." }, button: ["Download", L(d, "/app/settings/security/data")], footer: SVC_FOOT })),
+    summary: { text: "The export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for up to 24 hours, only for this export. After that, sign in to Zella Voice and ask for a new export. Please don't forward this email." },
+    // D-92: the stored copy carries EXPORT_LINK_PLACEHOLDER; the sender puts the real link in as it sends (D-84); it works for 24 hours, any number of times (D-368)
+    button: ["Download your export", d.exportLink || L(d, "/app/settings/security/data")], footer: SVC_FOOT })),
 
   // ---- the Must emails of the email review (2 Dec 2026). Each is queued in the same transaction as its event
   // (sql/zella_email_must.sql), one key per event. "Waiting" in the name: the event's own function doesn't exist yet,
@@ -986,6 +989,9 @@ export const EMAILS = [
 ];
 
 export const emailByCode = (code) => EMAILS.find((x) => x.code === code);
+// D-92/D-84: the export email (V6) is stored in the outbox with this dead address where its link goes. Only the sender
+// (platform-emails) replaces it, as it sends, with the one-time link; no stored email holds a working link.
+export const EXPORT_LINK_PLACEHOLDER = "https://export-link.zella-voice.invalid/";
 
 // ---------------------------------------------------------------------------------------------------------------
 // The one shared layout
@@ -1241,7 +1247,7 @@ export function renderLayout(def, c, d, mandatory) {
 // One email, rendered: subject, preheader, HTML (tables and inline styles for email clients) and a plain text copy.
 // The preview fills gaps with SAMPLE values. The sender passes { strict: true }: then a fact the email needs and the
 // data doesn't have stops the email (MISSING_FIELD) instead of sending a made up value (COM-9).
-const OPTIONAL = new Set(["supportEmail", "appUrl", "pagePath", "severity", "kind", "mandatory", "recipientName", "recipientEmail", "businessAddress",
+const OPTIONAL = new Set(["exportLink", "supportEmail", "appUrl", "pagePath", "severity", "kind", "mandatory", "recipientName", "recipientEmail", "businessAddress",
   "businessLogoUrl", "legalAddress", "invoiceId", "businessId"]);
 export function renderEmail(code, data = SAMPLE, { strict = false } = {}) {
   const def = emailByCode(code);
