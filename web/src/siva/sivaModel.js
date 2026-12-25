@@ -40,6 +40,16 @@ export function changesOf(live, config) {
   return out.filter((k) => k !== "escalation_rules.fallback_number").sort();
 }
 
+// The number a call is really transferred to, by the rule and order of zella_transfer_destination in the database: the business's own number (the fallback number) while the
+// route says "fallback" and there is one, else the transfer number, else the older transfer_to.phone; "" when there is none. own: the fallback number that is live, where the
+// rules are a draft's (a draft never changes it)
+export const transferNumber = (rules, own = rules?.fallback_number) => (rules?.transfer_route === "fallback" && own ? own : rules?.transfer_number || rules?.transfer_to?.phone || "");
+// Settings, "Passing calls to a person"
+export function transferWords(rules) {
+  const to = transferNumber(rules);
+  return rules?.transfer_enabled === false || !to ? "Off" : `To ${to}${rules.transfer_open_hours_only ? " during opening hours" : ""}`;
+}
+
 // "(212) 555-0119" or "212 555 0119" to +12125550119; null when it isn't a US number. The database checks it again.
 export function usNumber(value) {
   const d = String(value ?? "").replace(/[^\d+]/g, ""), n = d.replace(/^\+?1(?=\d{10}$)/, "");
@@ -69,7 +79,7 @@ export function draftRows(live, config, voices) {
   const reasons = (l) => REASONS.filter(([k]) => (Array.isArray(l) ? l : DEFAULT_REASONS).includes(k)).map(([, w]) => w).join(", ") || "None";
   const tone = (c) => TONES.find(([k]) => k === c?.personality)?.[1] ?? [c?.personality, c?.tone].filter(Boolean).join(", ");
   const say = { Name: (c) => c?.name, Voice: (c) => voice(c?.voice_id), Greeting: (c) => c?.greeting || "The standard greeting", Tone: tone, Instructions: (c) => c?.system_prompt,
-    Transfers: (c) => (c?.escalation_rules?.transfer_enabled === false || !c?.escalation_rules?.transfer_number ? "Off" : "On"), "Transfer number": (c) => c?.escalation_rules?.transfer_number && formatPhoneUs(c.escalation_rules.transfer_number), "Transfer hours": (c) => (c?.escalation_rules?.transfer_open_hours_only ? "Only during opening hours" : "Any time"), "Transfer reasons": (c) => reasons(c?.escalation_rules?.triggers),
+    Transfers: (c) => (c?.escalation_rules?.transfer_enabled === false || !transferNumber(c?.escalation_rules, live?.escalation_rules?.fallback_number) ? "Off" : "On"), "Transfer number": (c) => c?.escalation_rules?.transfer_number && formatPhoneUs(c.escalation_rules.transfer_number), "Transfer hours": (c) => (c?.escalation_rules?.transfer_open_hours_only ? "Only during opening hours" : "Any time"), "Transfer reasons": (c) => reasons(c?.escalation_rules?.triggers),
     "After hours": (c) => AFTER_HOURS.find(([k]) => k === (c?.escalation_rules?.after_hours_mode ?? "take_message"))?.[1], "Never say or do": (c) => (c?.knowledge_base?.restrictions ?? []).join("\n") };
   return changeWords(changesOf(live, config)).map((w) => [w, say[w] ? say[w](live) || "–" : null, say[w] ? say[w](config) || "–" : null]);
 }

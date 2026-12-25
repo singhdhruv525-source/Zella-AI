@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { changeSentence, changeWords, changesOf, draftRows, refused, tabHref, tabIn, usNumber, weekStats } from "../src/siva/sivaModel.js";
+import { changeSentence, changeWords, changesOf, draftRows, refused, tabHref, tabIn, transferNumber, transferWords, usNumber, weekStats } from "../src/siva/sivaModel.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const LIVE = { name: "Siva", voice_id: null, greeting: null, personality: "warm", tone: "", system_prompt: "Greet callers.", escalation_rules: { transfer_enabled: true, transfer_number: "+12125550119", after_hours_mode: "take_message", triggers: ["upset_customer"] }, knowledge_base: { restrictions: ["Give medical advice"], faqs: [1] } };
@@ -36,6 +36,32 @@ test("the addresses: the knowledge base keeps its own, which the whole team can 
 test("a US number however it is typed, and nothing else", () => {
   for (const n of ["(212) 555-0119", "212 555 0119", "1-212-555-0119", "+12125550119"]) assert.equal(usNumber(n), "+12125550119", n);
   for (const n of ["", null, "555-0119", "+442071838750", "012 555 0119", "212555011912"]) assert.equal(usNumber(n), null, String(n));
+});
+
+test("the number calls are transferred to is the one the database uses (zella_transfer_destination), in Settings and on the page", () => {
+  const OWN = "+12125550120", older = { transfer_enabled: true, transfer_number: "", transfer_to: { type: "phone_number", phone: "+12125550133" } }, toOwn = { transfer_enabled: true, transfer_number: "", transfer_route: "fallback", fallback_number: OWN };
+  assert.equal(transferNumber(LIVE.escalation_rules), "+12125550119", "the transfer number");
+  assert.equal(transferNumber(older), "+12125550133", "else the older transfer_to.phone");
+  assert.equal(transferNumber({ ...older, transfer_number: "+12125550119" }), "+12125550119", "the transfer number comes first");
+  assert.equal(transferNumber(toOwn), OWN, "the route sends them to the fallback number");
+  assert.equal(transferNumber({ ...older, transfer_route: "fallback", fallback_number: OWN }), OWN, "also with a transfer number");
+  assert.equal(transferNumber({ ...older, transfer_route: "fallback", fallback_number: "" }), "+12125550133", "a fallback route with no fallback number: the transfer number");
+  assert.equal(transferNumber({ ...toOwn, fallback_number: "+12125550999" }, OWN), OWN, "a draft's rules: the fallback number that is live");
+  assert.equal(transferNumber({ ...older, transfer_route: "primary", fallback_number: OWN }), "+12125550133");
+  for (const none of [undefined, null, {}, { transfer_enabled: true }, { transfer_enabled: true, transfer_route: "fallback" }, { transfer_number: "", transfer_to: { phone: "" } }]) assert.equal(transferNumber(none), "", JSON.stringify(none));
+  // Settings, "Passing calls to a person"
+  assert.equal(transferWords(LIVE.escalation_rules), "To +12125550119");
+  assert.equal(transferWords(older), "To +12125550133", "said Off before");
+  assert.equal(transferWords({ ...toOwn, transfer_open_hours_only: true }), `To ${OWN} during opening hours`, "said Off before");
+  for (const off of [{ ...LIVE.escalation_rules, transfer_enabled: false }, { ...toOwn, transfer_enabled: false }, { transfer_enabled: true }, { transfer_enabled: true, transfer_route: "fallback" }, {}, undefined]) assert.equal(transferWords(off), "Off", JSON.stringify(off));
+  assert.match(src("BusinessSettings.jsx"), /\["Passing calls to a person", transferWords\(r\)\]/);
+  assert.doesNotMatch(src("BusinessSettings.jsx"), /!r\.transfer_number/, "never the transfer number alone");
+  // the page: the Overview and the draft beside what is live say On, and Call rules says where the calls go
+  assert.match(src("siva/Overview.jsx"), /transfers = rules\.transfer_enabled !== false && transferNumber\(rules, page\.live\?\.escalation_rules\?\.fallback_number\)/);
+  assert.deepEqual(draftRows({ ...LIVE, escalation_rules: toOwn }, { ...LIVE, escalation_rules: { ...toOwn, transfer_enabled: false } }, []), [["Transfers", "On", "Off"]]);
+  assert.deepEqual(draftRows({ ...LIVE, escalation_rules: older }, { ...LIVE, escalation_rules: { ...older, transfer_enabled: false } }, []), [["Transfers", "On", "Off"]]);
+  assert.match(src("siva/CallRules.jsx"), /\{toOwn && <p className=\{NOTE\}>Calls go to your own number, \{formatPhoneUs\(own\)\}\.<\/p>\}/);
+  assert.match(src("siva/CallRules.jsx"), /toOwn = rules\.transfer_route === "fallback" && Boolean\(own\)/);
 });
 
 test("the week, with nothing to show said in words", () => {
