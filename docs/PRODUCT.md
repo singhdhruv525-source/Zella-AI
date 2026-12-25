@@ -1173,7 +1173,7 @@ With automatic payment on, the page says there is nothing to pay. More than 7 da
 | Shopify | Order status for the receptionist, read-only scopes | Built |
 | Google Ads lead forms | Leads into the CRM | Built |
 | Meta (Facebook, Instagram, WhatsApp) | Lead ads; messaging is left out of launch (D-39) | Built, off |
-| Settings, Integrations (D-387) | One page for every connection: its status, its account, what it does and its recent activity, with Add integration, "Using another CRM?" and "Request an integration". It starts no new kind of connection: each service keeps the sign in or setup it had | Built 25 Dec 2026, not deployed; its own reads need `sql/zella_integrations_page.sql` (built separately, not applied) |
+| Settings, Integrations (D-387) | One page for every connection: its status, its account, what it does and its recent activity, with Add integration, "Using another CRM?" and "Request an integration". It starts no new kind of connection: each service keeps the sign in or setup it had | Built 25 Dec 2026, not deployed; its own figures, the saved CRM and requests need `sql/zella_integrations_page.sql` (built 25 Dec 2026, not applied; `tests/integrations_page/run.sh`). For owners and admins only |
 | Website crawler | Reads the business's website for knowledge suggestions. Pages are read by the `website-fetch` edge function, which resolves the name and refuses private, loopback, link local, metadata and CGNAT addresses before it connects; wildcard DNS names such as nip.io are refused | Built, off (`website_crawl_live`); the new reader is not deployed |
 | Vapi | Voice calls | Built; real-call authentication open |
 | Telnyx | Texts and phone numbers | Built, off |

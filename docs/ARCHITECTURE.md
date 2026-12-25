@@ -5634,11 +5634,27 @@ reads are the exception, below).
     is `zella_calendar_disconnect`, asked first with what stops. A business has one calendar, so connecting the other one asks first and names the one that is disconnected.
     Everything with several steps keeps its page: the mailbox and the domain (`settings/messages/business-email`), Google Ads and the store (`settings/integrations/available`),
     the website form (`settings/leads`), reviews (the Reviews page), export (`settings/crm/export`). Facebook and Instagram are set up by the Zella Voice team: Request sends a note.
-  - **Four new reads, from `sql/zella_integrations_page.sql` (built separately, not applied).** `zella_integrations_overview(p_business_id)`: leads in 30 days by source, the last
-    sync, the activity lines and the CRM the business named. `zella_other_crm_save(p_business_id, p_name)`: the CRM it uses today (a name of at most 60 characters, or none).
-    `zella_integration_request(p_business_id, p_text)`: a note of at most 500 characters that becomes a support ticket. `zella_admin_integration_asks()`: for the admin, the CRMs
-    named with how many businesses, and the requests. Each fails on its own: its box says it didn't load, with Try again, and the rest of the page works. "Saved" and "sent" are
-    said only after the server answers (`UX-2`).
+  - **Four functions of its own, from `sql/zella_integrations_page.sql` (built, not applied; `tests/integrations_page/run.sh`).** The first three are for the business's owner or
+    Admin only, the row "Lead sources, integrations" of §27 (`zella_can_change_settings`, as `zella_website_forms`; a manager is refused), with the second step when the person has
+    one; the fourth is for a Zella Voice admin who may see businesses (`businesses.view`, what Operations, Integrations already asks for), with the second step. No table or column
+    is added.
+    - `zella_integrations_overview(p_business_id)` reads `{ leads_30d: { total, by_source }, last_sync, activity, other_crm }`. 30 days are today and the 29 days before it on the
+      business's own clock. A lead is an accepted `lead_submissions` row, counted for the service its channel is (website form, chat box, Google Ads, Facebook and Instagram); other
+      sources are not counted. The last sync is the latest of the connected calendar's `last_pushed_at` and `last_pulled_at` and a store's or lead ad record's `last_synced_at`.
+      Activity is the newest 10 lines of what is recorded with a time: the calendar's syncs by day (`calendar_sync_queue`, with the appointments copied for the first time), a
+      calendar whose sign in ended and is still waiting (at the moment its owners were told), a day's leads from each service, a day's Google reviews (the stars when it is one),
+      and connections made or ended (`audit_logs`; a website form's and a lead ad record's own `created_at`). No customer's name, number or address (`D-381` is open), and never a
+      provider's error text.
+    - `zella_other_crm_save(p_business_id, p_name)` keeps the CRM the business uses today in `businesses.setup_data` (`other_crm`), beside the review link and the message policy:
+      a name of at most 60 characters with no control character, or none. The business's export carries it and a purge takes it with the row. Refused while the plan is unpaid, as
+      every Settings write to that row (`PAYMENT_REQUIRED`, D-124); audited as `other_crm_changed`.
+    - `zella_integration_request(p_business_id, p_text)` sends a note of 1 to 500 characters as a support ticket through `zella_business_request` (a feature request, so it stays
+      allowed while the plan is unpaid, D-132) and marks it `metadata.tag = 'integration_request'`, which no member can write another way. The same words from the same person
+      within 10 minutes are the same ticket.
+    - `zella_admin_integration_asks()` reads the CRMs named with how many businesses name each (capitals don't matter; cancelled businesses are not counted) and the newest 20
+      integration requests still open or in progress, each with its business and ticket, never who sent it.
+
+    Each fails on its own: its box says it didn't load, with Try again, and the rest of the page works. "Saved" and "sent" are said only after the server answers (`UX-2`).
   - **Admin, Operations, Integrations** shows "Other CRMs businesses use" and "Integration requests" above its tables; Open goes to that ticket in Support
     (`SupportTickets.jsx` `openTicket`).
   - **Read only** for somebody who can't change settings and while the plan is unpaid: Connect, Reconnect, Disconnect, Save and Send request are off (`ctx.edit`, `WriteButton`).

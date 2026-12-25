@@ -19,3 +19,17 @@
   "Request an integration" tell the admin (Operations, Integrations) which to build.
 - **Lesson:** a regular expression on a line with quotes or angle brackets is read as text by `check-dashes.mjs`: keep it on its own line, without `<`, `>` or a hyphen between letters.
 - **Lesson:** the UI Kit has no integrations page. Its app tiles (Workflow automation), connections list (Profile) and figure cards (Finance) were the parts to borrow.
+- **Its own functions are built (25 Dec 2026, not applied):** `sql/zella_integrations_page.sql` adds the four functions and nothing else; rollback, order file, status row and
+  steps beside it; `tests/integrations_page/run.sh` (62 passed on PostgreSQL 16 and 17, isolated copy only; without the file every check fails).
+  - **Who:** the overview, the CRM and a request are for the owner or an Admin only (the row "Lead sources, integrations" of ARCHITECTURE §27, as `zella_website_forms`); a manager
+    is refused, although the first note to build it said managers too: the matrix wins. The admin read asks for `businesses.view`, as Operations, Integrations does.
+  - **The CRM's name is kept in `businesses.setup_data` (`other_crm`)**, where the review link and the message policy already are: no new column or table, so the export, the purge,
+    row security and the payment stop guard needed nothing new. Every member can read that row, so the name is not private within the business.
+  - **A request is a feature request made by `zella_business_request`**, then marked `metadata.tag = 'integration_request'`. The ticket's category list is fixed by a check
+    (it stays "other") and `metadata.kind` stays "feature", so every screen has words for it and no table changes. Like any feature request it sends no alert to the team: it
+    shows in Support and in Operations, Integrations. The database allows it while the plan is unpaid (D-132); the page's Send button is off then, which is the page's choice.
+  - **No data source, left out:** a lead's name or the service asked for (who sees a customer's details by role is D-381, open; a submission's summary is the visitor's own
+    words); how many appointments a pull read (only its latest time is kept); a calendar error that was put right since (only one still waiting is a line, at the time its owners
+    were told); when Facebook and Instagram were disconnected by the team (only "Remove" in Settings is recorded); when a website form was switched off or removed; anything for
+    the chat box apart from its leads. Reviews count by the day they were written on Google, not the day they were fetched.
+- **Lesson:** a function a platform admin calls can't prove its answer by reading tables in the same session: row security hides them from the admin. Check as the test's own role.
