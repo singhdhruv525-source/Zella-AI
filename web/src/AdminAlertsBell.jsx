@@ -6,6 +6,7 @@ import { chime, deviceAlerts, desktopAlert, tabCount, unlockAlerts } from "./liv
 import { alertTotal, bellCount, bellPanelState, bellRetry, countBadge } from "./admin/honestNumbers.js";
 import { Popup } from "./ui/Popup";
 import { Alert, Done, Tag, Timeline, TimelineItem } from "./ui/PopupParts";
+import { TICKET_WORDS_NEED_SUPPORT, alertsLeftOutText } from "./copy/ticketWords.js";
 
 // The Zella Voice admin dashboard's bell: open platform alerts (provider down, queues stuck, failed jobs...), newest and most
 // severe first. Acknowledge takes one off the list (zella_admin_acknowledge_alert); Monitoring has the full picture.
@@ -32,6 +33,9 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const retries = useRef(0);   // re-reads after "updating" in a row (bellRetry); reset by a load that agrees or the timer
   const seen = useRef(null);
   const bell = useRef(null);
+  // open alerts the database keeps from this admin: one from before sql/zella_ticket_subjects.sql may hold what a support ticket says, which needs Support
+  // access. The bell says how many, so an empty list is never read as "all calm" over one
+  const [leftOut, setLeftOut] = useState(0);
 
   async function load() {
     const gen = ++refresh.current;
@@ -53,6 +57,10 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
     seen.current = new Set(list.map((a) => a.id));
     setListGen(gen);
     setRows(list);   // the list shows now; the counts follow and never hold it back
+    // a database without the function yet, or a read that failed: nothing is said, and the bell works as before
+    Promise.resolve(supabase.rpc("zella_admin_alerts_left_out")).then((r) => r, (err) => ({ error: err })).then((r) => {
+      if (gen === refresh.current) setLeftOut(!r.error && Number.isInteger(r.data) && r.data > 0 ? r.data : 0);
+    });
     // the true counts, from count queries (row security applies as for the list), never the length of the 40 rows
     const count = (q) => q.then((r) => r, (err) => ({ error: err }));
     const base = () => supabase.from("platform_alerts").select("id", { count: "exact", head: true }).eq("status", "open");
@@ -117,11 +125,12 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
           </>}>
           {error && <Alert tone="d" title="Not acknowledged">{error}</Alert>}
           {loadFailed && <Alert tone="d" title="Couldn't load">Alerts couldn&apos;t be loaded, so this list may be out of date. <button type="button" className="zp-link" onClick={load}>Try again</button></Alert>}
+          {leftOut > 0 && <div className="zp-box" role="status"><span className="zp-muted">{alertsLeftOutText(leftOut)} {TICKET_WORDS_NEED_SUPPORT}</span></div>}
           {panel === "loading" ? (
             <div className="zp-box" role="status"><Tag>Loading</Tag><span className="zp-muted">Loading alerts…</span></div>
-          ) : panel === "failed" ? null : panel === "calm" ? (
+          ) : panel === "failed" ? null : panel === "calm" ? (leftOut > 0 ? null : (
             <Done title="All systems calm."><p className="zp-muted">Nothing needs you right now.</p></Done>
-          ) : panel === "updating" ? (
+          )) : panel === "updating" ? (
             <div className="zp-box" role="status"><span className="zp-muted">New alerts are coming in. Updating the list…</span></div>
           ) : panel === "checking" ? (
             <div className="zp-box" role="status"><span className="zp-muted">Checking for alerts…</span></div>

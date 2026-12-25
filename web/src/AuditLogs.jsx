@@ -16,6 +16,7 @@ import { RECORD_TYPES, auditActionOptions, auditQuery, entryWho, filtersOn, isSy
 import { changeRows } from "./business/changes";
 import { formatInstant, viewerZone } from "./lib/time";
 import { Empty, Facts, Field, Heading, LoadError, Notice, TAP } from "./admin/secaudit/parts.jsx";
+import { TICKET_WORDS_NEED_SUPPORT, exportLeftOutText, ticketWordsHidden } from "./copy/ticketWords.js";
 
 // Admin > Audit logs, in the owner's UI Kit (owner approved mock-up, 20 Dec 2026; web/src/dev/KitSecurityAudit.jsx).
 // Every admin and system change: filters (business, action, person, record type in words, days in the viewer's zone),
@@ -156,7 +157,9 @@ export default function AuditLogs({ onOpenBusiness }) {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       const which = filters.system ? "System changes are included." : "System changes are left out, as on the page.";
-      setNotice(`${r.truncated ? `Exported the newest ${r.rows.toLocaleString()} entries. Narrow the filters to export the rest.` : `Exported ${r.rows.toLocaleString()} entries.`} ${which}`);
+      // the file leaves out what a support ticket says for an admin without Support access, and the notice says in how many entries
+      const leftOut = exportLeftOutText(r.ticketWordsHiddenRows);
+      setNotice(`${r.truncated ? `Exported the newest ${r.rows.toLocaleString()} entries. Narrow the filters to export the rest.` : `Exported ${r.rows.toLocaleString()} entries.`} ${which}${leftOut ? ` ${leftOut} ${TICKET_WORDS_NEED_SUPPORT}` : ""}`);
     } catch (err) {
       setExportError(friendlyError(err));
     } finally {
@@ -350,6 +353,8 @@ function EntryPanel({ log, onClose, onOpenBusiness, onRecord }) {
           <section>
             <h3 className="tw:m-0 tw:mb-2 tw:text-sm tw:font-semibold">What changed</h3>
             <ChangeList log={log} />
+            {/* the server left out what the ticket says (ticket_words_hidden): said in words, under the fields it names */}
+            {ticketWordsHidden(log) && <p className="tw:m-0 tw:mt-2 tw:text-sm tw:text-muted-foreground">{TICKET_WORDS_NEED_SUPPORT}</p>}
           </section>
           {(log.old_data || log.new_data) && (
             <section>
@@ -362,7 +367,7 @@ function EntryPanel({ log, onClose, onOpenBusiness, onRecord }) {
                   {log.new_data && <div><h4 className="tw:m-0 tw:mb-1 tw:text-xs tw:font-semibold">{log.old_data ? "After" : "Recorded"}</h4><pre className="tw:m-0 tw:max-h-72 tw:overflow-auto tw:whitespace-pre-wrap tw:rounded-[var(--zella-radius-control)] tw:bg-[var(--zella-subtle)] tw:p-3 tw:text-xs">{JSON.stringify(log.new_data, null, 2)}</pre></div>}
                 </div>
               )}
-              <p className="tw:m-0 tw:mt-2 tw:text-xs tw:text-muted-foreground">The raw record is exactly what was stored, for checking.</p>
+              <p className="tw:m-0 tw:mt-2 tw:text-xs tw:text-muted-foreground">{ticketWordsHidden(log) ? "The raw record leaves out what the ticket says." : "The raw record is exactly what was stored, for checking."}</p>
             </section>
           )}
           {who.recordedByDatabase && (

@@ -1,0 +1,29 @@
+// What a support ticket says is the business's own words, and the server sends it only to an admin with Support access (support.manage). Without it the
+// server leaves the words out of the audit record it sends and marks the entry (ticket_words_hidden), and the database keeps an alert that may hold them
+// from the bell (owner-provision-business/ticket_words.ts, sql/zella_ticket_subjects.sql). Each screen then says so in a sentence, never with an empty
+// state that reads as "nothing here" (audit of 25 Dec 2026).
+export const TICKET_WORDS_NEED_SUPPORT = "You need Support access to see what a ticket says.";
+// what the server puts where the words were (the same text as ticket_words.ts TICKET_WORDS_HIDDEN; web/tests/ticketWords.test.mjs keeps them the same)
+export const TICKET_WORDS_HIDDEN = "Not shown. Needs Support access.";
+
+// the server left words out of this audit entry
+export const ticketWordsHidden = (log) => log?.ticket_words_hidden === true;
+
+// One entry's lines for a list (a business's Activity): its own lines (sectionKit.js activityLines), without the ones that only repeat the server's stand
+// in, then the sentence. An entry with nothing left out keeps its lines exactly as they are.
+export function auditLinesFor(log, own) {
+  const lines = Array.isArray(own) ? own : [];
+  return ticketWordsHidden(log) ? [...lines.filter((l) => !String(l).includes(TICKET_WORDS_HIDDEN)), TICKET_WORDS_NEED_SUPPORT] : lines;
+}
+
+// The bell: how many open alerts the database keeps from this admin (zella_admin_alerts_left_out). Nothing to say for none, or for no number.
+export function alertsLeftOutText(n) {
+  if (!Number.isInteger(n) || n < 1) return "";
+  return n === 1 ? "1 open alert about a support ticket is not listed here." : `${n.toLocaleString("en-US")} open alerts about support tickets are not listed here.`;
+}
+
+// The audit export: in how many of the file's entries the server left a ticket's words out
+export function exportLeftOutText(n) {
+  if (!Number.isInteger(n) || n < 1) return "";
+  return `What a ticket says is left out of ${n === 1 ? "1 entry" : `${n.toLocaleString("en-US")} entries`}.`;
+}

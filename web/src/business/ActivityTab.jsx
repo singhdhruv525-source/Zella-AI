@@ -13,6 +13,7 @@ import { formatDateTime, timeAgo } from "../ownerFormat";
 import { Button } from "@/components/ui/button";
 import { BodyState, EmptyBlock, Section, Timeline } from "./kit";
 import { activityLines, isSystemRecord } from "./sectionKit.js";
+import { auditLinesFor } from "../copy/ticketWords.js";
 import SupportTab from "./SupportTab";
 
 const SHOWN = 4;
@@ -23,7 +24,8 @@ const item = (log) => ({
   title: actionLabel(log.action, log.entity_type),
   meta: <>{log.actor ?? (log.user_id ? "Someone not shown here" : "Zella Voice system")},{" "}
     <time dateTime={log.created_at} title={formatDateTime(log.created_at)}>{timeAgo(log.created_at).toLowerCase()}</time></>,
-  lines: activityLines(log.old_data, log.new_data),
+  // an entry about a support ticket says "You need Support access to see what a ticket says." where the server left its words out
+  lines: auditLinesFor(log, activityLines(log.old_data, log.new_data)),
 });
 
 // activityShown: this admin has audit.view and the server sent the activity (BusinessDetails.jsx, fails closed)
