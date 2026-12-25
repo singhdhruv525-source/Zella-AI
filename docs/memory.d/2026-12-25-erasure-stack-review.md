@@ -1,7 +1,8 @@
 # 25 Dec 2026: a review of the erasure and export pull requests (#692, #696, #269). Built, not applied
 
 Eight points were raised. Two were real gaps and are fixed. Two were not reachable today and are closed as hardening.
-Four pointed at code that is no longer in the branches. Each change has a test that failed first.
+Four pointed at code that is no longer in the branches. A ninth, found during the work and confirmed by a second
+reviewer, was a real gap and is fixed too. Each change has a test that failed first.
 
 - **#692, the export's file list.** `zella_export_files` listed every record file whose row was not removed, so a file the
   content check refused, and one not checked yet, went into a whole business export. It now lists a record file only while
@@ -11,9 +12,9 @@ Four pointed at code that is no longer in the branches. Each change has a test t
   references (`n8n/src/build.mjs`, `n8n/src/router-result.js`), so neither held a customer's words. But
   `zella_finish_execution` stores whatever it is given, and the erasure already treats the steps that way. The step is now
   cleared and the references redacted, not emptied: same shape and keys, so which provider was called stays known and the
-  retry checks that read `provider_refs` still see that a provider received a request. `zella_erase_customer_records`
-  after this file is `110436fb` (was `9d639be0`); the two files above it follow: `dd1e8ac8` after #698 (was `f4965e65`),
-  `4a55fad6` after #700 (was `0223a917`). `tests/erase_customer_unkeyed_copies/race.sh` used to say the erasure keeps
+  retry checks that read `provider_refs` still see that a provider received a request. The function's
+  fingerprints changed for this, and again for the retry fix below, which has the ones that stand.
+  `tests/erase_customer_unkeyed_copies/race.sh` used to say the erasure keeps
   provider references: that note is gone.
 - **#269, closing the mailed pop-up (hardening).** Through the API a password only session of an owner with a second
   factor was already refused before any function ran (`zella_pre_request`). `zella_owner_export_seen` itself had no
@@ -29,5 +30,24 @@ Four pointed at code that is no longer in the branches. Each change has a test t
   export id's shape, clearing the notice only once the server confirms, 44px touch targets) are for those screens when they
   are built. The email's "works for 24 hours" follows D-368, and the link's endpoint answers a link that ended early in
   plain words, with how to ask for a new export (`export-link/logic.ts`).
+- **#696, retries after an erasure (a real gap, found while fixing the above).** With a run's steps redacted, their
+  statuses read `[removed]`, so the retries' check "a step already succeeded" counted none. A failed event stayed failed
+  and its dead letter stayed open. An event whose run had already sent a text could then be sent back to run on a
+  redacted payload, three ways: `zella_retry_event`, `zella_admin_run_retry` (it also takes a rejected event, so one the
+  erasure had rejected with a failed run behind it) and the business's own `zella_retry_dead_letter`, which checks
+  nothing about the event. All three are live, so none is edited. The erasure makes the event final instead: a failed
+  event is rejected too and marked `customer_erased`; its failed runs are cancelled; its dead letters lose their reason
+  and the open ones are dismissed; and the new trigger `zella_erased_event_final` on `automation_events` refuses a change
+  of such an event's status, which also stops a retry that read the event before the erasure and waited for its lock
+  (without the trigger, `zella_admin_run_retry` put the event back in that case). A customer who was not erased is
+  retried as before. `zella_erase_customer_records` is now `c163796f` after #696, `71910c4d` after #698 and `bbe17e9c`
+  after #700; the trigger function is `bc2863bd`. Tests: `tests/erase_customer_unkeyed_copies/retry.sql` and `race.sh`,
+  red first.
+- **Seen, not changed:** `zella_admin_run_reviewed` sets a dead letter's status to `resolved`, which the table's check
+  does not allow (`open`, `retried`, `dismissed`), so marking a failed run reviewed fails when its event has a dead
+  letter (tried on an isolated copy of production), and `zella_retry_dead_letter` puts any event back without looking at
+  its status or its runs, also for a customer who was not erased. Both are live and outside this stack.
+- **Lesson:** a state that must be final is made final where it is stored, not by each reader's check: three functions
+  could put an event back, and one of them was not in the review.
 - **Lesson:** a fingerprint that changes low in a stack changes every guard above it. Each was found by searching for the
   old value in `sql/`, `tests/` and `docs/`, and each file was applied and rolled back on a scratch copy before its suite ran.
