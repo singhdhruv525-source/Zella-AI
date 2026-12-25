@@ -17,6 +17,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Icon } from "@/Icon";
 import { Shell } from "./KitCrmCommonBase.jsx";
 import { Dot, H, MUTED, TINT, Title } from "./KitSivaPage.jsx";
+import facebook from "../assets/brands/facebook.svg";
+import gmail from "../assets/brands/gmail.svg";
+import googleAds from "../assets/brands/google-ads.svg";
+import googleBusiness from "../assets/brands/google-business-profile.svg";
+import googleCalendar from "../assets/brands/google-calendar.svg";
+import hubspot from "../assets/brands/hubspot.svg";
+import instagram from "../assets/brands/instagram.svg";
+import outlook from "../assets/brands/outlook.svg";
+import whatsapp from "../assets/brands/whatsapp.svg";
 
 const BIZ = { name: "Example Salon", customers: "Clients", group: "Salon", items: [{ id: "cards", label: "Client cards", icon: "palette" }, { id: "memberships", label: "Memberships", icon: "card_membership" }] };
 const TABS = ["Business profile", "Hours", "Services", "Communication", "Leads", "Integrations", "Notifications", "Security"];
@@ -31,9 +40,9 @@ const Tile = ({ icon, tint, label, value, unit, note, children }) => <Card class
 const APPS = [
   ["calendar_month", "info", "Calendar", "Google Calendar", "Two way appointment sync", "on", "Synced 2 min ago"],
   ["event", "info", "Calendar", "Outlook Calendar", "Two way appointment sync", "bad", "Sign in again to keep syncing"],
-  ["mail", "coral", "Email", "Gmail", "Send customer email from your address", "on", "hello@examplesalon.test"],
-  ["forward_to_inbox", "info", "Email", "Outlook", "Send customer email from your address", "off", null],
-  ["alternate_email", "success", "Email", "Your own domain", "Send from any address at your domain", "off", null],
+  ["mail", "coral", "Email", "Gmail", "Email from your own address", "on", "hello@examplesalon.test"],
+  ["forward_to_inbox", "info", "Email", "Outlook", "Email from your own address", "off", null],
+  ["alternate_email", "success", "Email", "Your own domain", "Email from your own domain", "off", null],
   ["ads_click", "warning", "Leads", "Google Ads", "Leads from your lead forms", "on", "9 leads in 30 days"],
   ["language", "success", "Leads", "Website form", "Leads from the form on your website", "on", "14 leads in 30 days"],
   ["chat_bubble", "info", "Leads", "Website chat", "Leads from the chat box on your website", "on", "5 leads in 30 days"],
@@ -41,18 +50,24 @@ const APPS = [
   ["chat", "success", "Messages", "WhatsApp", "Customer messages in your inbox", "ask", "Set up by Zella Voice"],
   ["star", "warning", "Reviews", "Google Business Profile", "Reviews and your replies", "on", "12 new reviews in 30 days"],
   ["download", "info", "Your data", "Export records", "Download your records as files", "open", "Clients, calls, appointments"],
-  ["upload_file", "success", "Your data", "Import clients", "Bring your client list from a file", "soon", null],
-  ["hub", "coral", "Other CRM", "HubSpot", "Log calls, leads and bookings in HubSpot", "soon", null],
+  ["upload_file", "success", "Your data", "Import clients", "Your client list from a file", "soon", null],
+  ["hub", "coral", "Other CRM", "HubSpot", "Calls, leads and bookings", "soon", null],
 ];
+// each service's own logo, unchanged, on a white tile (owner, 25 Dec 2026: "with their official logo"; web/src/assets/brands/README.md). Zella Voice's own features keep the app's icons.
+const LOGO = { "Google Calendar": [googleCalendar], "Outlook Calendar": [outlook], Gmail: [gmail], Outlook: [outlook], "Google Ads": [googleAds], "Facebook and Instagram": [facebook, instagram], WhatsApp: [whatsapp], "Google Business Profile": [googleBusiness], HubSpot: [hubspot] };
+const Mark = ({ name, icon, tint, size = "tw:size-10" }) => { const l = LOGO[name];
+  return l ? <span aria-hidden="true" className={cn("tw:flex tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg tw:border tw:border-border tw:bg-[var(--zella-paper)]", size)}>{l.length === 1 ? <img src={l[0]} alt="" className="tw:size-6 tw:object-contain" /> : <span className="tw:flex tw:gap-0.5">{l.map((src) => <img key={src} src={src} alt="" className="tw:size-4 tw:object-contain" />)}</span>}</span>
+    : <span aria-hidden="true" className={cn("tw:flex tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg", size, TINT[tint])}><Icon name={icon} size="sm" /></span>; };
 const SHOW = { on: ["success", "Connected", "Manage"], bad: ["warning", "Action required", "Reconnect"], off: ["plain", "Not connected", "Connect"], ask: ["plain", "Not connected", "Request"], open: ["success", "Ready", "Open"], soon: ["plain", "Not available yet", null] };
 const KINDS = ["All", "Calendar", "Email", "Leads", "Messages", "Reviews", "Your data"];
 
-// a small card (owner, 25 Dec 2026: "make smaller cards"): icon and name, one line, then the status and its one button. Four across on a wide screen.
-const App = ({ a }) => { const [icon, tint, kind, name, what, state, note] = a, [t, said, verb] = SHOW[state], quiet = state === "on" || state === "open";
-  return <Card className={cn("tw:gap-3 tw:py-4", state === "soon" && "tw:bg-[var(--zella-alt)]")}><CardContent className="tw:flex tw:h-full tw:flex-col tw:gap-3 tw:px-4">
-    <div className="tw:flex tw:items-center tw:gap-3"><span aria-hidden="true" className={cn("tw:flex tw:size-10 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg", TINT[tint])}><Icon name={icon} size="sm" /></span><div className="tw:min-w-0"><h2 className="tw:m-0 tw:truncate tw:text-sm tw:font-semibold">{name}</h2><p className={NOTE}>{kind}</p></div></div>
-    <p className={cn("tw:m-0 tw:line-clamp-2 tw:min-h-10 tw:text-sm", state === "bad" ? "tw:text-[var(--zella-warning)]" : MUTED)}>{(state === "on" || state === "bad") && note ? note : what}</p>
-    <div className="tw:mt-auto tw:flex tw:min-h-11 tw:items-center tw:justify-between tw:gap-2"><Pill t={t}>{said}</Pill>{verb && <Button variant={quiet ? "ghost" : state === "bad" ? "default" : "outline"} className={cn(H, "tw:px-3", quiet && "tw:-me-3")}>{verb}</Button>}</div>
+// one short row in a card (owner, 25 Dec 2026: "make smaller cards", then "integration card should be smaller"): as the kit's connections list, the icon carries the
+// status as a dot (green connected, amber action required), then the name with one line, then its one button. Three across on a wide screen.
+const App = ({ a }) => { const [icon, tint, , name, what, state, note] = a, [t, said, verb] = SHOW[state], quiet = state === "on" || state === "open", lit = state === "on" || state === "bad" || state === "open";
+  return <Card className={cn("tw:min-w-0 tw:gap-0 tw:py-3.5", state === "soon" && "tw:bg-[var(--zella-alt)]")}><CardContent className="tw:flex tw:items-center tw:gap-3 tw:px-3.5">
+    <span className="tw:relative tw:shrink-0"><Mark name={name} icon={icon} tint={tint} />{lit && <span aria-hidden="true" className="tw:absolute tw:-end-1 tw:-bottom-1 tw:size-3.5 tw:rounded-full tw:border-2 tw:border-card" style={{ background: FILL[t] }} />}</span>
+    <div className="tw:min-w-0 tw:flex-1"><h2 className="tw:m-0 tw:truncate tw:text-sm tw:font-semibold">{name}<span className="tw:sr-only">, {said}</span></h2><p className={cn("tw:m-0 tw:truncate tw:text-xs", state === "bad" ? "tw:text-[var(--zella-warning)]" : MUTED)}>{lit && note ? note : what}</p></div>
+    {verb ? <Button variant={quiet ? "ghost" : state === "bad" ? "default" : "outline"} className={cn(H, "tw:px-3", quiet && "tw:-me-2")}>{verb}</Button> : <Pill>Not available yet</Pill>}
   </CardContent></Card>; };
 
 const ACTIVITY = [["calendar_month", "info", "Google Calendar synced", "3 appointments added to your calendar", "2 min ago"], ["language", "success", "New lead from your website form", "Mia Example, highlights", "38 min ago"], ["event", "warning", "Outlook Calendar stopped syncing", "The sign in ended. Reconnect to continue.", "Today, 9:12 AM"], ["ads_click", "warning", "New lead from Google Ads", "Leo Example, bridal party", "Yesterday, 4:40 PM"], ["star", "warning", "New Google review", "5 stars from Ana Example", "Yesterday, 1:05 PM"]];
@@ -78,9 +93,9 @@ const Page = ({ over }) => <Frame>
     <Tile icon="person_add" tint="info" label="Leads received" value="28" unit="in 30 days" note="Website form 14, Google Ads 9, chat 5" />
     <Tile icon="schedule" tint="coral" label="Last sync" value="2 min" unit="ago" note="Google Calendar" />
   </div>
-  <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2 tw:lg:grid-cols-3 tw:xl:grid-cols-4">
+  <div className="tw:grid tw:gap-3 tw:sm:grid-cols-2 tw:xl:grid-cols-3">
     {APPS.map((a) => <App key={a[3]} a={a} />)}
-    <div className="tw:flex tw:flex-col tw:gap-3 tw:rounded-xl tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-4 tw:xl:col-span-2"><div className="tw:flex tw:items-center tw:gap-3"><Dot icon="add_link" tint="coral" /><p className="tw:m-0 tw:text-sm tw:font-semibold">Don't see yours?</p></div><p className={cn("tw:m-0 tw:min-h-10 tw:text-sm", MUTED)}>Tell us which service you need and what it should do. The Zella Voice team reads every request.</p><Button variant="outline" className={cn(H, "tw:mt-auto tw:sm:self-start")}>Request an integration</Button></div>
+    <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-xl tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-3.5"><Dot icon="add_link" tint="coral" /><div className="tw:min-w-0 tw:flex-1"><p className="tw:m-0 tw:truncate tw:text-sm tw:font-semibold">Don't see yours?</p><p className={cn("tw:m-0 tw:truncate tw:text-xs", MUTED)}>Tell us what you need</p></div><Button variant="outline" className={cn(H, "tw:px-3")}>Request</Button></div>
   </div>
   <div className="tw:grid tw:items-start tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_360px]">
     <Card className="tw:min-w-0 tw:gap-4"><CardHeader><Title>Recent activity</Title><p className={cn(NOTE, "tw:pt-1.5")}>What your connections did, newest first</p></CardHeader>
@@ -94,7 +109,7 @@ const Page = ({ over }) => <Frame>
 // One connection, on the same page: what it does, the account, when it last worked, and how to stop it
 const Fact = ({ l, children }) => <div className="tw:flex tw:justify-between tw:gap-4 tw:text-sm"><dt className={MUTED}>{l}</dt><dd className="tw:m-0 tw:text-end tw:font-medium">{children}</dd></div>;
 const Panel = () => <Sheet open><SheetContent className="zv tw:gap-0 tw:sm:max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
-  <SheetHeader className="tw:pe-14"><div className="tw:flex tw:items-center tw:gap-3"><span aria-hidden="true" className={cn("tw:flex tw:size-12 tw:items-center tw:justify-center tw:rounded-xl", TINT.info)}><Icon name="calendar_month" /></span><div><SheetTitle className="tw:text-lg">Google Calendar</SheetTitle><SheetDescription>Two way appointment sync</SheetDescription></div></div></SheetHeader>
+  <SheetHeader className="tw:pe-14"><div className="tw:flex tw:items-center tw:gap-3"><Mark name="Google Calendar" size="tw:size-12" /><div><SheetTitle className="tw:text-lg">Google Calendar</SheetTitle><SheetDescription>Two way appointment sync</SheetDescription></div></div></SheetHeader>
   <div className="tw:flex tw:flex-1 tw:flex-col tw:gap-6 tw:overflow-y-auto tw:px-4 tw:pb-4">
     <div className={cn("tw:flex tw:items-center tw:gap-3 tw:rounded-xl tw:p-3 tw:text-sm", TINT.success, "tw:text-foreground")}><Icon name="check_circle" size="sm" /><span className="tw:flex-1">Connected and working. Synced 2 min ago.</span><Button variant="outline" className="tw:h-9 tw:bg-card">Sync now</Button></div>
     <dl className="tw:m-0 tw:flex tw:flex-col tw:gap-3"><Fact l="Account">olive@examplesalon.test</Fact><Fact l="Calendar">Salon bookings</Fact><Fact l="Connected by">Olive Example</Fact><Fact l="Connected on">Dec 2, 2026</Fact><Fact l="Appointments synced">214 in 30 days</Fact></dl>
@@ -109,7 +124,7 @@ const Panel = () => <Sheet open><SheetContent className="zv tw:gap-0 tw:sm:max-w
 const Add = () => <Dialog open><DialogContent className="zv tw:gap-4 tw:sm:max-w-xl">
   <DialogHeader><DialogTitle>Add integration</DialogTitle><DialogDescription>Connect a service to Zella Voice. You can disconnect it any time.</DialogDescription></DialogHeader>
   <InputGroup className="tw:h-11"><InputGroupAddon><Icon name="search" size="sm" /></InputGroupAddon><InputGroupInput aria-label="Search" placeholder="Search" /></InputGroup>
-  <ul className="tw:m-0 tw:max-h-96 tw:list-none tw:divide-y tw:divide-border tw:overflow-y-auto tw:p-0">{APPS.filter((a) => !["on", "open"].includes(a[5])).map(([i, t, , name, what, state]) => <li key={name} className="tw:flex tw:items-center tw:gap-3 tw:py-3 tw:text-sm"><Dot icon={i} tint={t} /><span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:font-medium">{name}</span><span className={cn("tw:block tw:truncate", MUTED)}>{what}</span></span>{SHOW[state][2] ? <Button variant={state === "bad" ? "default" : "outline"} className={H}>{SHOW[state][2]}</Button> : <Pill>Not available yet</Pill>}</li>)}</ul>
+  <ul className="tw:m-0 tw:max-h-96 tw:list-none tw:divide-y tw:divide-border tw:overflow-y-auto tw:p-0">{APPS.filter((a) => !["on", "open"].includes(a[5])).map(([i, t, , name, what, state]) => <li key={name} className="tw:flex tw:items-center tw:gap-3 tw:py-3 tw:text-sm"><Mark name={name} icon={i} tint={t} /><span className="tw:min-w-0 tw:flex-1"><span className="tw:block tw:font-medium">{name}</span><span className={cn("tw:block tw:truncate", MUTED)}>{what}</span></span>{SHOW[state][2] ? <Button variant={state === "bad" ? "default" : "outline"} className={H}>{SHOW[state][2]}</Button> : <Pill>Not available yet</Pill>}</li>)}</ul>
   <div className="tw:flex tw:flex-col tw:gap-2 tw:border-t tw:border-border tw:pt-4"><Label htmlFor="ask">Need something else?</Label><Textarea id="ask" rows={2} placeholder="Tell us which service and what you want it to do" /><Button variant="outline" className={cn(H, "tw:self-start")}>Send request</Button></div>
 </DialogContent></Dialog>;
 
