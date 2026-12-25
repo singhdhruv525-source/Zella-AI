@@ -7,7 +7,8 @@ production's `zella_export_rows`. Then redeploy `business-export`, so it reports
 - For exports made after the customer existed: a ready export ends now, also one whose 7 days ran out but isn't marked expired yet. One
   being made that has copied a table finishes, and is ended the moment it finishes instead of becoming ready. Both are audited, without
   personal data. One that has copied nothing yet finishes as usual: it copies the customer already erased.
-- The file list never offers a record file whose row is removed or missing.
+- The file list offers a record file only while its row is ready (it passed its content check): never one that is removed, refused by
+  the check, not checked yet, or missing.
 - The stored files of an ended export stay until `sql/zella_export_file_purge.sql` (#700) is applied and its switch is on.
 - **Links to an ended export.** The link emailed to the owner (#269, not applied yet) is checked on our server at each use, works for 24
   hours, and stops at once when this ends its export (D-368); file addresses handed out just before last up to 5 minutes. A storage address the
