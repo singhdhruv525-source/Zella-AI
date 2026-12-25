@@ -21,10 +21,8 @@ MIG="$REPO/sql/zella_business_email_caps.sql"; RB="$REPO/sql/rollback/zella_busi
 STACK=(sql/zella_platform_emails.sql tests/business_email/prod_prepare_email.sql sql/zella_oauth_states.sql sql/zella_business_email.sql
        sql/zella_business_email_send.sql sql/zella_email_action_buttons.sql sql/zella_business_email_mailbox.sql)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" != 1 ]; then
-  "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-for d in "$DB" "$DB2"; do "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $d" -c "create database $d template zbase" > /dev/null || exit 1; done
+. "$REPO/tests/lib/zbase_template.sh"; ZBASE=$(zella_zbase_template) || { echo "could not build the baseline's template"; exit 1; }   # never a stale copy of the baseline
+for d in "$DB" "$DB2"; do "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $d" -c "create database $d template $ZBASE" > /dev/null || exit 1; done
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 q2() { "${P[@]}" -d "$DB2" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -f "$1" 2>&1; }

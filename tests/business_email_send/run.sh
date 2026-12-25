@@ -20,10 +20,8 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_business_email_send.sql"; RB="$REPO/sql/rollback/zella_business_email_send_rollback.sql"
 PREP=public.zella_prepare_email\(uuid,uuid,text,jsonb,text\); LOG=public.zella_log_outbound_email\(uuid,uuid,text,text,text,text,text,text,text,jsonb\)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" != 1 ]; then
-  "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-mk() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" -c "create database $1 template zbase" > /dev/null || exit 1
+. "$REPO/tests/lib/zbase_template.sh"; ZBASE=$(zella_zbase_template) || { echo "could not build the baseline's template"; exit 1; }   # never a stale copy of the baseline
+mk() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" -c "create database $1 template $ZBASE" > /dev/null || exit 1
   "${P[@]}" -d "$1" -f "$REPO/tests/business_email/prod_prepare_email.sql" > /dev/null || exit 1; }
 md5of() { "${P[@]}" -d "${2:-$DB}" -c "select md5(pg_get_functiondef('$1'::regprocedure))"; }
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
