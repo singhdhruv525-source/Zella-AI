@@ -103,10 +103,16 @@ async function hmacHex(secret: string, message: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(message)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+// The app address is a server setting, never a reader's input; it still goes into the email's HTML. So it must be a plain
+// https address (a path is fine): one with a quote, a bracket, &, ?, #, a backslash or a space could end the attribute,
+// add a parameter or carry a second fragment, and makes no link at all. And every character of the finished link is
+// escaped for the HTML copy (CodeAnt on #269, 25 Dec 2026).
+const APP_ADDRESS = /^https:\/\/[^\s/"'<>&?#`\\]+(\/[^\s"'<>&?#`\\]*)?$/;
+const escHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 async function withExportLink(e: Json, body: Json, d: Deps): Promise<boolean> {
   const html = str(body.html), text = str(body.text);
   if (!html.includes(EXPORT_LINK_PLACEHOLDER) && !text.includes(EXPORT_LINK_PLACEHOLDER)) return true;   // not an export link email
-  if (!/^https:\/\/[^\s/]+/.test(d.appUrl ?? "")) return false;
+  if (!APP_ADDRESS.test(d.appUrl ?? "")) return false;
   if (!d.linkSecret || !str(e.id)) return false;
   const code = await hmacHex(d.linkSecret, `zella-export-link:${str(e.id)}`);
   const minted = await d.rpc("zella_export_link_mint", { p_email: e.id, p_hash: await sha256Hex(code) });
@@ -114,7 +120,7 @@ async function withExportLink(e: Json, body: Json, d: Deps): Promise<boolean> {
   if (minted.error || typeof job !== "string" || !/^[0-9a-f-]{36}$/.test(job)) return false;
   // in the fragment: a browser never sends it to the server, so no access log, proxy or referrer holds the code
   const link = `${String(d.appUrl).replace(/\/+$/, "")}/export#j=${job}&t=${code}`;
-  body.html = html.split(EXPORT_LINK_PLACEHOLDER).join(link.replace("&", "&amp;"));
+  body.html = html.split(EXPORT_LINK_PLACEHOLDER).join(escHtml(link));
   body.text = text.split(EXPORT_LINK_PLACEHOLDER).join(link);
   return true;
 }

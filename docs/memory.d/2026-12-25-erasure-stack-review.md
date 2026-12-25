@@ -57,3 +57,15 @@ reviewer, was a real gap and is fixed too. Each change has a test that failed fi
   could put an event back, and one of them was not in the review.
 - **Lesson:** a fingerprint that changes low in a stack changes every guard above it. Each was found by searching for the
   old value in `sql/`, `tests/` and `docs/`, and each file was applied and rolled back on a scratch copy before its suite ran.
+
+**Third round, 25 Dec 2026 (CodeAnt on the new heads).**
+
+- #698: a consent the erased person gave for someone else stays and still names them as the giver; a reason typed when it is revoked later
+  was stored. `zella_consent_revoke` now waits for the giver's erasure too and throws that reason away (`tests/erase_customer_other_refs/late_text.sql`
+  failed in all three cases before the fix).
+- #269, the export email: the sender escaped only the link's first `&` for the HTML copy and checked only the start of the app address. The
+  app address is a server setting, so nobody outside could use it; still, the whole link is now escaped, and an app address with a quote, a
+  bracket, `&`, `?`, `#`, a backslash or a space makes no link and sends nothing (`platform-emails/logic_test.ts`, which failed first).
+- The screen's "Until <date>" beside a ready export is the export's own end, read from the database, and an erasure sets the export to
+  ended in the same step, so the screen never shows a time that an erasure breaks. The email says the link works for 24 hours; a link that
+  an erasure ended earlier opens the page's own sentence ("This link has stopped working, because the export it opened has ended.").

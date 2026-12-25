@@ -50,7 +50,7 @@ export async function mailOwners(rpc: Rpc, appUrl: string): Promise<MailResult> 
   let mailed = 0, failed = 0;
   for (const job of list) {
     try {
-      // the stored copy gets the placeholder, never a link: the sender puts the one-time link in as it sends (D-92, D-84)
+      // the stored copy gets the placeholder, never a link: the sender puts the real link in as it sends (D-92, D-84; 24 hours, D-368)
       const m = renderEmail("V6", { business: String(job.business), role: "owner", appUrl: app, exportLink: EXPORT_LINK_PLACEHOLDER } as unknown as Parameters<typeof renderEmail>[1],
         { strict: true }) as { subject: string; html: string; text: string };
       const r = await rpc("zella_export_mail_owner", { p_id: String(job.id), p_subject: m.subject, p_html: m.html, p_text: m.text });

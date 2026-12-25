@@ -284,15 +284,16 @@ Deno.test("a sender that already has a name is kept, and a missing or invalid su
 });
 
 // D-92 (owner, 4 Dec 2026), D-84: the export email (V6) is stored with a dead placeholder. The sender makes the
-// one-time code as it sends, gives the database only its SHA-256, puts the link in the email in memory, and never
-// writes it back; without the app address, or when the database refuses the link, nothing is sent.
+// link's code as it sends, gives the database only its SHA-256, puts the link in the email in memory, and never
+// writes it back; without the app address, or when the database refuses the link, nothing is sent. The link works for
+// 24 hours, more than once (D-368); the database decides that, not this sender.
 const PLACEHOLDER = "https://export-link.zella-voice.invalid/";
 const v6 = (over: Json = {}): Json => ({ id: "em1", business_id: "b1", code: "V6", dedupe_key: "email:V6:e5000000-0000-4000-8000-000000000001",
   to_email: "owner@example.com", subject: "Your data export is ready", html: `<a href="${PLACEHOLDER}">Download your export</a>`,
   text_body: `Download your export: ${PLACEHOLDER}`, claim_token: "c1", ...over });
 const hex = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-Deno.test("V6: the one-time link is made at send time; the database gets only its hash; the email carries it, the outbox never", async () => {
+Deno.test("V6: the link is made at send time; the database gets only its hash; the email carries it, the outbox never", async () => {
   const w = world({ due: [v6()] });
   w.deps.linkSecret = "server-key";
   const rpc = w.deps.rpc;
@@ -309,6 +310,8 @@ Deno.test("V6: the one-time link is made at send time; the database gets only it
   // the code rides in the fragment (#...), which a browser never sends to the server: no access log or referrer holds it
   const link = /https:\/\/app\.example\.com\/export#j=e5000000-0000-4000-8000-000000000001&(amp;)?t=([0-9a-f]{64})/.exec(html);
   assert(link, html);
+  assertEquals(link![1], "amp;", "the link's & is not escaped in the HTML");
+  assert(text.includes(`#j=e5000000-0000-4000-8000-000000000001&t=${link![2]}`), "the plain text link is not the plain link");
   assert(!html.includes("/export?") && !text.includes("/export?"), "the code is in the query string");
   assertEquals(await hex(link![2]), mint[0].args.p_hash, "the link's code is not the one whose hash was stored");
   assert(text.includes(`t=${link![2]}`) && !html.includes(PLACEHOLDER) && !text.includes(PLACEHOLDER));
@@ -329,6 +332,35 @@ Deno.test("V6: no app address, or the database refuses the link: nothing is sent
     assertEquals(w.sends.length, 0, `sent with appUrl ${appUrl}, refuse ${refuse}`);
     assertEquals(w.calls.filter((c) => c.fn === "zella_finish_platform_email").map((c) => [c.args.p_ok, c.args.p_error]), [[false, "EXPORT_LINK_UNAVAILABLE"]]);
   }
+});
+
+// CodeAnt on #269 (25 Dec 2026): the app address is a server setting, but it goes into the email's HTML. Every character
+// of the link is escaped there, and an address that could end the attribute, or add a parameter or a second fragment,
+// sends nothing.
+Deno.test("V6: the whole link is escaped in the HTML, and an app address with a quote, bracket, &, ?, # or space sends nothing", async () => {
+  const mintOk = (w: ReturnType<typeof world>) => {
+    const rpc = w.deps.rpc;
+    w.deps.rpc = (fn, args) => fn === "zella_export_link_mint"
+      ? (w.calls.push({ fn, args }), Promise.resolve({ data: { job: "e5000000-0000-4000-8000-000000000001" }, error: null }))
+      : rpc(fn, args);
+  };
+  for (const appUrl of ['https://app.example.com/"><script>x</script>', "https://app.example.com/?a=1&b=2", "https://app.example.com/a b",
+    "https://app.example.com/#x", "https://app.example.com/'onmouseover='x", "https://app.example.com/<b>", "http://app.example.com", "https://"]) {
+    const w = world({ due: [v6()] });
+    w.deps.appUrl = appUrl; w.deps.linkSecret = "server-key"; mintOk(w);
+    await runOnce(w.deps);
+    assertEquals(w.sends.length, 0, `sent with the app address ${appUrl}`);
+    assertEquals(w.calls.filter((c) => c.fn === "zella_export_link_mint").length, 0, `a link was made for the app address ${appUrl}`);
+    assertEquals(w.calls.filter((c) => c.fn === "zella_finish_platform_email").map((c) => [c.args.p_ok, c.args.p_error]), [[false, "EXPORT_LINK_UNAVAILABLE"]]);
+  }
+  // a path and a trailing slash are fine, and every & of the link is escaped in the HTML, never in the plain text
+  const w = world({ due: [v6()] });
+  w.deps.appUrl = "https://app.example.com/crm/"; w.deps.linkSecret = "server-key"; mintOk(w);
+  await runOnce(w.deps);
+  const html = String(w.sends[0].body.html), text = String(w.sends[0].body.text);
+  assertMatch(html, /href="https:\/\/app\.example\.com\/crm\/export#j=e5000000-0000-4000-8000-000000000001&amp;t=[0-9a-f]{64}"/);
+  assert(!/&(?!amp;)/.test(html), "a raw & is left in the HTML");
+  assertMatch(text, /https:\/\/app\.example\.com\/crm\/export#j=e5000000-0000-4000-8000-000000000001&t=[0-9a-f]{64}$/);
 });
 
 Deno.test("an email without the placeholder is sent as stored (no link is made)", async () => {
