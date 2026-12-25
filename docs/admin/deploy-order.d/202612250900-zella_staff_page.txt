@@ -1,4 +1,0 @@
-# The Staff page (D-383): a person on the schedule and their sign in are one person, time off is asked for and approved, and the owner changes roles.
-# Before the web app that shows the page. After the Calendar's file: the schedule reads the business's days with its zella_calendar_hours.
-after: zella_calendar_page
-sql: sql/zella_staff_page.sql

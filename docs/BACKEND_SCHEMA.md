@@ -15,12 +15,12 @@ It reads the catalog only, never rows.
 
 | What | Count |
 |---|---|
-| Tables (schema `public`) | 416 |
-| Tables with row security on | 416 of 416 |
-| Row security policies | 569 |
-| Columns | 4749 |
-| Views | 3 |
-| Functions | 2349 (2097 security definer, 17 callable by `anon`) |
+| Tables (schema `public`) | 417 |
+| Tables with row security on | 417 of 417 |
+| Row security policies | 570 |
+| Columns | 4768 |
+| Views | 4 |
+| Functions | 2448 (2185 security definer, 17 callable by `anon`) |
 
 Rules every table follows:
 
@@ -70,7 +70,7 @@ Each is a database job; most stay off until the owner approves going live (see `
 - [Calls and the AI receptionist](#calls-and-the-ai-receptionist): `released_phone_numbers`, `released_phone_ids`, `ai_call_verification_failures`, `concurrent_call_limit_reasons`, `calls`, `call_costs`, `call_messages`, `call_insights`, `callbacks`, `callback_attempts`, `outbound_call_attempts`, `ai_agents`, `ai_agent_configs`, `agent_config_versions`, `assistant_deliveries`, `ai_tool_calls`, `ai_answer_reports`, `ai_response_samples`, `ai_eval_cases`, `ai_eval_runs`, `vapi_request_receipts`, `vapi_refusals`, `on_call_settings`, `on_call_shifts`, `on_call_reminders_sent`, `store_lookup_guards`, `business_message_only`, `ai_model_choices`, `ai_model_eval_runs`, `business_ai_models`, `ai_model_change_requests`, `ai_change_rollouts`, `call_samples`, `emergency_ack_alerts`, `setup_test_calls`
 - [Knowledge](#knowledge): `knowledge_items`, `knowledge_versions`, `knowledge_gaps`
 - [Scheduling](#scheduling): `appointments`, `appointment_confirmation_codes`, `appointment_reminders`, `appointment_reschedule_links`, `blocked_times`, `resources`, `resource_needs`, `recurring_plans`, `recurring_visits`, `job_dispatch`, `waitlist_entries`, `waitlist_offer_links`, `calendar_connections`, `business_email_senders`, `business_email_mailbox_links`, `business_email_domain_removals`, `calendar_sync_queue`, `restaurant_tables`, `table_combinations`, `table_states`, `table_blocks`, `table_events`
-- [Messages and conversations](#messages-and-conversations): `texting_registrations`, `business_ai_texting`, `ai_text_replies`, `texting_registration_details`, `irs_ein_prefixes`, `business_messaging_profiles`, `sms_range_counters`, `sms_range_holds`, `business_texting_pauses`, `business_document_links`, `business_documents`, `business_purge_notices`, `conversations`, `conversation_messages`, `conversation_notes`, `message_templates`, `message_drafts`, `inbound_sms_routes`, `sms_messages`, `zella_sms_stop_line_days`, `email_messages`, `platform_emails`, `email_events`, `email_unsubscribe_tokens`, `followup_tasks`, `automation_channel_reviews`, `meta_connections`, `meta_contacts`, `meta_events`, `meta_outbox`, `meta_templates`, `social_flows`, `live_notices`
+- [Messages and conversations](#messages-and-conversations): `texting_registrations`, `business_ai_texting`, `ai_text_replies`, `texting_registration_details`, `irs_ein_prefixes`, `business_messaging_profiles`, `sms_range_counters`, `sms_range_holds`, `business_texting_pauses`, `business_document_links`, `business_documents`, `business_purge_notices`, `customer_notes`, `conversations`, `conversation_messages`, `conversation_notes`, `message_templates`, `message_drafts`, `inbound_sms_routes`, `sms_messages`, `zella_sms_stop_line_days`, `email_messages`, `platform_emails`, `email_events`, `email_unsubscribe_tokens`, `followup_tasks`, `automation_channel_reviews`, `meta_connections`, `meta_contacts`, `meta_events`, `meta_outbox`, `meta_templates`, `social_flows`, `live_notices`
 - [Spam and abuse](#spam-and-abuse): `spam_settings`, `spam_incidents`, `spam_incident_events`, `spam_list_entries`
 - [Automations and background work](#automations-and-background-work): `automations`, `automation_runs`, `automation_events`, `automation_dead_letters`, `workflow_executions`, `n8n_dispatch_state`, `scheduled_job_intents`, `integrations`, `integration_secrets`, `provider_health`, `provider_bills`, `provider_budgets`
 - [Locations (sql/zella_location*.sql)](#locations-sqlzella_locationsql): `locations`, `location_settings`, `member_locations`, `staff_locations`, `resource_reservations`, `business_book_anyway`, `book_anyway_uses`, `location_requests`, `location_number_holds`, `location_extra_periods`, `location_go_live_checks`, `location_test_calls`, `location_number_choices`, `location_close_moves`
@@ -232,13 +232,15 @@ Team and owner invitations: email, role, token, expiry, who accepted.
 | `reminder_count` | integer | yes | 0 |
 | `last_reminded_at` | timestamp with time zone |  |  |
 | `role` | text | yes | 'owner' |
+| `staff_id` | uuid |  |  |
 
 - Primary key: `id`.
 - `auth_user_id` → `auth.users` (on delete set null).
 - `business_id` → `public.businesses` (on delete cascade).
 - `invited_by` → `auth.users` (on delete no action).
+- `business_id, staff_id` → `public.staff_members` (on delete set null).
 - Row security: on; policies: zella_mfa_required (all).
-- Triggers: `zella_email_invitation`, `zella_fallback_number_guard`, `zella_payment_stop_guard`, `zella_team_capacity_trg`.
+- Triggers: `zella_email_invitation`, `zella_fallback_number_guard`, `zella_payment_stop_guard`, `zella_staff_joined_link`, `zella_team_capacity_trg`.
 
 ### `profiles`
 
@@ -279,12 +281,14 @@ Staff who do the work (may or may not sign in): name, role, skills, colour.
 | `sort_order` | integer | yes | 0 |
 | `created_at` | timestamp with time zone | yes | now() |
 | `updated_at` | timestamp with time zone | yes | now() |
+| `user_id` | uuid |  |  |
 
 - Primary key: `id`.
 - Unique: `(business_id, id)`.
 - `business_id` → `public.businesses` (on delete cascade).
+- `business_id, user_id` → `public.business_members` (on delete set null).
 - Row security: on; policies: staff_members_manager_delete (delete), staff_members_manager_insert (insert), staff_members_manager_update (update), staff_members_member_select (select), zella_mfa_required (all), zella_viewer_no_delete (delete), zella_viewer_no_insert (insert), zella_viewer_no_update (update).
-- Triggers: `zella_payment_stop_guard`, `zella_staff_deactivated_trg`, `zella_staff_member_rules_trg`.
+- Triggers: `zella_payment_stop_guard`, `zella_staff_deactivated_trg`, `zella_staff_leave_guard`, `zella_staff_link_guard`, `zella_staff_member_rules_trg`.
 
 ### `staff_handovers`
 
@@ -542,7 +546,7 @@ Append-only record of every privileged action. Only the server can write it.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; policies: business members can view audit logs (select), zella_audit_billing_roles (select), zella_audit_hide_plan_saves (select), zella_mfa_required (all).
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `rollback_approvals`
 
@@ -1735,13 +1739,19 @@ Tasks for staff on customers and records.
 | `completed_at` | timestamp with time zone |  |  |
 | `created_at` | timestamp with time zone | yes | now() |
 | `overdue_notified_at` | timestamp with time zone |  |  |
+| `call_id` | uuid |  |  |
+| `conversation_id` | uuid |  |  |
+| `completed_by` | uuid |  |  |
+| `notes` | jsonb | yes | '[]' |
 
 - Primary key: `id`.
 - `business_id` → `public.businesses` (on delete cascade).
+- `business_id, call_id` → `public.calls` (on delete set null).
+- `business_id, conversation_id` → `public.conversations` (on delete set null).
 - `customer_id` → `public.customers` (on delete cascade).
 - `business_id, customer_id` → `public.customers` (on delete no action).
 - Row security: on; policies: crm_tasks_select (select), zella_mfa_required (all).
-- Triggers: `zella_erased_customer_link_guard`, `zella_payment_stop_guard`, `zz_tenant_links`.
+- Triggers: `zella_erased_customer_link_guard`, `zella_payment_stop_guard`, `zella_task_links`, `zella_task_title_number`, `zz_tenant_links`.
 
 ### `crm_record_types`
 
@@ -1838,7 +1848,7 @@ Files attached to records, with the upload check verdict.
 |---|---|---|---|
 | `id` | uuid | yes | gen_random_uuid() |
 | `business_id` | uuid | yes |  |
-| `record_id` | uuid | yes |  |
+| `record_id` | uuid |  |  |
 | `path` | text | yes |  |
 | `file_name` | text | yes |  |
 | `mime_type` | text | yes |  |
@@ -1855,14 +1865,16 @@ Files attached to records, with the upload check verdict.
 | `sha256` | text |  |  |
 | `check_result` | text |  |  |
 | `purged_at` | timestamp with time zone |  |  |
+| `customer_id` | uuid |  |  |
 
 - Primary key: `id`.
 - Unique: `(path)`.
 - `business_id` → `public.businesses` (on delete cascade).
+- `business_id, customer_id` → `public.customers` (on delete cascade).
 - `record_id` → `public.crm_records` (on delete cascade).
 - `business_id, record_id` → `public.crm_records` (on delete no action).
 - Row security: on; policies: crm_record_files_read (select), zella_mfa_required (all).
-- Triggers: `zella_payment_stop_guard`.
+- Triggers: `zella_erased_customer_link_guard`, `zella_payment_stop_guard`.
 
 ### `crm_record_secrets`
 
@@ -2700,6 +2712,7 @@ Receptionist agents per business.
 | `is_default` | boolean | yes | false |
 | `created_at` | timestamp with time zone | yes | now() |
 | `updated_at` | timestamp with time zone | yes | now() |
+| `answers_calls` | boolean | yes | true |
 
 - Primary key: `id`.
 - `business_id` → `public.businesses` (on delete cascade).
@@ -2733,7 +2746,7 @@ Receptionist settings per business (greeting, rules, escalation, safety lines).
 - `agent_id` → `public.ai_agents` (on delete cascade).
 - `agent_id, business_id` → `public.ai_agents` (on delete no action).
 - `business_id` → `public.businesses` (on delete cascade).
-- Row security: on; policies: business members can view ai agent configs (select), zella_mfa_required (all).
+- Row security: on; policies: ai_agent_configs_select (select), zella_mfa_required (all).
 - Triggers: `zella_agent_routing_guard_trg`, `zella_business_id_trg`, `zella_email_call_route`, `zella_fallback_number_guard`, `zella_payment_stop_guard`, `zella_setup_knowledge_trg`.
 
 ### `agent_config_versions`
@@ -2761,7 +2774,7 @@ Versions of the assistant configuration that was built and sent to Vapi.
 - `agent_id` → `public.ai_agents` (on delete cascade).
 - `business_id, agent_id` → `public.ai_agents` (on delete no action).
 - `business_id` → `public.businesses` (on delete cascade).
-- Row security: on; policies: agent_config_versions_read (select), agent_config_versions_select (select), zella_mfa_required (all).
+- Row security: on; policies: agent_config_versions_select (select), zella_mfa_required (all).
 - Triggers: `zella_assistant_on_publish_trg`, `zella_payment_stop_guard`.
 
 ### `assistant_deliveries`
@@ -4158,6 +4171,25 @@ Data deletion notices (M18): the address is kept only until the notice is finish
 - Primary key: `id`.
 - Row security: on; policies: zella_mfa_required (all).
 
+### `customer_notes`
+
+The team's notes on a person (REQ-CRM-07); written and removed only by zella_client_note and zella_client_note_remove.
+
+| Column | Type | Required | Default |
+|---|---|---|---|
+| `id` | uuid | yes | gen_random_uuid() |
+| `business_id` | uuid | yes |  |
+| `customer_id` | uuid | yes |  |
+| `body` | text | yes |  |
+| `created_by` | uuid |  |  |
+| `created_at` | timestamp with time zone | yes | now() |
+
+- Primary key: `id`.
+- `business_id` → `public.businesses` (on delete cascade).
+- `business_id, customer_id` → `public.customers` (on delete cascade).
+- Row security: on; policies: customer_notes_read (select), zella_mfa_required (all).
+- Triggers: `zella_erased_customer_link_guard`, `zella_payment_stop_guard`.
+
 ### `conversations`
 
 A thread with a customer on one channel.
@@ -4179,6 +4211,9 @@ A thread with a customer on one channel.
 | `last_read_at` | timestamp with time zone |  |  |
 | `last_inbound_at` | timestamp with time zone |  |  |
 | `handover_at` | timestamp with time zone |  |  |
+| `last_team_at` | timestamp with time zone |  |  |
+| `spam` | text |  |  |
+| `waiting` | boolean | yes | COALESCE(((NOT ai_handled) AND (spam ... |
 
 - Primary key: `id`.
 - `assigned_to` → `public.profiles` (on delete set null).
@@ -4330,7 +4365,7 @@ Every text prepared, sent, skipped or received, with status.
 - `customer_id` → `public.customers` (on delete set null).
 - `business_id, customer_id` → `public.customers` (on delete no action).
 - Row security: on; policies: business members can create sms (insert), business members can view sms (select), zella_mfa_required (all).
-- Triggers: `zella_ai_text_enqueue`, `zella_billing_sms_trg`, `zella_dispatch_destination`, `zella_erased_customer_link_guard`, `zella_payment_stop_guard`, `zella_plan_code_sms`, `zella_sms_stop_line_release`, `zella_spam_sms`, `zella_texting_pause_guard`, `zz_tenant_links`.
+- Triggers: `zella_ai_text_enqueue`, `zella_billing_sms_trg`, `zella_dispatch_destination`, `zella_erased_customer_link_guard`, `zella_kick_typed_messages`, `zella_payment_stop_guard`, `zella_plan_code_sms`, `zella_sms_stop_line_release`, `zella_spam_sms`, `zella_texting_pause_guard`, `zz_tenant_links`.
 
 ### `zella_sms_stop_line_days`
 
@@ -4383,7 +4418,7 @@ Every email prepared, sent or skipped, with status.
 - `customer_id` → `public.customers` (on delete set null).
 - `business_id, customer_id` → `public.customers` (on delete no action).
 - Row security: on; policies: business members can create email (insert), business members can view email (select), zella_mfa_required (all).
-- Triggers: `zella_billing_email_trg`, `zella_dispatch_destination`, `zella_erased_customer_link_guard`, `zella_payment_stop_guard`, `zella_spam_email`, `zz_tenant_links`.
+- Triggers: `zella_billing_email_trg`, `zella_dispatch_destination`, `zella_erased_customer_link_guard`, `zella_kick_typed_messages`, `zella_payment_stop_guard`, `zella_spam_email`, `zz_tenant_links`.
 
 ### `platform_emails`
 
@@ -4444,13 +4479,15 @@ Private unsubscribe links (stored hashed).
 
 | Column | Type | Required | Default |
 |---|---|---|---|
-| `token` | text | yes | encode(extensions.gen_random_bytes(16... |
 | `business_id` | uuid | yes |  |
 | `customer_id` | uuid | yes |  |
 | `created_at` | timestamp with time zone | yes | now() |
+| `id` | uuid | yes | gen_random_uuid() |
+| `token_hash` | text | yes |  |
+| `expires_at` | timestamp with time zone | yes |  |
 
-- Primary key: `token`.
-- Unique: `(business_id, customer_id)`.
+- Primary key: `id`.
+- Unique: `(token_hash)`.
 - `business_id` → `public.businesses` (on delete cascade).
 - `customer_id` → `public.customers` (on delete cascade).
 - `business_id, customer_id` → `public.customers` (on delete no action).
@@ -4794,7 +4831,7 @@ History of each spam incident.
 - `incident_id` → `public.spam_incidents` (on delete cascade).
 - `incident_id, business_id` → `public.spam_incidents` (on delete no action).
 - Row security: on; policies: spam_incident_events_read (select), zella_mfa_required (all).
-- Triggers: `zella_spam_hold`, `zz_tenant_links`.
+- Triggers: `zella_spam_conversation`, `zella_spam_hold`, `zz_tenant_links`.
 
 ### `spam_list_entries`
 
@@ -8204,7 +8241,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_pre_partition`
 
@@ -8251,7 +8288,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m01`
 
@@ -8275,7 +8312,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m02`
 
@@ -8299,7 +8336,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m03`
 
@@ -8323,7 +8360,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m04`
 
@@ -8347,7 +8384,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m05`
 
@@ -8371,7 +8408,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m06`
 
@@ -8395,7 +8432,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m07`
 
@@ -8419,7 +8456,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m08`
 
@@ -8443,7 +8480,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m09`
 
@@ -8467,7 +8504,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m10`
 
@@ -8491,7 +8528,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m11`
 
@@ -8515,7 +8552,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2027m12`
 
@@ -8539,7 +8576,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m01`
 
@@ -8563,7 +8600,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m02`
 
@@ -8587,7 +8624,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m03`
 
@@ -8611,7 +8648,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m04`
 
@@ -8635,7 +8672,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m05`
 
@@ -8659,7 +8696,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m06`
 
@@ -8683,7 +8720,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m07`
 
@@ -8707,7 +8744,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m08`
 
@@ -8731,7 +8768,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m09`
 
@@ -8755,7 +8792,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m10`
 
@@ -8779,7 +8816,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m11`
 
@@ -8803,7 +8840,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `audit_logs_y2028m12`
 
@@ -8827,7 +8864,7 @@ No description yet.
 - `business_id` → `public.businesses` (on delete set null).
 - `user_id` → `auth.users` (on delete set null).
 - Row security: on; no policies, so roles subject to row security (signed-in users and anon) get no rows directly. Superusers and `BYPASSRLS` roles (such as the server key) are not limited by it, nor is the table owner unless `FORCE ROW LEVEL SECURITY` is set; a security definer function runs with its function owner's rights.
-- Triggers: `zella_audit_system_actor`, `zella_partition_id_guard`.
+- Triggers: `zella_audit_system_actor`, `zella_client_files_erased`, `zella_client_notes_erased`, `zella_partition_id_guard`.
 
 ### `automation_runs_default`
 
@@ -10714,12 +10751,14 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_assistant_sync_sweep(p_limit integer)` | jsonb | yes | server only |
 | `zella_assistant_sync_wake(p_at timestamp with time zone, p_reason text)` | text | yes | server only |
 
-### `zella_audit_*` (4)
+### `zella_audit_*` (6)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_audit_admin_alert_trg()` | trigger | yes | server only |
 | `zella_audit_admin_incident_trg()` | trigger | yes | server only |
+| `zella_audit_by_zella(p_person text, p_action text, p_new jsonb, p_user_agent text)` | boolean |  | server only |
+| `zella_audit_person(p_business uuid, p_user uuid)` | text | yes | server only |
 | `zella_audit_privileged()` | trigger | yes | server only |
 | `zella_audit_system_actor_trg()` | trigger | yes | server only |
 
@@ -10734,12 +10773,13 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_auto_reload_save(p_business_id uuid, p_resource text, p_enabled boolean, p_threshold integer, p_pack_code text, p_monthly_cap_cents bigint)` | jsonb | yes | signed in |
 | `zella_auto_reload_spent(p_business uuid, p_at timestamp with time zone)`<br>What auto reload spent in the business's own calendar month (the monthly cap). | bigint | yes | server only |
 
-### `zella_automation_*` (5)
+### `zella_automation_*` (6)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_automation_attempts_cap_trg()` | trigger |  | server only |
 | `zella_automation_bulk_mark_trg()` | trigger |  | server only |
+| `zella_automation_history(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_automation_pack(p_business_id uuid, p_trigger_type text, p_name text)` | text | yes | server only |
 | `zella_automation_plan_guard()` | trigger | yes | server only |
 | `zella_automation_readiness()` | jsonb | yes | signed in |
@@ -10752,7 +10792,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_b3_like(p_query text)` | text |  | anon, signed in |
 | `zella_b3_member(p_business_id uuid)` | void |  | signed in |
 
-### `zella_billing_*` (86)
+### `zella_billing_*` (88)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -10825,6 +10865,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_billing_pack_reopen(p_business_id uuid, p_purchase_id uuid, p_payment_intent text, p_livemode boolean, p_user_id uuid)` | jsonb | yes | server only |
 | `zella_billing_pack_reopen_expire(p_purchase_id uuid)` | text | yes | server only |
 | `zella_billing_period_bounds(p_business_id uuid, p_at timestamp with time zone)` | jsonb | yes | server only |
+| `zella_billing_period_charges(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_billing_plan_at(p_business_id uuid, p_at timestamp with time zone)` | business_plans | yes | server only |
 | `zella_billing_plan_current(p_business_id uuid)` | business_plans | yes | server only |
 | `zella_billing_reconcile_due()` | boolean | yes | server only |
@@ -10839,6 +10880,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_billing_stripe_refs(p_business_id uuid, p_livemode boolean)` | jsonb | yes | server only |
 | `zella_billing_subscription_linked()` | trigger | yes | server only |
 | `zella_billing_terms_version()` | text |  | server only |
+| `zella_billing_usage_days(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_billing_usage_email_trg()` | trigger | yes | server only |
 | `zella_billing_worker_check(p_secret text)` | boolean | yes | server only |
 | `zella_billing_worker_kick()` | text | yes | server only |
@@ -10854,7 +10896,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_book_appointment(p_business_id uuid, p_customer_id uuid, p_title text, p_start timestamp with time zone, p_duration_minutes integer, p_staff_id uuid, p_party_size integer, p_notes text)` | uuid | yes | signed in |
 | `zella_book_appointment(p_business_id uuid, p_customer_id uuid, p_title text, p_start timestamp with time zone, p_duration_minutes integer, p_staff_id uuid, p_party_size integer, p_notes text, p_metadata jsonb)` | uuid | yes | server only |
 
-### `zella_booking_*` (5)
+### `zella_booking_*` (6)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -10863,6 +10905,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_booking_lock(p_business_id uuid)` | void | yes | server only |
 | `zella_booking_messages_withdrawn_trg()` | trigger | yes | server only |
 | `zella_booking_rules(p_business_id uuid)` | jsonb | yes | server only |
+| `zella_booking_rules_save(p_business_id uuid, p_rules jsonb, p_state text)` | jsonb | yes | signed in |
 
 ### `zella_brain_*` (7)
 
@@ -10981,17 +11024,26 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_business_voice_unfit(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_business_welcome()` | trigger | yes | server only |
 
-### `zella_calendar_*` (7)
+### `zella_calendar_*` (16)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_calendar_can_manage(p_business_id uuid)` | boolean | yes | signed in |
 | `zella_calendar_changed(p_connection_id uuid)` | boolean | yes | server only |
 | `zella_calendar_connect_provider(p_business_id uuid, p_provider text, p_actor uuid, p_account_email text, p_refresh_token text, p_calendar_id text)` | uuid | yes | server only |
+| `zella_calendar_days(p_business_id uuid, p_from date, p_to date, p_staff_id uuid)` | jsonb | yes | signed in |
 | `zella_calendar_disconnect(p_business_id uuid)` | integer | yes | signed in |
+| `zella_calendar_free(p_business_id uuid, p_days date[], p_staff_id uuid)` | TABLE(staff_id uuid, staff_name text, table_id uuid, place integer, day date, free tstzmultirange) | yes | server only |
+| `zella_calendar_hours(p_business_id uuid, p_days date[])` | TABLE(day date, closed boolean, opens integer, closes integer, label text) | yes | server only |
 | `zella_calendar_live()` | boolean | yes | server only |
 | `zella_calendar_mark_error(p_connection_id uuid, p_error text, p_fatal boolean)` | boolean | yes | server only |
+| `zella_calendar_openings(p_business_id uuid, p_day date)` | jsonb | yes | signed in |
+| `zella_calendar_place(p_text text)` | text |  | server only |
+| `zella_calendar_range(p_business_id uuid, p_from date, p_to date, p_staff_id uuid)` | jsonb | yes | signed in |
 | `zella_calendar_timezone_refresh_trg()` | trigger | yes | server only |
+| `zella_calendar_waiting(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_calendar_words(p_text text, p_max integer)` | text |  | server only |
+| `zella_calendar_work(p_business_id uuid, p_days date[], p_staff_id uuid)` | TABLE(staff_id uuid, staff_name text, place integer, day date, works tstzmultirange) | yes | server only |
 
 ### `zella_call_*` (41)
 
@@ -11178,6 +11230,31 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_claim_reminders_enveloped(p_limit integer, p_channel text)` | jsonb | yes | server only |
 | `zella_claim_staff_sms(p_limit integer)` | jsonb | yes | server only |
 
+### `zella_client_*` (11)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_client_card(p_business_id uuid, p_customer_id uuid)` | jsonb | yes | signed in |
+| `zella_client_extras(p_business_id uuid, p_tz text, p_ids uuid[])` | TABLE(id uuid, next_visit jsonb, usual_staff jsonb, months text) | yes | server only |
+| `zella_client_files(p_business_id uuid, p_customer_id uuid)` | jsonb | yes | signed in |
+| `zella_client_files_erased()` | trigger | yes | server only |
+| `zella_client_note(p_customer_id uuid, p_body text)` | jsonb | yes | signed in |
+| `zella_client_note_remove(p_id uuid)` | boolean | yes | signed in |
+| `zella_client_notes_erased()` | trigger | yes | server only |
+| `zella_client_one(p_business_id uuid, p_customer_id uuid)` | customers | yes | server only |
+| `zella_client_rows(p_business_id uuid, p_tz text, p_ids uuid[])` | TABLE(id uuid, client boolean, step text, since timestamp with time zone, visits integer, visits_year integer, first_visit timestamp with time zone, last_visit timestamp with time zone, gap_days integer, ahead boolean, birthday date, groups text[]) | yes | server only |
+| `zella_client_story(p_business_id uuid, p_customer_id uuid, p_kind text, p_before jsonb, p_limit integer)` | jsonb | yes | signed in |
+| `zella_client_words(p_text text, p_max integer)` | text |  | server only |
+
+### `zella_clients_*` (4)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_clients_gate(p_business_id uuid)` | text | yes | server only |
+| `zella_clients_groups(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_clients_list(p_business_id uuid, p_group text, p_query text, p_source text, p_tag text, p_assigned uuid, p_sort text, p_dir text, p_after jsonb, p_limit integer)` | jsonb | yes | signed in |
+| `zella_clients_page(p_business_id uuid, p_query text, p_source text, p_sort text, p_dir text, p_limit integer, p_after jsonb)` | jsonb |  | signed in |
+
 ### `zella_complete_*` (9)
 
 | Function | Returns | SD | Who may call |
@@ -11227,16 +11304,25 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_consent_record(p_business_id uuid, p_customer_id uuid, p_record_id uuid, p_kind text, p_status text, p_given_by_customer_id uuid, p_scope text, p_expires_at date, p_evidence text)` | uuid | yes | signed in |
 | `zella_consent_revoke(p_id uuid, p_reason text)` | void | yes | signed in |
 
-### `zella_contact_*` (6)
+### `zella_contact_*` (7)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_contact_address_lock(p_business_id uuid, p_phone text, p_email text, p_customer_id uuid, p_alone boolean)` | void | yes | server only |
+| `zella_contact_choices(p_business_id uuid, p_customer_ids uuid[], p_numbers text[])` | jsonb | yes | signed in |
 | `zella_contact_class(p_channel text, p_kind text)` | text |  | server only |
 | `zella_contact_key(p_business uuid, p_detail text)` | text | yes | server only |
 | `zella_contact_next(p_class text, p_business uuid, p_customer uuid, p_at timestamp with time zone, p_location uuid, p_start time without time zone, p_end time without time zone)` | timestamp with time zone | yes | server only |
 | `zella_contact_no_time(p_business uuid, p_customer uuid, p_entity uuid, p_what text)` | uuid | yes | server only |
 | `zella_contact_window(p_class text, p_business uuid, p_customer uuid, p_at timestamp with time zone, p_location uuid, p_start time without time zone, p_end time without time zone)` | timestamp with time zone | yes | server only |
+
+### `zella_conversation_*` (3)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_conversation_erased(p_conversation_id uuid)` | boolean |  | server only |
+| `zella_conversation_mark_spam(p_conversation_id uuid, p_spam boolean)` | jsonb | yes | signed in |
+| `zella_conversation_touch()` | trigger | yes | server only |
 
 ### `zella_create_*` (7)
 
@@ -11310,7 +11396,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_discount_daily_digest()` | jsonb | yes | server only |
 | `zella_discount_policy()` | billing_discount_policy | yes | server only |
 
-### `zella_dispatch_*` (12)
+### `zella_dispatch_*` (13)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -11326,6 +11412,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_dispatch_return_visit(p_appointment_id uuid, p_start timestamp with time zone, p_duration_minutes integer, p_staff_id uuid, p_reason text)` | uuid | yes | signed in |
 | `zella_dispatch_signup_number()` | text | yes | server only |
 | `zella_dispatch_status(p_appointment_id uuid, p_from text, p_to text, p_note text)` | void | yes | signed in |
+| `zella_dispatch_typed_messages()` | text | yes | server only |
 
 ### `zella_document_*` (9)
 
@@ -11470,11 +11557,12 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_form_recent_submission(p_business_id uuid, p_kind text, p_digits text, p_email text)` | uuid | yes | server only |
 | `zella_form_submission_lock(p_business_id uuid, p_digits text, p_email text)` | void | yes | server only |
 
-### `zella_google_*` (3)
+### `zella_google_*` (4)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_google_lead_key_create(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_google_lead_key_replace(p_business_id uuid, p_created_at timestamp with time zone)` | jsonb | yes | signed in |
 | `zella_google_lead_key_revoke(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_google_lead_status(p_business_id uuid)` | jsonb | yes | signed in |
 
@@ -11548,13 +11636,14 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_keep_an_owner_trg()` | trigger | yes | server only |
 | `zella_keep_an_owner_turn_trg()` | trigger | yes | server only |
 
-### `zella_kick_*` (3)
+### `zella_kick_*` (4)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_kick_ai_text_replies()` | trigger | yes | server only |
 | `zella_kick_dispatch()` | trigger | yes | server only |
 | `zella_kick_platform_emails()` | trigger | yes | server only |
+| `zella_kick_typed_messages()` | trigger | yes | server only |
 
 ### `zella_knowledge_*` (11)
 
@@ -11582,6 +11671,14 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_language_plan_info(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_language_plan_refusal(p_business_id uuid, p_primary text, p_extras text[])` | text | yes | server only |
 | `zella_language_switch_prompt(p_business_id uuid)` | text | yes | server only |
+
+### `zella_leads_*` (3)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_leads_board(p_business_id uuid, p_limit integer)` | jsonb | yes | signed in |
+| `zella_leads_page(p_business_id uuid, p_filter text, p_source text, p_assignee text, p_query text, p_view text, p_limit integer, p_after jsonb)` | jsonb |  | signed in |
+| `zella_leads_page_sorted(p_business_id uuid, p_filter text, p_source text, p_assignee text, p_query text, p_view text, p_sort text, p_dir text, p_limit integer, p_after jsonb)` | jsonb |  | signed in |
 
 ### `zella_legal_*` (3)
 
@@ -11726,7 +11823,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_member_locations_body(p_business uuid)` | jsonb | yes | server only |
 | `zella_member_locations_set(p_member uuid, p_locations uuid[], p_reason text, p_expected uuid[])` | jsonb | yes | signed in |
 
-### `zella_message_*` (8)
+### `zella_message_*` (9)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -11737,7 +11834,16 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_message_policy(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_message_policy_for(p_business_id uuid)` | jsonb | yes | server only |
 | `zella_message_policy_trg()` | trigger | yes | server only |
+| `zella_message_send(p_business_id uuid, p_request_id uuid, p_body text, p_conversation_id uuid, p_customer_id uuid, p_channel text, p_subject text)` | jsonb | yes | signed in |
 | `zella_message_summary(p_business_id uuid, p_days integer)` | jsonb | yes | signed in |
+
+### `zella_messages_*` (3)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_messages_ai(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_messages_failed(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_messages_page(p_business_id uuid, p_channel text, p_show text, p_search text, p_from timestamp with time zone, p_to timestamp with time zone, p_limit integer, p_after jsonb)` | jsonb |  | signed in |
 
 ### `zella_messaging_*` (6)
 
@@ -12731,6 +12837,24 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_signup_voice_save(p_voice_id text, p_languages text[], p_name text, p_greeting text)` | jsonb | yes | signed in |
 | `zella_signup_week_problem(p_days jsonb)` | text |  | server only |
 
+### `zella_siva_*` (13)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_siva_agent(p_business_id uuid, p_change boolean)` | uuid | yes | server only |
+| `zella_siva_answering(p_business_id uuid, p_calls boolean, p_texts boolean)` | jsonb | yes | signed in |
+| `zella_siva_changes(p_was jsonb, p_now jsonb)` | text[] |  | server only |
+| `zella_siva_draft(p_agent_id uuid)` | agent_config_versions | yes | server only |
+| `zella_siva_draft_discard(p_business_id uuid, p_state text)` | jsonb | yes | signed in |
+| `zella_siva_draft_move(p_draft uuid, p_back boolean)` | void | yes | server only |
+| `zella_siva_draft_save(p_business_id uuid, p_config jsonb, p_state text)` | jsonb | yes | signed in |
+| `zella_siva_hold(p_business_id uuid, p_state text)` | uuid | yes | server only |
+| `zella_siva_page(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_siva_publish(p_business_id uuid, p_state text)` | jsonb | yes | signed in |
+| `zella_siva_restore(p_business_id uuid, p_version_id uuid, p_state text)` | jsonb | yes | signed in |
+| `zella_siva_state(p_agent_id uuid)` | text | yes | server only |
+| `zella_siva_week(p_business_id uuid)` | jsonb | yes | signed in |
+
 ### `zella_skip_*` (4)
 
 | Function | Returns | SD | Who may call |
@@ -12763,7 +12887,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_sms_stop_line_key(p_business_id uuid, p_phone text)` | text |  | server only |
 | `zella_sms_stop_line_release_trg()` | trigger | yes | server only |
 
-### `zella_spam_*` (34)
+### `zella_spam_*` (35)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -12775,6 +12899,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_spam_call_trg()` | trigger | yes | server only |
 | `zella_spam_claim_work(p_limit integer)` | jsonb | yes | server only |
 | `zella_spam_config(p_business_id uuid)` | jsonb | yes | server only |
+| `zella_spam_conversation_trg()` | trigger | yes | server only |
 | `zella_spam_email_trg()` | trigger | yes | server only |
 | `zella_spam_finish_work(p_incident_id uuid, p_claim uuid, p_result jsonb)` | jsonb | yes | server only |
 | `zella_spam_hold(p_business uuid, p_call uuid, p_customer uuid, p_number text, p_reason text, p_created_by text)` | text | yes | server only |
@@ -12802,7 +12927,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_spam_work_waiting()` | integer | yes | server only |
 | `zella_spam_workflow_live()` | boolean | yes | server only |
 
-### `zella_staff_*` (17)
+### `zella_staff_*` (31)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -12810,19 +12935,33 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_staff_add_lead(p_business_id uuid, p_first_name text, p_last_name text, p_phone text, p_email text, p_source text, p_notes text)` | jsonb | yes | signed in |
 | `zella_staff_create_callback(p_business_id uuid, p_contact_number text, p_summary text, p_preferred_at timestamp with time zone, p_customer_id uuid, p_priority text)` | uuid | yes | signed in |
 | `zella_staff_create_task(p_business_id uuid, p_customer_id uuid, p_title text, p_due_at timestamp with time zone, p_assigned_to uuid, p_priority text)` | uuid | yes | signed in |
+| `zella_staff_deactivate(p_business_id uuid, p_staff_id uuid, p_remove_access boolean, p_reassign_to uuid)` | bigint | yes | signed in |
 | `zella_staff_deactivated()` | trigger | yes | server only |
+| `zella_staff_gate(p_business_id uuid, p_need text)` | text | yes | server only |
 | `zella_staff_invite_fail(p_invitation_id uuid, p_error text)` | text | yes | server only |
 | `zella_staff_invite_finalize(p_invitation_id uuid, p_actor uuid, p_auth_user_id uuid, p_existing_account boolean)` | text | yes | server only |
+| `zella_staff_invite_person(p_business_id uuid, p_staff_id uuid, p_role text)` | uuid | yes | signed in |
 | `zella_staff_invite_resend(p_invitation uuid, p_actor uuid, p_send_limits jsonb)` | text | yes | server only |
+| `zella_staff_joined_link()` | trigger | yes | server only |
+| `zella_staff_leave_guard()` | trigger | yes | server only |
+| `zella_staff_link(p_business_id uuid, p_staff_id uuid, p_user_id uuid)` | void | yes | signed in |
+| `zella_staff_link_guard()` | trigger |  | server only |
 | `zella_staff_locations_set(p_staff uuid, p_locations uuid[], p_reason text, p_expected uuid[])` | jsonb | yes | signed in |
 | `zella_staff_may_work(p_business_id uuid, p_assigned_to uuid, p_nobody boolean)` | boolean | yes | server only |
 | `zella_staff_member_problem(p_name text, p_title text, p_phone text, p_email text)` | text |  | server only |
 | `zella_staff_member_rules()` | trigger | yes | server only |
+| `zella_staff_mine(p_business_id uuid)` | uuid | yes | server only |
+| `zella_staff_name(p_user_id uuid)` | text | yes | server only |
+| `zella_staff_page(p_business_id uuid)` | jsonb | yes | signed in |
+| `zella_staff_person(p_business_id uuid, p_staff_id uuid)` | jsonb | yes | signed in |
+| `zella_staff_role_set(p_business_id uuid, p_user_id uuid, p_role text, p_expected text)` | text | yes | signed in |
+| `zella_staff_schedule(p_business_id uuid, p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | signed in |
 | `zella_staff_scorecards(p_business_id uuid, p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | signed in |
 | `zella_staff_sms_off_reason()` | text | yes | server only |
 | `zella_staff_text_rate_limited(p_message_id uuid, p_reason text)` | text | yes | server only |
 | `zella_staff_text_reconcile(p_message_id uuid, p_sent boolean, p_note text)` | jsonb | yes | signed in |
 | `zella_staff_texts_settle()` | void | yes | server only |
+| `zella_staff_whose(p_business_id uuid, p_user_id uuid, p_email text)` | uuid | yes | server only |
 
 ### `zella_store_*` (9)
 
@@ -13040,6 +13179,24 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_tables_fit(p_business_id uuid, p_table_ids uuid[], p_party integer, p_section text, p_needs text[])` | boolean | yes | server only |
 | `zella_tables_free(p_table_ids uuid[], p_start timestamp with time zone, p_end timestamp with time zone, p_ignore uuid)` | boolean | yes | server only |
 
+### `zella_task_*` (13)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_task_add(p_business_id uuid, p_input jsonb)` | uuid | yes | signed in |
+| `zella_task_change(p_task_id uuid, p_changes jsonb)` | jsonb | yes | signed in |
+| `zella_task_day_end(p_business_id uuid, p_at timestamp with time zone)` | timestamp with time zone | yes | server only |
+| `zella_task_input_id(p jsonb)` | uuid |  | server only |
+| `zella_task_input_time(p jsonb)` | timestamp with time zone |  | server only |
+| `zella_task_links()` | trigger | yes | server only |
+| `zella_task_mine(p_task_id uuid)` | crm_tasks | yes | server only |
+| `zella_task_note(p_task_id uuid, p_body text)` | jsonb | yes | signed in |
+| `zella_task_person(p_business_id uuid, p_user uuid, p_action text)` | text | yes | server only |
+| `zella_task_reopen(p_task_id uuid)` | boolean | yes | signed in |
+| `zella_task_spam_hold(p_business uuid, p_kind text, p_customer uuid, p_callback uuid)` | text | yes | server only |
+| `zella_task_story(p_task_id uuid)` | jsonb | yes | signed in |
+| `zella_task_title_number()` | trigger |  | server only |
+
 ### `zella_team_*` (3)
 
 | Function | Returns | SD | Who may call |
@@ -13070,12 +13227,37 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_texting_registration_send_again(p_business uuid, p_note text)` | jsonb | yes | signed in |
 | `zella_texting_rejection_seq_trg()` | trigger |  | server only |
 
-### `zella_unsubscribe_*` (3)
+### `zella_time_*` (4)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_time_off_affects(p_business_id uuid, p_staff_id uuid, p_from timestamp with time zone, p_to timestamp with time zone)` | bigint | yes | server only |
+| `zella_time_off_list(p_business_id uuid, p_past boolean)` | jsonb | yes | signed in |
+| `zella_time_off_reason(p_business_id uuid, p_block_id uuid, p_typed text)` | text | yes | server only |
+| `zella_time_off_remove(p_business_id uuid, p_id uuid)` | text | yes | signed in |
+
+### `zella_typed_*` (9)
+
+| Function | Returns | SD | Who may call |
+|---|---|---|---|
+| `zella_typed_begin(p_channel text, p_message_id uuid, p_business_id uuid, p_claim_token text)` | jsonb | yes | server only |
+| `zella_typed_claim(p_limit integer)` | jsonb | yes | server only |
+| `zella_typed_decide(p_business_id uuid, p_id uuid, p_sent boolean)` | text | yes | signed in |
+| `zella_typed_due_at(p_meta jsonb, p_created timestamp with time zone)` | timestamp with time zone |  | server only |
+| `zella_typed_finish(p_channel text, p_message_id uuid, p_business_id uuid, p_claim_token text, p_result text, p_external_id text, p_error text, p_minutes integer)` | text | yes | server only |
+| `zella_typed_hold(p_channel text, p_id uuid, p_business_id uuid, p_reason text)` | void | yes | server only |
+| `zella_typed_live(p_channel text)` | boolean | yes | server only |
+| `zella_typed_set(p_channel text, p_id uuid, p_status text, p_add jsonb, p_typed jsonb)` | void | yes | server only |
+| `zella_typed_settle()` | void | yes | server only |
+
+### `zella_unsubscribe_*` (5)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
 | `zella_unsubscribe_email(p_token text)` | jsonb | yes | anon, signed in |
+| `zella_unsubscribe_link_sweep()` | integer | yes | server only |
 | `zella_unsubscribe_lookup(p_token text)` | jsonb | yes | anon, signed in |
+| `zella_unsubscribe_person(p_business_id uuid, p_customer_id uuid)` | uuid | yes | server only |
 | `zella_unsubscribe_token(p_business_id uuid, p_customer_id uuid)` | text | yes | server only |
 
 ### `zella_update_*` (5)
@@ -13114,10 +13296,11 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_voice_usage(p_actor uuid, p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | server only |
 | `zella_voice_usage_summary(p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | server only |
 
-### `zella_waitlist_*` (3)
+### `zella_waitlist_*` (4)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
+| `zella_waitlist_offer(p_entry_id uuid, p_start timestamp with time zone, p_staff_id uuid)` | jsonb | yes | signed in |
 | `zella_waitlist_offer_answer(p_token text, p_accept boolean)` | jsonb | yes | server only |
 | `zella_waitlist_offer_line(p_entry_id uuid)` | text | yes | server only |
 | `zella_waitlist_offer_lookup(p_token text)` | jsonb | yes | server only |
@@ -13166,7 +13349,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (249)
+### Smaller groups and older helpers (247)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -13187,12 +13370,14 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_authorize_admin_mfa_add(p_user_id uuid, p_factor_id uuid, p_expires_at timestamp with time zone)` | boolean | yes | server only |
 | `zella_automations_admin_pause_guard()` | trigger |  | server only |
 | `zella_available_slots(p_business_id uuid, p_from timestamp with time zone, p_to timestamp with time zone, p_duration_minutes integer, p_staff_id uuid, p_step_minutes integer, p_limit integer, p_ignore_appointment uuid)` | TABLE(slot_start timestamp with time zone, slot_end timestamp with time zone, staff_id uuid, staff_name text) | yes | signed in |
+| `zella_begin_client_file(p_customer_id uuid, p_file_name text, p_mime_type text, p_size_bytes bigint, p_caption text, p_private boolean)` | jsonb | yes | signed in |
 | `zella_begin_record_file(p_record_id uuid, p_file_name text, p_mime_type text, p_size_bytes bigint, p_caption text, p_private boolean)` | jsonb | yes | signed in |
 | `zella_block_trigger()` | trigger | yes | server only |
 | `zella_brand_name_pairs()` | TABLE(fn text, md5_before text, old_text text, new_text text) |  | server only |
 | `zella_campaign_report(p_business_id uuid, p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | signed in |
 | `zella_cartesia_voice(p_business_id uuid, p_voice_id text, p_voice_language text)` | jsonb | yes | server only |
 | `zella_change_business_industry(p_business_id uuid, p_industry_id uuid)` | void | yes | server only |
+| `zella_charges_summary(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_checkin_retry_trg()` | trigger | yes | server only |
 | `zella_checkin_visit_taken(p_business uuid, p_customer uuid, p_appointment uuid, p_task uuid)` | boolean |  | server only |
 | `zella_child_business_id_trg()` | trigger | yes | server only |
@@ -13200,7 +13385,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_clean_automation_config(p_type text, p_cfg jsonb)` | jsonb |  | server only |
 | `zella_clean_origins(p_origins text[])` | text[] |  | signed in |
 | `zella_clear_live_notice(p_business_id uuid, p_notice_id uuid)` | void | yes | signed in |
-| `zella_clients_page(p_business_id uuid, p_query text, p_source text, p_sort text, p_dir text, p_limit integer, p_after jsonb)` | jsonb |  | signed in |
 | `zella_closure_insert(p_business_id uuid, p_user uuid, p_starts_on date, p_ends_on date, p_label text, p_opens time without time zone, p_closes time without time zone)` | uuid | yes | server only |
 | `zella_closure_remove(p_closure business_closures, p_user uuid)` | boolean | yes | server only |
 | `zella_code_sentence(p_template_key text, p_template_body text, p_vars jsonb)` | text |  | server only |
@@ -13210,8 +13394,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_connections_to_reconnect(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_continue_plan_link(p_business_id uuid, p_cancel_at timestamp with time zone, p_continue boolean, p_user_agent text)` | jsonb | yes | server only |
 | `zella_contrast_ratio(p_a text, p_b text)` | numeric |  | signed in |
-| `zella_conversation_erased(p_conversation_id uuid)` | boolean |  | server only |
-| `zella_conversation_touch()` | trigger | yes | server only |
 | `zella_credit_add(p_record_id uuid, p_kind text, p_units integer, p_appointment_id uuid, p_note text, p_expected_balance integer)` | jsonb | yes | signed in |
 | `zella_credit_balance(p_record_id uuid)` | integer | yes | server only |
 | `zella_currency_exponent(p_currency text)` | integer |  | signed in |
@@ -13277,8 +13459,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_launch_place_problem(p_country text, p_state text, p_timezone text)` | text |  | server only |
 | `zella_lead_rule_check()` | trigger | yes | server only |
 | `zella_lead_source_report(p_business_id uuid, p_from timestamp with time zone, p_to timestamp with time zone)` | jsonb | yes | signed in |
-| `zella_leads_page(p_business_id uuid, p_filter text, p_source text, p_assignee text, p_query text, p_view text, p_limit integer, p_after jsonb)` | jsonb |  | signed in |
-| `zella_leads_page_sorted(p_business_id uuid, p_filter text, p_source text, p_assignee text, p_query text, p_view text, p_sort text, p_dir text, p_limit integer, p_after jsonb)` | jsonb |  | signed in |
 | `zella_ledger_post(p_business_id uuid, p_key text, p_lines jsonb)` | boolean | yes | server only |
 | `zella_list_drafts(p_business_id uuid)` | jsonb | yes | signed in |
 | `zella_list_invitations(p_business_id uuid)` | jsonb | yes | signed in |
@@ -13364,6 +13544,8 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_role_permissions_guard()` | trigger |  | server only |
 | `zella_route_inbound_sms_event(p_event_id uuid)` | jsonb | yes | server only |
 | `zella_sample_ai_responses()` | integer | yes | server only |
+| `zella_saved_reply_remove(p_business_id uuid, p_id uuid)` | void | yes | signed in |
+| `zella_saved_reply_save(p_business_id uuid, p_title text, p_body text, p_id uuid)` | uuid | yes | signed in |
 | `zella_scan_duplicates()` | integer | yes | server only |
 | `zella_seating_pref(p_business_id uuid, p_pref text)` | jsonb | yes | server only |
 | `zella_security_log(p_business_id uuid, p_limit integer, p_before timestamp with time zone)` | jsonb | yes | signed in |
@@ -13387,7 +13569,6 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_subject_time_zone(p_business uuid, p_location uuid)` | text | yes | server only |
 | `zella_suspend_business(p_business_id uuid, p_reason text)` | void | yes | server only |
 | `zella_take_ticket_notes(p_ticket uuid, p_metadata jsonb)` | jsonb | yes | server only |
-| `zella_task_spam_hold(p_business uuid, p_kind text, p_customer uuid, p_callback uuid)` | text | yes | server only |
 | `zella_template_unfilled(p_text text)` | text[] |  | server only |
 | `zella_test_line_get(p_actor uuid)` | jsonb | yes | server only |
 | `zella_test_line_record(p_actor uuid, p_e164 text, p_vapi_phone_number_id text, p_credential_id text)` | jsonb | yes | server only |

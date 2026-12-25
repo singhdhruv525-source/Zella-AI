@@ -1,6 +1,0 @@
-# The CRM's Tasks board (REQ-CRM-13): where a task came from, its notes, who finished it, and changing it. The web app's board and the
-# AI Text Replies workflow file both use it, so this goes first and they go after it.
-sql: sql/zella_task_board.sql
-after: zella_crm_messages
-after: zella_task_title_number
-after: zella_support_identity_hidden
