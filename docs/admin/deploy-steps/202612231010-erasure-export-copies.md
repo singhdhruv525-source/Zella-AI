@@ -20,3 +20,7 @@ production's `zella_export_rows`. Then redeploy `business-export`, so it reports
 
 Rollback: `sql/rollback/zella_erase_customer_export_copies_rollback.sql`, before follow-up 1's and `zella_export_list`'s. It refuses
 (`ROLLBACK_BLOCKED`, nothing changed) while an export an erasure marked is still being made: wait for it to finish, then run it again.
+It refuses the same way while a record file that was removed (an erased customer's) or refused by the content check is still stored:
+the file list it puts back is production's, which offers every stored object. Let the clean up (`zella_record_file_cleanup`) delete
+them, then run it again. To see how many wait:
+`select count(*) from public.crm_record_files f where f.status in ('removed', 'rejected') and exists (select 1 from storage.objects o where o.bucket_id = 'record-files' and o.name = f.path);`
