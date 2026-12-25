@@ -3484,7 +3484,8 @@ be called, so we have not called them." (D-255, 7 Dec 2026).
 
 Sources:
 - REQ-LEAD-01: Google Ads lead forms (per-business key).
-- REQ-LEAD-02: website forms (form key, bot check). The bot check (for example a CAPTCHA) is added when the Zella Voice
+- REQ-LEAD-02: website forms (form key, bot check). A form that is on always names the websites it may be used on; the
+  database refuses one without (24 Dec 2026, `sql/zella_website_form_sites.sql`, built, not applied). The bot check (for example a CAPTCHA) is added when the Zella Voice
   website is built, and must be on before automatic texts or calls to website form leads go live (owner, 18 Nov 2026).
 - REQ-LEAD-03: incoming calls (caller saved as a lead).
 - REQ-LEAD-04: inbound SMS and email from unknown senders.
