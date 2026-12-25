@@ -20,7 +20,7 @@ do $do$
 declare r record; v text;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_clean_origins(text[])') is null then raise exception 'VERSION_MISMATCH: zella_function_archive or zella_clean_origins is missing'; end if;
-  for r in select * from (values ('public.zella_create_website_form(uuid,text,text[])', 'f4849922035d05998787b07c0d36dd8f', 'ebea1d6148b9cc0c6e9192993a850744'), ('public.zella_website_form_save(uuid,text,text[],boolean)', '7232ae3c2bada7e92d9cbfde81c22db5', '1979a2bbe04f125de51879a2b38be9ca')) x(sig, old, new) loop
+  for r in select * from (values ('public.zella_create_website_form(uuid,text,text[])', 'f4849922035d05998787b07c0d36dd8f', 'ebea1d6148b9cc0c6e9192993a850744'), ('public.zella_website_form_save(uuid,text,text[],boolean)', '7232ae3c2bada7e92d9cbfde81c22db5', '9f1bc478c1ce364e48b9bd6c82c8b9ef')) x(sig, old, new) loop
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     if v is null or v not in (r.old, r.new) then raise exception 'VERSION_MISMATCH: % is not the version this file replaces', r.sig; end if;
     if v = r.new and not exists (select 1 from public.zella_function_archive where migration = 'zella_website_form_sites' and signature = r.sig and definition_md5 = r.old) then
@@ -48,10 +48,11 @@ end $function$;
 
 create or replace function public.zella_website_form_save(p_form_id uuid, p_name text, p_allowed_origins text[], p_enabled boolean)
 returns jsonb language plpgsql security definer set search_path = 'public' as $function$
-declare f public.website_forms; v_origins text[] := public.zella_clean_origins(p_allowed_origins);
+declare f public.website_forms; v_origins text[];
 begin
   select * into f from public.website_forms where id = p_form_id for update;
   if not found or auth.uid() is null or not public.zella_has_role(f.business_id, array['owner', 'admin']) then raise exception 'NOT_ALLOWED'; end if;
+  v_origins := public.zella_clean_origins(p_allowed_origins);   -- after the role check: who isn't allowed learns nothing about the list, not even that it is wrong
   if cardinality(v_origins) = 0 and coalesce(p_enabled, f.enabled) then raise exception 'BAD_ORIGIN'; end if;   -- zella_website_form_sites: only a form that is off may have no website
   update public.website_forms set name = left(coalesce(nullif(trim(p_name), ''), name), 80), allowed_origins = v_origins, enabled = coalesce(p_enabled, enabled)
    where id = f.id;
@@ -63,7 +64,7 @@ begin
 end $function$;
 
 do $do$ declare r record; begin
-  for r in select * from (values ('public.zella_create_website_form(uuid,text,text[])', 'f4849922035d05998787b07c0d36dd8f', 'ebea1d6148b9cc0c6e9192993a850744'), ('public.zella_website_form_save(uuid,text,text[],boolean)', '7232ae3c2bada7e92d9cbfde81c22db5', '1979a2bbe04f125de51879a2b38be9ca')) x(sig, old, new) loop
+  for r in select * from (values ('public.zella_create_website_form(uuid,text,text[])', 'f4849922035d05998787b07c0d36dd8f', 'ebea1d6148b9cc0c6e9192993a850744'), ('public.zella_website_form_save(uuid,text,text[],boolean)', '7232ae3c2bada7e92d9cbfde81c22db5', '9f1bc478c1ce364e48b9bd6c82c8b9ef')) x(sig, old, new) loop
     if md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.new then raise exception 'VERSION_MISMATCH: % is not this file''s version', r.sig; end if;
   end loop;
 end $do$;
