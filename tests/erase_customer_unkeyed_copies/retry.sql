@@ -4,7 +4,9 @@
 -- run again on a redacted payload for an erased person. Three ways put an event back to run, and each is tried here:
 --   a. zella_retry_event (a Zella Voice admin, Platform operations),
 --   b. zella_admin_run_retry (a Zella Voice admin, Automations; it also takes a rejected event),
---   c. zella_retry_dead_letter (the business's own owner or manager; it checks nothing about the event).
+--   c. zella_retry_dead_letter (the business's own owner or manager; in production it checks nothing about the event;
+--      with sql/zella_dead_letter_retry.sql, built and not applied, it makes zella_retry_event's checks. Either way an
+--      erased customer's dead letter is dismissed, so its first check refuses: ALREADY_RESOLVED).
 -- After the erasure each refuses the erased customer's events, whose status and attempts stay as the erasure left them,
 -- and the worker's claim takes none; a direct change of such an event's status is refused too (the trigger
 -- zella_erased_event_final). A customer who was not erased is untouched and retried exactly as before.

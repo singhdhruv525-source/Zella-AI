@@ -31,9 +31,11 @@
   is going, and after it ran. Nothing changes and the text goes out once (checked through the real functions).
 - The admin page showed "Mark as reviewed" while the dead letter was not `resolved`, which is always. It now shows it while the
   dead letter is open, there is none, or the run still needs a person (`mayReviewRun`, `web/src/admin/opsKit/opsWords.js`).
-- `sql/zella_erase_customer_unkeyed_copies.sql` (pull request #696, pending) replaces none of the three functions. It adds a trigger on
-  `automation_events` that refuses a change to an erased customer's event. The two files apply in either order: this suite passes
-  with that file applied first, and that file's suite passes with this one applied first (run on copies, 25 Dec 2026).
+- `sql/zella_erase_customer_unkeyed_copies.sql` (pull request #696, on main, pending) replaces none of the three functions and
+  not `zella_retry_event`. It adds a trigger on `automation_events` that refuses a change to an erased customer's event. No
+  pending file changes any of the four, so this file needs no `after:` and applies in either order. Run on copies, 25 Dec
+  2026: this suite with every other pending file applied first (the deploy order); this file first and the seventeen others
+  after it, then its rollback and a second apply; and that file's suite with this one applied before it.
 
 **Not changed, still open.**
 
