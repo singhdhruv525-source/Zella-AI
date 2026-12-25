@@ -29,16 +29,22 @@ snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from p
 md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname, p.pronargs) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_key_is_name', 'zella_erase_name_words', 'zella_erase_redact_json', 'zella_erased_event_final')" \
   || zclaim_fail "the functions' md5s could not be read"; }
 
-# label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
+# label | the applied file whose state just before it is built (empty: production now) | md5 of zella_erase_customer,
+# zella_erase_customer_records and this file's new functions after this file
+# The two earlier states: zella_erase_customer before #728 (sql/zella_merge_keeps_opt_out.sql; a278daab), and production
+# before #255 (sql/zella_staff_own_work.sql), which came before #728, so it has a278daab too. Until 25 Dec 2026 they
+# were made by running those files' rollbacks on production now; the files applied on 25 Dec 2026 replaced
+# zella_merge_customers and zella_complete_task, which those rollbacks check, so both refuse now (ROLLBACK_DRIFT).
+# Each case is built as production just before the file instead (tests/lib/build_live.sh --until).
 cases=(
   "production||e41f3d8ba1385e7e376ba2392f088f36 c163796f071d51cfebe9b034f095f7ed 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105 bc2863bd3b701c8e495c0a1b21342cae"
-  "#728 rolled back|sql/rollback/zella_merge_keeps_opt_out_rollback.sql|a278daabcdd89449c3eacaff4f68accf c163796f071d51cfebe9b034f095f7ed 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105 bc2863bd3b701c8e495c0a1b21342cae"
-  "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|e41f3d8ba1385e7e376ba2392f088f36 c163796f071d51cfebe9b034f095f7ed 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105 bc2863bd3b701c8e495c0a1b21342cae"
+  "before #728|zella_merge_keeps_opt_out|a278daabcdd89449c3eacaff4f68accf c163796f071d51cfebe9b034f095f7ed 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105 bc2863bd3b701c8e495c0a1b21342cae"
+  "before zella_staff_own_work|zella_staff_own_work|a278daabcdd89449c3eacaff4f68accf c163796f071d51cfebe9b034f095f7ed 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105 bc2863bd3b701c8e495c0a1b21342cae"
 )
 for c in "${cases[@]}"; do
-  IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
-  zclaim_build > /dev/null || { bad "$label: build"; continue; }
-  for f in $pre $STACK; do q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"; done
+  IFS='|' read -r label state want <<< "$c"; want=$(echo $want)
+  zclaim_build ${state:+--until "$state"} > /dev/null || { bad "$label: build"; continue; }
+  for f in $STACK; do q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"; done
   before=$(snapshot)
   out=$(q -f "$FLOW" 2>&1)
   [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file the flow fails" || bad "$label: flow before the file: $out"
