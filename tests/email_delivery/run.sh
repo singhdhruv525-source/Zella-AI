@@ -27,10 +27,10 @@ fi
 q "create table if not exists public._alter_job_calls (job_id bigint, active boolean)" > /dev/null
 q "create or replace function cron.alter_job(job_id bigint, schedule text default null, command text default null, database text default null, username text default null, active boolean default null) returns void language sql as \$f\$ insert into public._alter_job_calls values (job_id, active); update cron.job set active = coalesce(alter_job.active, cron.job.active) where jobid = alter_job.job_id \$f\$" > /dev/null
 
-# Exercise the migration itself against supported and unsupported Vault signatures.
-q "drop function vault.create_secret(text,text,text)" > /dev/null
+# Exercise the migration itself against supported and unsupported Vault signatures. The copy starts with production's
+# own (sql/baseline/00_supabase_stubs.sql): the first change below replaces it and the last one puts it back.
 if ! zown_now; then
-vault_types=''
+vault_types='text,text,text,uuid'
 set_vault_signature() {
   [ -z "$vault_types" ] || q "drop function vault.create_secret($vault_types)" > /dev/null || exit 1
   vault_types=$1

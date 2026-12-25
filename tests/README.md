@@ -32,6 +32,9 @@ JOBS=2 tests/run_all.sh                          # every suite, two at a time
   server only when nobody else is connected (`select count(*) from pg_stat_activity where backend_type = 'client backend'` says 1, yourself).
 - **Roles belong to a server, not a database.** A file that needs a role must find it on a new server too: add it to
   `sql/baseline/00_supabase_stubs.sql`, never only in one suite.
+- **Supabase's own functions have production's arguments in the stand-in.** `vault.create_secret` and `vault.update_secret` there are as
+  production's (read 25 Dec 2026). Production refused a file whose check named an older list of arguments that only the stand-in had
+  (`docs/memory.d/2026-12-25-vault-signature.md`). A difference from production is fixed in `sql/baseline/00_supabase_stubs.sql`, for every suite.
 - **Catalog names differ:** a database's ICU locale is `daticulocale` on 16 and `datlocale` on 17. Read such a column through `to_jsonb(row)`.
 
 - **Disk:** a full run leaves about 340 databases behind (12 GB) and needs about 10 GB more while it runs. On the 17 server, when nobody uses it,

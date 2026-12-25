@@ -48,10 +48,11 @@ grant execute on all functions in schema auth to anon, authenticated, service_ro
 create schema if not exists vault;
 create table if not exists vault.secrets (id uuid primary key default gen_random_uuid(), name text unique, secret text, description text);
 create or replace view vault.decrypted_secrets as select id, name, secret as decrypted_secret, description from vault.secrets;
-create or replace function vault.create_secret(p_secret text, p_name text default null, p_description text default null) returns uuid
-language sql as $$ insert into vault.secrets (name, secret, description) values (p_name, p_secret, p_description) returning id $$;
--- as Supabase Vault: vault.update_secret(secret_id, new_secret, new_name, new_description)
-create or replace function vault.update_secret(secret_id uuid, new_secret text default null, new_name text default null, new_description text default null) returns void
+-- the two functions with production's own arguments (read on 25 Dec 2026): a fourth, optional key id on create_secret and a
+-- fifth on update_secret. A file that names the older three-argument create_secret fails here as it does in production.
+create or replace function vault.create_secret(new_secret text, new_name text default null, new_description text default '', new_key_id uuid default null) returns uuid
+language sql as $$ insert into vault.secrets (name, secret, description) values (new_name, new_secret, new_description) returning id $$;
+create or replace function vault.update_secret(secret_id uuid, new_secret text default null, new_name text default null, new_description text default null, new_key_id uuid default null) returns void
 language sql as $$ update vault.secrets set secret = coalesce(new_secret, secret), name = coalesce(new_name, name), description = coalesce(new_description, description) where id = secret_id $$;
 
 create schema if not exists net;
