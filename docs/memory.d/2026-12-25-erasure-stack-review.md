@@ -100,3 +100,10 @@ reviewer, was a real gap and is fixed too. Each change has a test that failed fi
   `e41f3d8b`). Each suite was fixed on the branch where it first exists (#692: the first two; #696; #698; #700).
 - **Lesson:** a test that reaches an earlier state by running an applied file's rollback breaks as soon as a later file
   replaces what that rollback checks. Build the state before the file instead.
+
+**Fifth round, 25 Dec 2026 (CodeAnt on #269 at 2090c319a).** The app address check let a name before an `@` through
+(`https://trusted.example@evil.example` is evil.example). Reachable only by someone who can change the server setting, hardened all the same: an
+address with an `@`, or one the URL parser reads with a user name or password, makes no link and nothing is sent (four addresses added to the
+refusal test, which failed first). Three other notes named screens (`ExportLinkPage.jsx`, `ExportMailedNotice.jsx`, `OwnerExport.jsx`) that are
+not on the branch: they were taken out until the owner approves their mock-up, so the notes go into that build: the notice clears only once
+the server recorded it, the export id is checked with the endpoint's full shape, and every button is at least 44px on a phone.

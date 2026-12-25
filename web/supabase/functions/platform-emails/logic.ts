@@ -108,11 +108,17 @@ async function hmacHex(secret: string, message: string): Promise<string> {
 // add a parameter or carry a second fragment, and makes no link at all. And every character of the finished link is
 // escaped for the HTML copy (CodeAnt on #269, 25 Dec 2026).
 const APP_ADDRESS = /^https:\/\/[^\s/"'<>&?#`\\]+(\/[^\s"'<>&?#`\\]*)?$/;
+// and it must name its own host: "https://trusted.example@evil.example" is evil.example with a name in front, so an address
+// with an @, or one the URL parser reads with a user name or password, makes no link either (CodeAnt on #269)
+function appAddressOk(v: string | null | undefined): boolean {
+  if (!v || !APP_ADDRESS.test(v) || v.includes("@")) return false;
+  try { const u = new URL(v); return u.protocol === "https:" && u.username === "" && u.password === "" && u.hostname !== ""; } catch { return false; }
+}
 const escHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 async function withExportLink(e: Json, body: Json, d: Deps): Promise<boolean> {
   const html = str(body.html), text = str(body.text);
   if (!html.includes(EXPORT_LINK_PLACEHOLDER) && !text.includes(EXPORT_LINK_PLACEHOLDER)) return true;   // not an export link email
-  if (!APP_ADDRESS.test(d.appUrl ?? "")) return false;
+  if (!appAddressOk(d.appUrl)) return false;
   if (!d.linkSecret || !str(e.id)) return false;
   const code = await hmacHex(d.linkSecret, `zella-export-link:${str(e.id)}`);
   const minted = await d.rpc("zella_export_link_mint", { p_email: e.id, p_hash: await sha256Hex(code) });

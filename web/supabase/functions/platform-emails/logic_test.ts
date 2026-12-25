@@ -345,7 +345,9 @@ Deno.test("V6: the whole link is escaped in the HTML, and an app address with a 
       : rpc(fn, args);
   };
   for (const appUrl of ['https://app.example.com/"><script>x</script>', "https://app.example.com/?a=1&b=2", "https://app.example.com/a b",
-    "https://app.example.com/#x", "https://app.example.com/'onmouseover='x", "https://app.example.com/<b>", "http://app.example.com", "https://"]) {
+    "https://app.example.com/#x", "https://app.example.com/'onmouseover='x", "https://app.example.com/<b>", "http://app.example.com", "https://",
+    // a name before an @ is not the host: the browser would go to evil.example (CodeAnt on #269, thread 5055024400)
+    "https://app.example.com@evil.example", "https://a:b@evil.example", "https://app.example.com/path@x", "https://app.example.com:8443@evil.example/"]) {
     const w = world({ due: [v6()] });
     w.deps.appUrl = appUrl; w.deps.linkSecret = "server-key"; mintOk(w);
     await runOnce(w.deps);
