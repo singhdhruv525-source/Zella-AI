@@ -4,7 +4,8 @@
 # passes after it; #686's flow (tests/erase_customer_everything/flow.sql) still passes. The rollback restores every
 # changed function exactly (definition, owner, grants). race.sh copies a table in a second session during the
 # erasure, finishes one during it, and copies a table of a new export copying a table after the erasure began. The
-# rollback refuses while an export an erasure marked is still being made (ROLLBACK_BLOCKED). Run-unique database and template names, claimed for
+# rollback refuses while an export an erasure marked is still being made, and while any stored record-files object has no
+# ready record file, one case per state (ROLLBACK_BLOCKED). Run-unique database and template names, claimed for
 # the whole run; only what the run made is dropped, by its OID.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -118,10 +119,12 @@ fin=$(q -c "select public.zella_export_finish('$j', (select claim_token from pub
 st=$(q -c "select status from public.business_export_jobs where id = '$j'")
 out=$(q -f "$RB" 2>&1) && [ "$st" = expired ] && ok "once it has finished (ended by the trigger: $fin, stored $st), the rollback runs" || bad "rollback after the export finished: $st $(grep -m1 ERROR <<< "$out")"
 
-# the rollback puts production's file list back, which offers every stored object of a business: it refuses while a
-# record file that was removed (an erased customer's) or refused by the content check is still stored, waiting for the
-# clean up, and changes nothing; it runs once the clean up has deleted them (CodeAnt Security nitpick on #692, 25 Dec 2026).
-# A ready file never stops it, nor a removed one whose object is already gone
+# the rollback puts production's file list back, which offers every stored object of a business, where this file's
+# offers a record file only while its row is ready. So it refuses, and changes nothing, while any object stored in the
+# record-files bucket has no ready row (the whole difference between the two lists; audit of 25 Dec 2026, first found as
+# the CodeAnt Security nitpick on #692): the count is in the message, with what a person must do first, since nothing
+# deletes those objects by itself (the record-files clean-up has no schedule in production). It runs once they are
+# deleted from storage. A ready file never stops it, nor a removed one whose object is already gone
 zclaim_build > /dev/null && stack && q -f "$MIG" > /dev/null || bad "build for the waiting files"
 read -r erased refused <<< "$(q <<'SQL'
 create temp table wf (erased text, refused text) on commit preserve rows;
@@ -155,16 +158,63 @@ SQL
 files_md5() { q -c "select md5(pg_get_functiondef('public.zella_export_files(uuid,uuid)'::regprocedure))"; }
 cleaned() { q -c "delete from storage.objects where bucket_id = 'record-files' and name = '$1'" -c "select public.zella_record_files_purged(array['$1'])" > /dev/null; }   # what the clean up does for one file
 before=$(snapshot); out=$(q -f "$RB" 2>&1)
-[[ "$out" == *"ROLLBACK_BLOCKED: 2 removed or refused record file(s) are still stored"* && "$(snapshot)" == "$before" \
+[[ "$out" == *"ROLLBACK_BLOCKED: 2 stored object(s) in the record-files bucket have no ready record file"* && "$(snapshot)" == "$before" \
    && "$(q -c "select count(*) from pg_trigger where tgname = 'zella_export_erasure_end'")" = 1 ]] \
   && ok "an erased customer's removed file and a refused file are still stored: the rollback refuses (ROLLBACK_BLOCKED, naming the count), nothing changes" || bad "rollback with waiting files: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out") files $(files_md5)"
+# what the refusal tells the person to do: delete the objects from storage (the clean-up by hand, and a manual delete where
+# the row has purged_at set), then run it again; never that a clean-up will do it by itself
+[[ "$out" == *"delete them from storage first"* && "$out" == *"record-files clean-up by hand"* && "$out" == *"purged_at"* && "$out" == *"then run this file again"* \
+   && "$out" != *"et the clean"* ]] \
+  && ok "the refusal says what to do first: delete the objects from storage (the clean-up by hand; a manual delete where purged_at is set), then run it again" || bad "the refusal's words: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out" | cut -c1-400)"
 cleaned "$erased"; out=$(q -f "$RB" 2>&1)
-[[ "$out" == *"ROLLBACK_BLOCKED: 1 removed or refused record file(s) are still stored"* && "$(snapshot)" == "$before" ]] \
+[[ "$out" == *"ROLLBACK_BLOCKED: 1 stored object(s) in the record-files bucket have no ready record file"* && "$(snapshot)" == "$before" ]] \
   && ok "one of them cleaned up, the other still stored: the rollback still refuses, nothing changes" || bad "rollback with one waiting file: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out") files $(files_md5)"
 cleaned "$refused"; out=$(q -f "$RB" 2>&1) && [ "$(files_md5)" = 580156e5758c1d2fbbcae6e8387969c0 ] \
   && [ "$(q -c "select count(*) from pg_trigger where tgname = 'zella_export_erasure_end'")" = 0 ] \
-  && ok "once the clean up has deleted them the rollback runs (a ready file and a removed one with nothing stored never stop it), and again" || bad "rollback after the clean up: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")"
+  && ok "once they are deleted from storage the rollback runs (a ready file and a removed one with nothing stored never stop it), and again" || bad "rollback after the clean up: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")"
 q -f "$RB" > /dev/null 2>&1 || bad "second rollback after the clean up"
+
+# one case per state an object can be in without a ready row, each on its own copy with a ready file beside it: every
+# one blocks the rollback (count 1, nothing changed), and with only ready files stored it runs. "purged" is a row the
+# clean-up recorded as purged (purged_at set) whose object is still stored: the clean-up never lists it again, so only
+# a manual delete removes it
+for state in checking pending purged rejected removed "no row"; do
+  zclaim_build > /dev/null && stack && q -f "$MIG" > /dev/null || { bad "build for a stored object in state: $state"; continue; }
+  obj=$(q -v state="$state" <<'SQL'
+create temp table ws (obj text) on commit preserve rows;
+select set_config('zt.state', :'state', false);
+do $$
+declare o uuid := gen_random_uuid(); biz uuid; k uuid; r uuid; st text := current_setting('zt.state'); p text;
+begin
+  insert into auth.users (id, email, email_confirmed_at) values (o, 'ex-state-' || o || '@example.com', now());
+  insert into public.businesses (name, industry_id, is_active) select 'Stored states', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
+  insert into public.business_members (business_id, user_id, role, status) values (biz, o, 'owner', 'active');
+  insert into public.crm_record_types (business_id, key, singular, plural, statuses) values (biz, 'vehicle', 'Vehicle', 'Vehicles', '["open", "closed"]'::jsonb);
+  insert into public.customers (business_id, first_name, created_at) values (biz, 'STATEKEPT', now() - interval '1 day') returning id into k;
+  insert into public.crm_records (business_id, customer_id, type_key, title, status, data, unique_key) values (biz, k, 'vehicle', 'Kept car', 'open', '{}'::jsonb, 'state692') returning id into r;
+  p := biz || '/' || r || '/subject.jpg';
+  insert into public.crm_record_files (business_id, record_id, path, file_name, mime_type, size_bytes, kind, status)
+    values (biz, r, biz || '/' || r || '/kept.jpg', 'kept.jpg', 'image/jpeg', 100, 'photo', 'ready');
+  if st <> 'no row' then
+    insert into public.crm_record_files (business_id, record_id, path, file_name, mime_type, size_bytes, kind, status, removed_at, purged_at)
+      values (biz, r, p, 'subject.jpg', 'image/jpeg', 100, 'photo', case st when 'purged' then 'removed' else st end,
+              case when st in ('purged', 'removed') then now() end, case when st = 'purged' then now() end);
+  end if;
+  insert into storage.objects (bucket_id, name) values ('record-files', biz || '/' || r || '/kept.jpg'), ('record-files', p);
+  insert into ws values (p);
+end $$;
+select obj from ws;
+SQL
+  ); obj=$(tail -1 <<< "$obj")
+  before=$(snapshot); out=$(q -f "$RB" 2>&1)
+  [[ -n "$obj" && "$out" == *"ROLLBACK_BLOCKED: 1 "* && "$(snapshot)" == "$before" && "$(files_md5)" = 7886e2781b73f77b0f1e7472d9093730 \
+     && "$(q -c "select count(*) from pg_trigger where tgname = 'zella_export_erasure_end'")" = 1 ]] \
+    && ok "a stored object whose record file is $state: the rollback refuses (ROLLBACK_BLOCKED, 1), nothing changes" \
+    || bad "rollback with a stored object in state $state: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out" | cut -c1-200) files $(files_md5)"
+  q -c "delete from storage.objects where bucket_id = 'record-files' and name = '$obj'" > /dev/null
+  out=$(q -f "$RB" 2>&1) && [ "$(files_md5)" = 580156e5758c1d2fbbcae6e8387969c0 ] \
+    && ok "$state: once that object is deleted and only ready files are stored, the rollback runs" || bad "rollback after deleting the $state object: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out" | cut -c1-200)"
+done
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 zclaim_build > /dev/null || bad "build for the order check"
