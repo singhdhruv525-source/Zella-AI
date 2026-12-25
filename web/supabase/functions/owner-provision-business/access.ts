@@ -4,6 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import catalog from "../_shared/catalog.json" with { type: "json" };
+import { ticketAuditFor } from "./ticket_words.ts";
 
 type Json = Record<string, unknown>;
 type Access = { role: string; is_active: boolean };
@@ -219,7 +220,9 @@ export const actionText = (a: string) => LABELS[a] ?? a.replace(/[._]/g, " ");
 type Kit = { InputError: new (message: string, status?: number) => Error; requireId: (v: unknown, label?: string) => string };
 type Factor = { id: string; status?: string; factor_type?: string; friendly_name?: string | null };
 
-export function accessHandlers(admin: SupabaseClient, fields: Json, userId: string, kit: Kit, role: string | null = null, enrollmentExpiresAt: number | null = null) {
+// ticketWords: whether this admin has support.manage, asked only by the export (ticket_words.ts). Not told: no (fails closed).
+export function accessHandlers(admin: SupabaseClient, fields: Json, userId: string, kit: Kit, role: string | null = null, enrollmentExpiresAt: number | null = null,
+  ticketWords: () => Promise<boolean> = () => Promise.resolve(false)) {
   const { InputError, requireId } = kit;
 
   const verifiedFactors = async (): Promise<Factor[]> => {
@@ -253,6 +256,8 @@ export function accessHandlers(admin: SupabaseClient, fields: Json, userId: stri
     audit_export: async () => {
       if (!role || !AUDIT_EXPORT_ROLES.includes(role)) throw new InputError("Only a Zella Voice owner or a super admin can export the audit log.", 403);
       const filters = auditFilters(fields, InputError);
+      // what a support ticket says is exported only with support.manage, as the page shows it (ticket_words.ts); the file says where it was left out
+      const words = await ticketWords();
       // deno-lint-ignore no-explicit-any
       const rows: any[] = [];
       let cursor: { at: string; id: string } | null = null;
@@ -283,12 +288,15 @@ export function accessHandlers(admin: SupabaseClient, fields: Json, userId: stri
         for (const b of data ?? []) names[b.id] = b.name;
       }
       const lines = [csvRow(["When (UTC)", "Action", "Action name", "Business", "Business id", "By", "By id", "Record type", "Record id", "IP address", "Browser", "Before", "After"])];
-      for (const r of rows) {
+      let hiddenRows = 0;
+      for (const stored of rows) {
+        const r = ticketAuditFor(stored, words);
+        if (r.ticket_words_hidden) hiddenRows++;
         lines.push(csvRow([r.created_at, actionText(r.action), r.action, r.business_id ? names[r.business_id] ?? "" : "", r.business_id, actorName(r, r.user_id ? emails[r.user_id] : null) ?? "",
           r.user_id, r.entity_type, r.entity_id, r.ip_address, r.user_agent, r.old_data, r.new_data]));
       }
       const stamp = new Date().toISOString().slice(0, 10);
-      return { csv: lines.join("\r\n") + "\r\n", rows: rows.length, truncated, filename: `zella-voice-audit-log-${stamp}.csv`, filters };
+      return { csv: lines.join("\r\n") + "\r\n", rows: rows.length, truncated, filename: `zella-voice-audit-log-${stamp}.csv`, filters, ticketWordsShown: words, ticketWordsHiddenRows: hiddenRows };
     },
     me_mfa_authorize_add: async () => {
       const factorId = requireId(fields.factorId, "authenticator");

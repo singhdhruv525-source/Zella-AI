@@ -13,6 +13,7 @@ import { OPEN_OWNER_INVITATION, latestOwnerInvitation } from "./ownerInvitation.
 import { missingColumn } from "./config.ts";
 import { actorName, PLAN_SNAPSHOT_ACTION, seesPlanSnapshots } from "./access.ts";
 import { MEMBER_SUPPORT_PERMISSION, type Member, reasonProblem, statusProblem } from "./member_support.ts";
+import { TICKET_WORDS_PERMISSION, ticketAuditFor } from "./ticket_words.ts";
 
 // What business_detail borrows from index.ts (passed in, so this module has no import cycle and can be tested).
 export type DetailDeps = {
@@ -628,7 +629,10 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
   if (queryError) throw queryError;
 
   const members = membersResult.data ?? [];
-  const logs = logsResult.data ?? [];
+  // an entry about a support ticket leaves out what the ticket says unless this admin has support.manage, as Support itself asks (ticket_words.ts):
+  // the audit record is not changed, and activityTicketWordsShown below says so
+  const activityWords = can.has(TICKET_WORDS_PERMISSION);
+  const logs = (logsResult.data ?? []).map((l) => ticketAuditFor(l, activityWords));
   const userIds = [...members.map((m) => m.user_id), ...logs.map((l) => l.user_id)];
 
   const [who, profilesResult, extra] = await Promise.all([
@@ -677,6 +681,7 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
     supportAccess: activityAllowed ? await supportAccessList(admin, businessId) : [],
     permissions: [...can].sort(),
     signInFactsAllowed: signInFacts,
+    activityTicketWordsShown: activityWords,
     ...extra,
   };
 }

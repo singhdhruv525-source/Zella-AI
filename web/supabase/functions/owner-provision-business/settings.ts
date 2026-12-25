@@ -20,6 +20,10 @@ export type Kit = {
   UUID_RE: RegExp;
   // BIZ-13b (lifecycle.ts), passed in by index.ts; without it no draft is marked abandoned
   draftAges?: (admin: SupabaseClient, rows: { id: string; name: unknown; created_at: unknown; updated_at: unknown }[]) => Promise<{ days: number; ages: Map<string, DraftAge> }>;
+  // alerts_list (ticket_words.ts ticketAlertFor), passed in by index.ts like the rest: this file imports nothing at run time. Without it alerts_list
+  // fails rather than send an alert's detail unchecked
+  // deno-lint-ignore no-explicit-any
+  ticketAlertFor?: <T extends Record<string, any>>(row: T, shown: boolean) => Omit<T, "meta"> & { ticket_words_hidden?: true };
 };
 
 // Permission each action needs. Actions not listed are refused (index.ts), so a new action must be added here.
@@ -206,7 +210,8 @@ export function ownerInviteChecks(invites: { status: string }[]) {
   return { owner_invited, owner_invite_saved: !owner_invited && invites.some((i) => i.status === "pending") };
 }
 
-export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean; ip?: string | null; userAgent?: string | null }, k: Kit) {
+// ctx.ticketWords: whether this admin has support.manage, asked only by alerts_list (ticket_words.ts). Not told: no (fails closed).
+export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean; ip?: string | null; userAgent?: string | null; ticketWords?: () => Promise<boolean> }, k: Kit) {
   // either Zella Voice owner (the owner role or the partner, D-80): index.ts asks the database once (owner_flag.ts)
   const isOwner = ctx.platformOwner === true;
   const page = Math.max(0, Math.min(1000, Number(fields.page) || 0));
@@ -667,13 +672,19 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       };
     },
 
+    // An alert the ticket trigger wrote before sql/zella_ticket_subjects.sql holds the start of the ticket's subject in its detail: the business's own words,
+    // which Support shows only with support.manage. Without it that detail is left out and the row and the answer say so (ticket_words.ts); the alert itself,
+    // its kind, its business and its dates are listed as before, and nothing stored is changed. `meta` is read only to tell such an alert and is not sent.
     alerts_list: async () => {
-      let q = admin.from("platform_alerts").select("id, kind, severity, business_id, title, detail, status, occurrences, first_seen_at, last_seen_at, notified_at, acknowledged_at, resolved_at, resolution_note", { count: "exact" });
+      const words = ctx.ticketWords ? await ctx.ticketWords() : false;
+      const forAdmin = k.ticketAlertFor;
+      if (!forAdmin) throw new Error("alerts_list needs ticketAlertFor");
+      let q = admin.from("platform_alerts").select("id, kind, severity, business_id, title, detail, meta, status, occurrences, first_seen_at, last_seen_at, notified_at, acknowledged_at, resolved_at, resolution_note", { count: "exact" });
       const status = k.text(fields.status, 20); if (status) q = q.eq("status", status);
       const { data, count, error } = await q.order("last_seen_at", { ascending: false }).range(page * size, page * size + size - 1);
       if (error) throw error;
       const n = await names(admin, (data ?? []).map((a) => a.business_id));
-      return { total: count ?? 0, page, size, rows: (data ?? []).map((a) => ({ ...a, business_name: n[a.business_id] ?? null })) };
+      return { total: count ?? 0, page, size, ticketWordsShown: words, rows: (data ?? []).map((a) => ({ ...forAdmin(a, words), business_name: n[a.business_id] ?? null })) };
     },
 
     alert_set: async () => {
