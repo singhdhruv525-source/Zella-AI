@@ -49,8 +49,10 @@ rebuild() {
   local o; o=$(zclaim_oid "$ZCLAIM_DB") && [ -z "$o" ] || { echo "FAIL the last phase's copy of $ZCLAIM_DB is still there; nothing more is built"; exit 1; }
   ZCLAIM_DB_OID=""
   zclaim_build > /dev/null || { echo "could not build $ZCLAIM_DB"; exit 1; }
-  # the export's list comes first in the deploy order (once applied to production, this changes nothing)
-  "${PS[@]}" -d "$ZCLAIM_DB" -f "$REPO/sql/zella_export_list.sql" > /dev/null || { echo "could not apply sql/zella_export_list.sql"; exit 1; }
+  # the export's list comes first in the deploy order. It is applied to production (sql/MANIFEST, 23 Dec 2026), so the copy has it; applying it
+  # again is refused now that a later applied file changed zella_export_tables (25 Dec 2026). Only a copy without it gets it
+  [ "$("${PS[@]}" -d "$ZCLAIM_DB" -c "select to_regprocedure('public.zella_export_left_out()') is not null")" = t ] \
+    || "${PS[@]}" -d "$ZCLAIM_DB" -f "$REPO/sql/zella_export_list.sql" > /dev/null || { echo "could not apply sql/zella_export_list.sql"; exit 1; }
   [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the OID of $ZCLAIM_DB was not recorded; it is kept"; exit 1; }
   [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZCLAIM_TPL is kept"; exit 1; }; }
 apply() { "${PS[@]}" -d "$1" -f "$F" 2>&1; }
@@ -148,6 +150,23 @@ out=$(apply $MM); has "a changed function stops the file" "$out" "VERSION_MISMAT
 check "and nothing is left behind" "$("${PS[@]}" -d $MM -c "select coalesce(to_regclass('public.google_profile_connections')::text, 'none')")" "none"
 grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$F" && grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$RB" \
   && ok "the file and its rollback take the schema change lock" || bad "schema change lock"
+# Vault: production's create_secret takes (secret, name, description, key id), the key id optional (read 25 Dec 2026). The
+# file's check once named the three-argument function exactly: every test passed on a stand-in that had only that one,
+# and production refused the file. The copy now has production's arguments (sql/baseline/00_supabase_stubs.sql), and the
+# check takes any create_secret the file's own call works with. This copy still has the changed function from above, so
+# a Vault the file accepts gets as far as that refusal; one it could not call is refused first, as something missing
+vault_args() { "${PS[@]}" -d $MM -c "select coalesce(string_agg(pg_get_function_arguments(p.oid), ' | '), 'none') from pg_proc p where p.pronamespace = to_regnamespace('vault') and p.proname = 'create_secret'"; }
+vault_set() { "${PS[@]}" -d $MM -c "do \$\$ declare r record; begin for r in select p.oid::regprocedure s from pg_proc p where p.pronamespace = to_regnamespace('vault') and p.proname = 'create_secret' loop execute 'drop function ' || r.s; end loop; end \$\$;
+  create function vault.create_secret($1) returns uuid language sql as \$f\$ select gen_random_uuid() \$f\$" > /dev/null; }
+check "the copy's Vault takes production's arguments" "$(vault_args)" "new_secret text, new_name text DEFAULT NULL::text, new_description text DEFAULT ''::text, new_key_id uuid DEFAULT NULL::uuid"
+out=$(apply $MM); has "production's Vault is accepted: the file gets as far as the changed function" "$out" "is not a version this file was written for"
+vault_set "new_secret text, new_name text default null, new_description text default null"
+out=$(apply $MM); has "the older three-argument Vault is accepted too" "$out" "is not a version this file was written for"
+for a in "new_secret text, new_name text" "new_secret text, new_name text, new_description integer" "new_secret text, new_name text, new_description text, new_key_id uuid"; do
+  vault_set "$a"
+  out=$(apply $MM); has "a Vault the file could not call stops it before anything changes ($a)" "$out" "something this file needs is missing"
+done
+check "and nothing is left behind by any of them" "$("${PS[@]}" -d $MM -c "select coalesce(to_regclass('public.google_profile_connections')::text, 'none')")" "none"
 
 # ------------------------------------------------------------------ test data before the file (old typed-in links)
 rebuild   # DB

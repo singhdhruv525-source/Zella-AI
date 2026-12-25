@@ -179,12 +179,12 @@ q "update business_email_domain_removals set status = 'done', done_at = now() wh
 saved $A $OWN hello@salon2.example.test re_a2 > /dev/null
 st=$(as $OWN "public.zella_business_email_status('$A')::text")
 [ "$(echo "$st" | j domain_status domain_expires_at can_remove_pending)" = "pending None False" ] && ok "status: no removal date while the daily job is off; the owner can't use the admin removal" || bad "status off: $st"
-q "update cron.job set active = true where jobname = 'zella_business_email_pending_domains'" > /dev/null
+q "select cron.alter_job(jobid, active := true) from cron.job where jobname = 'zella_business_email_pending_domains'" > /dev/null
 st=$(as $OWN "public.zella_business_email_status('$A')::text")
 [ "$(echo "$st" | j domain_expires_on)" = "$(q "select to_char((domain_pending_since + interval '7 days') at time zone 'America/Denver', 'FMDD Mon YYYY') from business_email_senders where business_id = '$A'")" ] \
   && ok "status: with the job on, the date it is removed if not verified" || bad "status on: $st"
 st=$(as $ZOPS "(public.zella_business_email_status('$A') ->> 'can_remove_pending')"); [ "$st" = true ] && ok "status: a Zella Voice admin with businesses.manage may remove it now" || bad "admin status: $st"
-q "update cron.job set active = false where jobname = 'zella_business_email_pending_domains'" > /dev/null
+q "select cron.alter_job(jobid, active := false) from cron.job where jobname = 'zella_business_email_pending_domains'" > /dev/null
 
 # the rollback
 q "insert into business_email_domain_removals (business_id, domain, resend_domain_id, reason) values ('$C', 'late.example.test', 're_late', 'expired')" > /dev/null
