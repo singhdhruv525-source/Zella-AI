@@ -8,7 +8,13 @@
 -- found by review): an export being made when a customer was erased is marked (audit export.erasure_pending) and only
 -- this file's trigger, zella_export_erasure_end, ends it when it finishes. Dropping the trigger would let it finish
 -- 'ready' for 7 days, still holding the customer as they were before the erasure. Wait for those exports to finish (the
--- trigger ends them) and run it again. The customers table, then the jobs table are locked in exclusive mode first
+-- trigger ends them) and run it again.
+-- REFUSED WHILE A REMOVED OR REFUSED RECORD FILE IS STILL STORED (ROLLBACK_BLOCKED, naming the count; nothing changes;
+-- CodeAnt Security nitpick on #692, 25 Dec 2026): production's zella_export_files, which this file puts back, lists every
+-- stored object, so an erased customer's file waiting for zella_record_file_cleanup would be offered to an export again.
+-- Let the clean up delete them and run it again. What is removed after the rollback is listed until its clean up, as
+-- in production: that is what rolling this file back means.
+-- The customers table, then the jobs table are locked in exclusive mode first
 -- (an erasure under way finishes first, one that starts later runs the restored erasure; CodeAnt on #692), for the short transaction
 -- (plain reads go on; every lock waits at most 2 seconds, AI-12): an erasure locks the business's live exports before it
 -- marks one, so one under way finishes first and its mark is counted, and one that starts later waits for the rollback.
@@ -39,6 +45,21 @@ begin
                   and a.entity_id = j.id);
   if n > 0 then
     raise exception 'ROLLBACK_BLOCKED: % export(s) an erasure marked are still being made; this file''s trigger ends them when they finish (D-139), so it is not rolled back now: let them finish, then run it again', n;
+  end if;
+  -- the file list (CodeAnt Security nitpick on #692, 25 Dec 2026): this file puts production's zella_export_files back,
+  -- which lists every stored object of a business. A record file that was removed (an erased customer's) or refused by
+  -- the content check, and whose object is still stored until zella_record_file_cleanup deletes it, would be offered
+  -- to an export again, also to one being made now that no erasure marked. So not while one is still stored; the
+  -- stored object is what counts, whatever its row says about a purge. Only while zella_export_files is still this
+  -- file's version: a second run has nothing to put back
+  if to_regprocedure('public.zella_export_files(uuid,uuid)') is not null
+     and md5(pg_get_functiondef('public.zella_export_files(uuid,uuid)'::regprocedure)) = '7886e2781b73f77b0f1e7472d9093730' then
+    select count(*) into n from public.crm_record_files f
+     where f.status in ('removed', 'rejected')
+       and exists (select 1 from storage.objects o where o.bucket_id = 'record-files' and o.name = f.path);
+    if n > 0 then
+      raise exception 'ROLLBACK_BLOCKED: % removed or refused record file(s) are still stored, waiting for the clean up (zella_record_file_cleanup); the export file list this file puts back would offer them to an export again, so it is not rolled back now: let the clean up delete them, then run it again', n;
+    end if;
   end if;
 end $$;
 
