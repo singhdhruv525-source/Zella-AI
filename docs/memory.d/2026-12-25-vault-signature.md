@@ -40,6 +40,12 @@ read only), so the files' fallback can never work there. The stand-in refuses a 
 `cron.alter_job` now. Also noted from production: postgres may read and delete `vault.secrets`, and may create policies on
 `storage.objects` (supautils.policy_grants), which `sql/zella_export_owner_delivery.sql` needs.
 
+**A stale copy of the baseline, found while testing this.** Eight suites (the business email stack) run on a copy of the baseline alone.
+They shared one database, `zbase`, restored once and then kept for good, so on a server that had seen an older baseline they went on
+testing that one: the new stand-in never reached them (one of them failed with "function cron.alter_job does not exist"). The template is
+now named by a fingerprint of what it is built from (`tests/lib/zbase_template.sh`), so a changed baseline gets a new one; it is built
+under a lock and renamed when complete.
+
 **Lesson.** A stand-in for something Supabase owns must have production's own shape, read from production, and a difference found by
 one file is fixed in the stand-in (`sql/baseline/00_supabase_stubs.sql`), never worked around in one suite. A check for a function
 Supabase owns asks for what the file calls (name and the arguments it passes), never the exact list of arguments.
