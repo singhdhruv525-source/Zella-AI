@@ -94,7 +94,7 @@ const Page = ({ over }) => <Frame>
   </div>
   <div className="tw:grid tw:gap-3 tw:sm:grid-cols-2 tw:xl:grid-cols-3">
     {APPS.map((a) => <App key={a[3]} a={a} />)}
-    <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-xl tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-3.5 tw:xl:col-span-2"><Dot icon="add_link" tint="coral" /><div className="tw:min-w-0 tw:flex-1"><p className="tw:m-0 tw:truncate tw:text-sm tw:font-semibold">Don't see yours?</p><p className={cn("tw:m-0 tw:truncate tw:text-xs", MUTED)}>Tell us which service you need. The Zella Voice team reads every request.</p></div><Button variant="outline" className={cn(H, "tw:px-3")}>Request</Button></div>
+    <div className="tw:flex tw:min-w-0 tw:items-center tw:gap-3 tw:rounded-xl tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-3.5 tw:xl:col-span-2"><Dot icon="add_link" tint="coral" /><div className="tw:min-w-0 tw:flex-1"><p className="tw:m-0 tw:truncate tw:text-sm tw:font-semibold">Don't see yours?</p><p className={cn("tw:m-0 tw:truncate tw:text-xs", MUTED)}>Tell us which service you need. The Zella Voice team reads every request.</p></div><Button variant="outline" className={cn(H, "tw:px-3")}>Request</Button></div>
   </div>
   <div className="tw:grid tw:items-start tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_360px]">
     <Card className="tw:min-w-0 tw:gap-4"><CardHeader><Title>Recent activity</Title><p className={cn(NOTE, "tw:pt-1.5")}>What your connections did, newest first</p></CardHeader>
