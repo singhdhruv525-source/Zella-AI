@@ -18,10 +18,8 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_email_action_buttons.sql"; RB="$REPO/sql/rollback/zella_email_action_buttons_rollback.sql"
 PREP=public.zella_prepare_email\(uuid,uuid,text,jsonb,text\)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" != 1 ]; then
-  "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template zbase" > /dev/null || exit 1
+. "$REPO/tests/lib/zbase_template.sh"; ZBASE=$(zella_zbase_template) || { echo "could not build the baseline's template"; exit 1; }   # never a stale copy of the baseline
+"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $ZBASE" > /dev/null || exit 1
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -f "$1" 2>&1; }
 md5of() { q "select md5(pg_get_functiondef('$1'::regprocedure))"; }
@@ -112,7 +110,7 @@ grep -q IN_USE <<< "$out" && ok "the send file's rollback refuses while the butt
 
 # on caller verification's version of zella_prepare_email (sql/zella_caller_verification.sql) too
 DB2=${DB}_cv; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB2" -c "create database $DB2 template zbase" > /dev/null || exit 1
+"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB2" -c "create database $DB2 template $ZBASE" > /dev/null || exit 1
 q2() { "${P[@]}" -d "$DB2" -c "set client_min_messages = warning" "$@"; }
 q2 -f "$REPO/tests/business_email/prod_prepare_email.sql" > /dev/null
 awk '/^CREATE OR REPLACE FUNCTION public.zella_prepare_email\(/{f=1} f{print} f&&/^end \$function\$/{print ";"; exit}' "$REPO/sql/zella_caller_verification.sql" | "${P[@]}" -d "$DB2" > /dev/null

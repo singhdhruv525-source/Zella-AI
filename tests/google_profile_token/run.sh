@@ -22,7 +22,12 @@ fp() { q "select md5((select string_agg(p.oid::regprocedure::text || pg_get_func
 # the files it follows, until they are applied (then the baseline has them)
 if [ "$(q "select to_regclass('public.google_profile_connections') is null")" = t ]; then
   has "it refuses to go first" "$("${P[@]}" -f "$F" 2>&1)" "VERSION_MISMATCH: apply sql/zella_google_profile_sign_in.sql first"
-  for x in zella_export_list zella_google_profile_sign_in; do "${P[@]}" -f "$REPO/sql/$x.sql" > /dev/null || { echo "could not apply $x"; exit 1; }; done
+  # zella_export_list is applied to production (sql/MANIFEST), so the copy has it: applying it again is refused now that a later applied file
+  # changed zella_export_tables (25 Dec 2026). Only a copy without it gets it
+  for x in zella_export_list zella_google_profile_sign_in; do
+    [ "$x" = zella_export_list ] && [ "$(q "select to_regprocedure('public.zella_export_left_out()') is not null")" = t ] && continue
+    "${P[@]}" -f "$REPO/sql/$x.sql" > /dev/null || { echo "could not apply $x"; exit 1; }
+  done
 fi
 before=$(fp)
 is "the file applies" "$("${P[@]}" -f "$F" 2>&1)" ""; after=$(fp)

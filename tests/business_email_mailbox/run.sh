@@ -19,10 +19,8 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_business_email_mailbox.sql"; RB="$REPO/sql/rollback/zella_business_email_mailbox_rollback.sql"
 ISSUE=public.zella_oauth_state_issue\(text,uuid,uuid,text,integer\)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" != 1 ]; then
-  "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template zbase" > /dev/null || exit 1
+. "$REPO/tests/lib/zbase_template.sh"; ZBASE=$(zella_zbase_template) || { echo "could not build the baseline's template"; exit 1; }   # never a stale copy of the baseline
+"${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $ZBASE" > /dev/null || exit 1
 q() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "$DB" -c "set client_min_messages = warning" -f "$1" 2>&1; }
 out=$(apply "$MIG"); grep -q "apply sql/zella_oauth_states.sql first" <<< "$out" && ok "refused before sql/zella_oauth_states.sql" || bad "applied without oauth states: $out"
