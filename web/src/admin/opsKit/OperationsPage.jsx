@@ -21,7 +21,8 @@ const LINE = {
 };
 
 // preview: { tab, view } for the development preview (/dev/mockups/ops-built*), which isn't at an /operations address
-export default function OperationsPage({ me, onNavigate, onOpenBusiness, preview = null }) {
+// onOpenTicket(ticketId): Integrations' requests open their ticket in Support (D-387); null for an admin without Support
+export default function OperationsPage({ me, onNavigate, onOpenBusiness, onOpenTicket = null, preview = null }) {
   const path = usePath();
   const [, sub, view] = segments(path);
   const route = preview ?? opsRoute(sub, view, window.location.search);
@@ -47,7 +48,7 @@ export default function OperationsPage({ me, onNavigate, onOpenBusiness, preview
         {route.tab === "health" && <HealthTab me={me} refresh={refresh} onNavigate={onNavigate} onOpenBusiness={onOpenBusiness} />}
         {route.tab === "go-live" && <GoLiveTab refresh={refresh} />}
         {route.tab === "automations" && <AutomationsTab me={me} view={route.view} onOpenBusiness={onOpenBusiness} />}
-        {route.tab === "integrations" && <IntegrationsTab onOpenBusiness={onOpenBusiness} />}
+        {route.tab === "integrations" && <IntegrationsTab onOpenBusiness={onOpenBusiness} onOpenTicket={onOpenTicket} />}
       </div>
     </section>
   );

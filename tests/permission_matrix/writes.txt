@@ -64,8 +64,10 @@ zella_create_website_form | settings | Lead sources, integrations
 zella_google_lead_key_create | settings | Lead sources, integrations
 zella_google_lead_key_replace | settings | Lead sources, integrations | after zella_google_lead_key_replace
 zella_google_lead_key_revoke | settings | Lead sources, integrations
+zella_integration_request | settings | Lead sources, integrations | after zella_integrations_page
 zella_meta_set_flow | settings | Lead sources, integrations
 zella_meta_settings | settings | Lead sources, integrations
+zella_other_crm_save | settings | Lead sources, integrations | after zella_integrations_page
 zella_review_source_save | settings | Lead sources, integrations
 zella_set_integration | settings | Lead sources, integrations
 zella_store_disconnect | settings | Lead sources, integrations

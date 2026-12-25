@@ -411,6 +411,7 @@
     "onboarding.resumed": "Owner resumed setup",
     "onboarding.section_looks_right": "Owner confirmed a setup section looks right",
     "onboarding.step_completed": "Owner completed a setup step",
+    "other_crm_changed": "Changed the CRM the business uses",
     "owner.saved": "Saved business owner",
     "plan.created": "Created plan",
     "plan.entitlements_updated": "Updated plan allowances",

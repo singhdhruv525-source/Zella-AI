@@ -581,6 +581,7 @@ const MEMBER_ADMIN_MISSING = "Nothing was changed. Managing team members here is
 export async function businessDetail(admin: SupabaseClient, businessId: string, can: Set<string>, deps: DetailDeps) {
   const setup = await deps.loadSetup(admin, businessId);
   const activityAllowed = can.has("audit.view");
+  const ticketWords = can.has("support.manage");
   if (deps.viewerId) await recordView(admin, deps.viewerId, businessId);
   const now = new Date();
   const since = new Date(now.getTime() - DETAIL_LIMITS.deliveryDays * 86400000).toISOString();
@@ -615,8 +616,10 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
         .order("created_at", { ascending: false })
         .limit(30)
       : Promise.resolve({ data: [], error: null }),
+    // a ticket's subject is the business's own words (an integration request's holds the first 80 characters of its note). Support
+    // shows them only with support.manage, and so does this page (CodeAnt on #1021): without it the subject is never read
     admin.from("support_tickets")
-      .select("id, subject, status, priority, category, created_at")
+      .select(ticketWords ? "id, subject, status, priority, category, created_at" : "id, status, priority, category, created_at")
       .eq("business_id", businessId)
       .order("created_at", { ascending: false })
       .limit(10),
@@ -672,6 +675,7 @@ export async function businessDetail(admin: SupabaseClient, businessId: string, 
     calls: [],
     callCount: callCountResult.count ?? 0,
     tickets: ticketsResult.data ?? [],
+    ticketSubjectsShown: ticketWords,
     activityAllowed,
     activity: activityAllowed ? logs.map((l) => ({ ...l, actor: actorName(l, who[l.user_id]?.email) })) : [],
     supportAccess: activityAllowed ? await supportAccessList(admin, businessId) : [],

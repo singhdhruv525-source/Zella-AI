@@ -54,6 +54,13 @@ Geist everywhere (`--zella-font`, `--zella-display`). Sizes come from `--zella-t
   large number, one line under it); a bar in parts with its rows; bars by day or month with the last one in the full color; a ring with its rows. One meaning for each color on the
   page (minutes `--zella-info`, texts `--zella-warning`, emails `--zella-success`, the brand's coral for what is selected or bought extra, `--zella-danger` for overdue). Every chart has
   its figures beside it as text and a spoken summary; nothing is said by color alone. A status is a pill with a colored dot and the word.
+- **Brand logos** (D-387; owner, 25 Dec 2026: "with their official logo"). The logo of a service a business connects is shown only on Settings, Integrations, through one component
+  (`web/src/settings/crm/BrandLogo.jsx`): the service's own mark, unchanged (never recolored, cropped, stretched or combined), 24px on a 40px white tile with a hairline edge
+  (`tw:bg-[var(--zella-paper)]`; 48px in the side panel). The files are copied into `web/src/assets/brands/` (its `README.md` names each source and license), so nothing loads from
+  another site. Zella Voice's own features (website form, website chat, your own domain, import, export) keep the app's icons on their tint. The status is a dot on the tile (green
+  connected, amber action required) and is always said in words too. Before launch each company's own brand rules are checked.
+- **A small connection card** (D-387; owner: "make smaller cards"): one row in a card, three across on a wide screen: the tile, the name with one line under it, one button
+  (quiet for Manage and Open, outlined for Connect and Request, filled for Reconnect), or the pill "Not available yet" on a gray card.
 - Cards are flat: white, a hairline edge, `--zella-shadow-md` (a 1px soft shadow). Only floating layers (menus,
   dialogs, sheets) use `--zella-shadow-pop`.
 - Floating surfaces are never see-through (`--zella-surface-solid`).

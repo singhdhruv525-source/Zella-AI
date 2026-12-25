@@ -32,11 +32,11 @@ function Conversation({ businessId, ticketId }) {
   );
 }
 
-function TicketPanel({ t, businessId, canSupport, onClose }) {
+function TicketPanel({ t, businessId, canSupport, words, onClose }) {
   return (
     <SheetContent side="right" className="zv tw:w-full tw:gap-0 tw:overflow-y-auto tw:sm:max-w-md">
       <SheetHeader className="tw:border-b tw:p-6 tw:pe-14">
-        <SheetTitle className="tw:text-lg tw:break-words">{t.subject || "No subject"}</SheetTitle>
+        <SheetTitle className="tw:text-lg tw:break-words">{ticketTitle(t, words)}</SheetTitle>
         <SheetDescription>{categoryText(t.category) || "No category"}, opened {formatDate(t.created_at)}</SheetDescription>
       </SheetHeader>
       <div className="tw:flex tw:flex-col tw:gap-4 tw:p-6">
@@ -69,13 +69,14 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
-import { PRIORITIES, PRIORITY_TONE, STATUSES, STATUS_TONE, categoryText, label as text } from "../supportLabels";
+import { PRIORITIES, PRIORITY_TONE, STATUSES, STATUS_TONE, categoryText, label as text, ticketTitle } from "../supportLabels";
 import { BodyState, EmptyBlock, Facts, Section } from "./kit";
 import { SHOWN_TICKETS, wentLive } from "./sectionKit.js";
 import { Icon } from "@/Icon";
 
 export default function SupportTab({ data, b, can, businessId }) {
   const tickets = data.tickets ?? [];
+  const words = data.ticketSubjectsShown !== false;
   const [picked, setPicked] = useState(null);
   const ticket = tickets.find((t) => t.id === picked) ?? null;
   if (picked !== null && !ticket) setPicked(null);
@@ -88,7 +89,7 @@ export default function SupportTab({ data, b, can, businessId }) {
   return (
     <Section flush title="Support tickets"
       description={tickets.length
-        ? `${tickets.length >= SHOWN_TICKETS ? `${open} of the latest ${SHOWN_TICKETS} are open or in progress. ` : `${open} open or in progress. `}Answering, assigning and notes happen in Support.`
+        ? `${tickets.length >= SHOWN_TICKETS ? `${open} of the latest ${SHOWN_TICKETS} are open or in progress. ` : `${open} open or in progress. `}${words ? "Answering, assigning and notes happen in Support." : "You need Support access to see what a ticket says."}`
         : "Requests this business sends to Zella Voice."}
       action={can?.("support.manage") && <Button type="button" variant="outline" size="sm" onClick={() => navigate("/support")}>Open Support</Button>}>
       {tickets.length ? (
@@ -108,9 +109,9 @@ export default function SupportTab({ data, b, can, businessId }) {
                 <TableCell className="tw:ps-6 tw:py-3 tw:whitespace-normal">
                   {/* the row's own button, so the keyboard opens the ticket too (UX-17) */}
                   <button type="button" className="tw:rounded-sm tw:text-start tw:font-medium tw:break-words tw:text-foreground tw:underline-offset-4 tw:outline-none tw:hover:underline tw:focus-visible:ring-[3px] tw:focus-visible:ring-ring"
-                    onClick={(e) => openTicket(t.id, e.currentTarget)}>{t.subject || "No subject"}</button>
+                    onClick={(e) => openTicket(t.id, e.currentTarget)}>{ticketTitle(t, words)}</button>
                   <div className="tw:text-sm tw:text-muted-foreground">
-                    {categoryText(t.category) || "No category"}<span className="tw:md:hidden">, opened {formatDate(t.created_at)}</span>
+                    {words ? categoryText(t.category) || "No category" : "Subject not shown"}<span className="tw:md:hidden">, opened {formatDate(t.created_at)}</span>
                   </div>
                   {/* on a phone the priority folds under the subject, still as a word (UX-21) */}
                   <div className="tw:mt-1 tw:sm:hidden"><StatusBadge tone={PRIORITY_TONE[t.priority] ?? "neutral"}>{`${text(PRIORITIES, t.priority)} priority`}</StatusBadge></div>
@@ -130,7 +131,7 @@ export default function SupportTab({ data, b, can, businessId }) {
         </EmptyBlock>
       )}
       <Sheet open={Boolean(picked)} onOpenChange={(o) => { if (!o) close(); }}>
-        {ticket && <TicketPanel key={ticket.id} t={ticket} businessId={businessId} canSupport={Boolean(can?.("support.manage"))} onClose={close} />}
+        {ticket && <TicketPanel key={ticket.id} t={ticket} businessId={businessId} canSupport={Boolean(can?.("support.manage"))} words={words} onClose={close} />}
       </Sheet>
     </Section>
   );

@@ -5620,13 +5620,55 @@ flowchart LR
 ```
 
 **Settings (D-385; approved and built 24 Dec 2026, not deployed; `web/src/settings/crm/`).** Eight tabs across the top and no menu beside them: `/app/settings/<tab>`, `business`,
-`hours`, `services`, `communication`, `leads`, `integrations`, `notifications`, `security`. No new table or function: it uses the ones the page had.
+`hours`, `services`, `communication`, `leads`, `integrations`, `notifications`, `security`. No new table or function: it uses the ones the page had (the Integrations tab's four
+reads are the exception, below).
 
 - **Addresses.** `BusinessSettings.jsx` keeps the registry of every older page (`/app/settings/<category>/<page>`). `placeOf` (`settingsModel.js`) opens each one: as the tab that has it
   now, or as a page of its own with Back to its tab. Google, Outlook and Gmail send people back to `calendar/connections` and `messages/business-email`, so these two never move. `/app/integrations`,
   `/app/approvals` and `/app/security` open their tab.
 - **My account, Help, Automations and Reports** are pages with their own tabs until each has its place. Billing has its own page since D-379 (below); its older pages under
   `/app/settings/billing/...` still open, and the payment pages stay there.
+- **Integrations (D-387; the drawing approved and the tab built 25 Dec 2026, not deployed; `IntegrationsTab.jsx`, `IntegrationPanels.jsx`, `BrandLogo.jsx`, rules in `integrationsModel.js`,
+  reads in `integrationsApi.js`, tests `web/tests/integrationsPage.test.mjs`).** Top to bottom: a kind filter, a search and Add integration; a warning for each connection that needs
+  attention; four figures (connected "n of m", where m is what can be connected, so not what isn't available yet and not Export; needs attention; leads received in 30 days; last
+  sync); one small card for each service with its own logo (`web/src/assets/brands/`); recent activity and "Using another CRM?". A card opens its connection in a side panel on the
+  same page. No WhatsApp card (D-39), and Shopify only when the industry takes orders (`zella_capabilities`).
+  - **Status** comes from what existed: `calendar_connections`, `zella_business_email_status` (the mailbox or the domain), `zella_google_lead_status`, `zella_website_forms`,
+    `zella_google_profile_status` and `integrations` (Facebook and Instagram, the store). Each is read on its own: one that fails shows "Status didn't load" on its own cards with Try
+    again, is never shown as "not connected", and then the two status figures say "Not available" (`UX-1`). The chat box sends its leads with the website form's key, so it has no
+    status of its own: leads that arrived in 30 days say it works, and otherwise nothing is claimed. A provider's own error text is never shown.
+  - **Actions.** A calendar's sign in starts in the panel (`calendar-connect`, `start`) and still comes back to `settings/calendar/connections`, which finishes it; disconnecting
+    is `zella_calendar_disconnect`, asked first with what stops. A business has one calendar, so connecting the other one asks first and names the one that is disconnected.
+    Everything with several steps keeps its page: the mailbox and the domain (`settings/messages/business-email`), Google Ads and the store (`settings/integrations/available`),
+    the website form (`settings/leads`), reviews (the Reviews page), export (`settings/crm/export`). Facebook and Instagram are set up by the Zella Voice team: Request sends a note.
+  - **Four functions of its own, from `sql/zella_integrations_page.sql` (built, not applied; `tests/integrations_page/run.sh`).** The first three are for the business's owner or
+    Admin only, the row "Lead sources, integrations" of §27 (`zella_can_change_settings`, as `zella_website_forms`; a manager is refused), with the second step when the person has
+    one; the fourth is for a Zella Voice admin who may see businesses (`businesses.view`, what Operations, Integrations already asks for), with the second step. No table or column
+    is added.
+    - `zella_integrations_overview(p_business_id)` reads `{ leads_30d: { total, by_source }, last_sync, activity, other_crm }`. 30 days are today and the 29 days before it on the
+      business's own clock. A lead is an accepted `lead_submissions` row, counted for the service its channel is (website form, chat box, Google Ads, Facebook and Instagram); other
+      sources are not counted. The last sync is the latest of the connected calendar's `last_pushed_at` and `last_pulled_at` and a store's or lead ad record's `last_synced_at`.
+      Activity is the newest 10 lines of what is recorded with a time: the calendar's syncs by day (`calendar_sync_queue`, with the appointments copied for the first time), a
+      calendar whose sign in ended and is still waiting (at the moment its owners were told), a day's leads from each service, a day's Google reviews (the stars when it is one),
+      and connections made or ended (`audit_logs`; a website form's and a lead ad record's own `created_at`). No customer's name, number or address (`D-381` is open), and never a
+      provider's error text.
+    - `zella_other_crm_save(p_business_id, p_name)` keeps the CRM the business uses today in `businesses.setup_data` (`other_crm`), beside the review link and the message policy:
+      a name of at most 60 characters with no control character, or none. The business's export carries it and a purge takes it with the row. Refused while the plan is unpaid, as
+      every Settings write to that row (`PAYMENT_REQUIRED`, D-124); audited as `other_crm_changed`.
+    - `zella_integration_request(p_business_id, p_text)` sends a note of 1 to 500 characters as a support ticket through `zella_business_request` (a feature request, so it stays
+      allowed while the plan is unpaid, D-132) and marks it `metadata.tag = 'integration_request'`, which no member can write another way. The same words from the same person
+      within 10 minutes are the same ticket.
+    - `zella_admin_integration_asks()` reads the CRMs named with how many businesses name each (capitals don't matter; cancelled businesses are not counted) and the newest 20
+      integration requests still open or in progress, each with its business and ticket, never who sent it. The counts need `businesses.view`. The
+      requests are support tickets, so they are sent only to an admin who also has `support.manage`, as Support itself asks; anyone else gets
+      `requests_hidden: true` and no request, and the card says "You need Support access to see integration requests." (CodeAnt on #1021).
+      A business's own page follows the same rule: `business_detail` returns a ticket's subject only with `support.manage`
+      (`ticketSubjectsShown`), and the Support tab names a ticket by its category otherwise.
+
+    Each fails on its own: its box says it didn't load, with Try again, and the rest of the page works. "Saved" and "sent" are said only after the server answers (`UX-2`).
+  - **Admin, Operations, Integrations** shows "Other CRMs businesses use" and "Integration requests" above its tables; Open goes to that ticket in Support
+    (`SupportTickets.jsx` `openTicket`).
+  - **Read only** for somebody who can't change settings and while the plan is unpaid: Connect, Reconnect, Disconnect, Save and Send request are off (`ctx.edit`, `WriteButton`).
 - **Who:** owners and admins change everything here; managers see it without Integrations (its addresses, calendar connections included, say the role can't open them), change routing rules, questions and custom fields, and see no log, approvals, forms or lead
   sources; staff and viewers open their own account, notifications and help. The database refuses the rest (`UX-3`).
 - **Somebody else's change is kept:** the profile is saved over what the database has at that moment, only the fields that changed; a field, the hours or the services that somebody
@@ -6771,7 +6813,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-192 | **Decided 5 Dec 2026 ("AI tries again"):** when a staff member moves a callback whose AI attempts are used up to a new time, it starts a new sequence: attempts reset to 0 and the AI gets up to 2 more calls (`COM-4` counts attempts per sequence). Only a staff member's reschedule does this, recorded in the audit log (`callback.new_sequence`, `DB-13`); a reschedule by the AI or a worker never resets the attempts. Only a callback the AI was calling, while the business's call automation is on. Built in `sql/zella_call_attempts_cap.sql`, not applied (§9.3). Goes with D-103 | owner, closed |
 | D-195 | **Decided 5 Dec 2026:** the owner's 5 Dec data-change approval for D-103 (`DB-5`) also covers turning automatic AI calls off (`auto_call`) on open callbacks that have already used all their attempts, when `sql/zella_call_attempts_cap.sql` is applied (one whose final attempt is in progress keeps it). Backed up for an exact rollback and counted in each business's audit row (`exhausted_callbacks_ai_off`). Applying the file still needs the owner's approval of that deploy step (`NN-4`) | owner, closed |
 | D-198 | **Decided 5 Dec 2026 (one-time exception to `AUT-6`):** the hand edit of `n8n/workflows/zella-call-intelligence.json` in pull request #717 (commit 74b4e116: its Call plan Code node reads the model only from `call_intel_model`, no fallback model name) is allowed, because that workflow has no source file in `n8n/src` and `node n8n/src/build.mjs` does not write it (checked: a rebuild leaves the file byte for byte unchanged, so it can't undo or change the edit). Held follow-up: give that workflow a source file in `n8n/src` so it is built like the others. Also held (owner, same day): the missing-model alert stays out of #717 (`docs/MEMORY.md`, open problems) | owner, closed |
-| D-39 | WhatsApp, Instagram and Messenger as messaging channels: in launch scope or later (the current code has Meta workers; not yet a decision) | owner + counsel |
+| D-39 | WhatsApp, Instagram and Messenger as messaging channels: **left out of launch** (owner, 25 Dec 2026); the Meta workers stay in the code, switched off, and no page offers them | decided; counsel reads Meta's terms if they come back |
 | D-40 | Push notification service for the installed web app (Web Push directly, or a push provider) | owner |
 | D-104 | ~~After-visit check-ins per visit~~ **Decided 5 Dec 2026 (PL7):** at most 1 per visit, for every business; the "after every visit" choice is removed. A business that saved it keeps the saved value, with no effect (`DB-5`). Built in `sql/zella_checkins_one_per_visit.sql`, not applied (§9.3, `COM-4`) | owner, closed |
 | D-56 | Owners choosing their own phone tabs: decided as later work, not now (owner, 25 Nov 2026, §23.1d) | owner |
@@ -7694,7 +7736,7 @@ Required before launch (written and approved by the owner with counsel; not part
 | Google, Microsoft | calendar sync (when a business connects it) | appointment times and titles |
 | Vapi's speech providers (Cartesia for voices only since D-335, and Deepgram, as set in settings) | voice and transcription | call audio and text needed for the call |
 | Google (Ads lead forms, Business Profile) | lead intake; review replies (when connected) | lead details; review text and owner-approved replies. **Business Profile ownership (owner, 4 Dec 2026, #212):** the business owner proves ownership by signing in to Google (Google Business Profile authorization); only a verified profile can be linked and used for review replies. Google is already approved for sign-in; the Business Profile API scope is **approved by the owner (4 Dec 2026, `PRV-8`, `VEN-6`)**: read the connected business's profile and reviews, and post replies the owner approves, only for businesses that connect. **Permission requested (owner, 4 Dec 2026, D-90):** Google offers only the broader "manage your Business Profile" permission for these APIs, and requesting it is accepted; Zella Voice's code only reads the connected profile and its reviews and posts replies the owner approved, and refuses any other Google call (plan `docs/archive/plans/2026-12-04-google-profile-sign-in.md`) |
-| Meta (lead ads; WhatsApp, Instagram, Messenger if D-39 is approved) | lead intake; messaging | lead details; message content and handles |
+| Meta (lead ads; WhatsApp, Instagram and Messenger are left out of launch, D-39) | lead intake; messaging | lead details; message content and handles |
 | Shopify (when a business connects it) | order lookup | order number and customer contact used for the lookup |
 | Push services (D-40; chosen by each staff member's browser, e.g. Apple, Google, Mozilla) | owner alerts | the push subscription and message metadata (timing, size); the payload is encrypted and holds only a title and a link, no personal data |
 | Monitoring provider (D-31) | uptime, logs, paging | request metadata only, no personal data |
