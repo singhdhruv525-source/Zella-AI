@@ -29,7 +29,8 @@ test("Today's provider line: named with its role; unknown or unchecked is never 
   assert.deepEqual(providerWord({ ok: true }, false), ["Not checked", "grey"]);
   assert.deepEqual(providerWord({ ok: true }, true), ["Working", "ok"]);
   assert.deepEqual(providerWord({ ok: false }, true), ["Down", "red"]);
-  assert.deepEqual(providerWord({}, true), ["Unknown", "grey"]);
+  // checks are on but none has reached this provider yet: said as that, not "Unknown" (owner, 25 Dec 2026)
+  assert.deepEqual(providerWord({}, true), ["Not checked yet", "grey"]);
   assert.equal(toneOf("amb"), "warning");
   assert.equal(toneOf("whatever"), "neutral");
 });

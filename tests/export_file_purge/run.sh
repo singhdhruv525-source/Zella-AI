@@ -28,9 +28,13 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 WANT="d982c04ffb9871bcf33f56aa5596ef98 df174344c35a0ec7209cec56cfe29de7 143f23365396b5f13a74d8e702e280be 8cdd814285fa1a4884375a68292c4a79"
 CASES="$REPO/tests/export_file_purge/review_cases.sql"; NOW="$REPO/tests/export_file_purge/erasure_now.sql"; REVIEW="$REPO/tests/export_file_purge/erasure_review.sql"
 # the erasure files this file stacks on (it changes zella_erase_customer_records, D-264); production already has the rest
-# ZER_PRE: a file applied first; the run repeats itself at the end from #728's version of zella_erase_customer
-STACK="${ZER_PRE:-} sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql sql/zella_erase_customer_other_refs.sql"
-build() { zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null || return 1; done; }
+# ZER_BEFORE: an applied file; every build is then production just before it (tests/lib/build_live.sh --until). The run
+# repeats itself at the end from the state before #728 (sql/zella_merge_keeps_opt_out.sql), where zella_erase_customer
+# is the earlier version this file's stack accepts. Until 25 Dec 2026 that state was made by running #728's rollback on
+# production now; the files applied on 25 Dec 2026 replaced zella_merge_customers, which that rollback checks, so it
+# refuses now (ROLLBACK_DRIFT) and production can't get there that way
+STACK="sql/zella_erase_customer_call_metadata.sql sql/zella_erase_customer_export_copies.sql sql/zella_erase_customer_unkeyed_copies.sql sql/zella_erase_customer_other_refs.sql"
+build() { zclaim_build ${ZER_BEFORE:+--until "$ZER_BEFORE"} > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null || return 1; done; }
 
 build || { bad "build"; exit 1; }
 out=$(q -f "$FLOW" 2>&1); [ $? -ne 0 ] && [ "$(added)" = 0 ] && ok "without the file the flow fails" || bad "flow before the file: $out"
@@ -94,7 +98,7 @@ out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' q -f "$MIG" 
 # the list of tables an export leaves out is also edited by sql/zella_google_profile_sign_in.sql (#267) and
 # sql/zella_export_owner_delivery.sql (#269), each its own entries: this file takes the list as it meets it, with either or
 # both, keeps their entries, and its rollback gives back exactly that (their real files are in the release rehearsal)
-if [ -z "${ZER_PRE:-}" ]; then
+if [ -z "${ZER_BEFORE:-}" ]; then
   build || bad "build for the list of tables left out"
   LO="public.zella_export_left_out()"; lomd() { q -c "select md5(pg_get_functiondef('$LO'::regprocedure))"; }
   edit() { q -c "do \$x\$ declare d text := pg_get_functiondef('$LO'::regprocedure); begin if position(\$a\$$1\$a\$ in d) = 0 then raise exception 'TEST_FAIL no anchor'; end if; execute replace(d, \$a\$$1\$a\$, \$a\$$2\$a\$); end \$x\$" > /dev/null; }
@@ -108,9 +112,9 @@ if [ -z "${ZER_PRE:-}" ]; then
     [ -z "$b1" ] || edit "$b2" "$b1"; [ -z "$a1" ] || edit "$a2" "$a1"; [ "$(lomd)" = "$base" ] || bad "the list $label: the test did not undo its own edit"
   done
 fi
-if [ -z "${ZER_PRE:-}" ]; then
-  echo "---- the same from #728's version"
-  env -u ZER_DB -u ZPG_TEMPLATE ZER_PRE=sql/rollback/zella_merge_keeps_opt_out_rollback.sql bash "$0" && ok "every check passes with #728 rolled back too" || bad "#728 rolled back (above)"
+if [ -z "${ZER_BEFORE:-}" ]; then
+  echo "---- the same from the state before #728"
+  env -u ZER_DB -u ZPG_TEMPLATE ZER_BEFORE=zella_merge_keeps_opt_out bash "$0" && ok "every check passes on production just before #728 too" || bad "before #728 (above)"
 fi
 echo "export_file_purge: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]; ZCLAIM_STATUS=$?

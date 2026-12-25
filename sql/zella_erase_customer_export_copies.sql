@@ -49,8 +49,10 @@
 -- marked, never offers it (CodeAnt Majors on #692; review of 25 Dec 2026); the rollback puts production's version back exactly.
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_erase_customer_export_copies_rollback.sql restores the function exactly and
 -- drops the trigger and its function, and restores production's zella_export_finish; run it before follow up 1's rollback. Exports ended in between stay ended.
--- It refuses (ROLLBACK_BLOCKED, nothing changed) while an export an erasure marked is still being made, and while a removed or
--- refused record file is still stored, waiting for the clean up: production's file list would offer it again. DEPLOY: database only, owner's approval (NN-4).
+-- It refuses (ROLLBACK_BLOCKED, nothing changed) while an export an erasure marked is still being made, and while any object
+-- stored in the record-files bucket has no ready record file (removed, refused, not checked yet, or with no row):
+-- production's file list would offer it again. Nothing deletes those by itself (the record-files clean-up has no
+-- schedule): a person deletes them from storage first, as the rollback's header says. DEPLOY: database only, owner's approval (NN-4).
 -- Rules: PRV-5, TEN-1, TEN-7, DB-1 to DB-4, DB-13, QA-3. Owner decisions: D-139, D-230.
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed

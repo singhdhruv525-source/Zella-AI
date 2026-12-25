@@ -121,6 +121,8 @@ test("stand in: a pack the bank wants to confirm is finished on the same intent;
   await assert.rejects(none.packBuy(FAKE_BUSINESS, "minutes_100", "pack-key-0002", await PACK(2900)), (e) => failureKind(e) === "no_card");
   await assert.rejects(none.cardUpdateStart(FAKE_BUSINESS, "card-key-0001"), (e) => failureKind(e) === "no_card");
   assert.equal(await none.cardSummary(FAKE_BUSINESS), null);
+  // the saved card as card_summary answers it: brand, last four and the end date, nothing else (D-379)
+  assert.deepEqual(await api.cardSummary(FAKE_BUSINESS), { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2028 });
   const off = createFakeBillingApi({ scenario: "off", delay: 0 });
   assert.ok((await off.invoices(FAKE_BUSINESS)).every((i) => i.payable === false));
   await assert.rejects(off.packBuy(FAKE_BUSINESS, "minutes_100", "pack-key-0003", await PACK(2900)), (e) => e.code === "PAYMENTS_NOT_LIVE");

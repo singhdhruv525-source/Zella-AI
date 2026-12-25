@@ -103,8 +103,11 @@ export const NAV_ITEMS = [
     { id: "scorecards", label: "Scorecards", icon: "leaderboard", page: "scorecards" },
   ] },
 
-  { id: "money", group: "business", label: "Money", icon: "payments", pages: [
-    { id: "money", label: "Money", icon: "payments", page: "money", capability: "money", capabilityRequired: true, roles: WORK_ROLES },
+  // one page (billing/crm/BillingHub, D-379): what the business pays Zella Voice, for its owner alone (TEN-9), and what its own customers pay, for whoever works with money.
+  // Somebody with only the second sees the item under that page's name
+  { id: "money", group: "business", label: "Billing", icon: "receipt_long", ownTabs: true, pages: [
+    { id: "billing", label: "Billing", icon: "receipt_long", page: "billing", roles: ["owner"] },
+    { id: "money", label: "Customer payments", icon: "payments", page: "money", capability: "money", capabilityRequired: true, roles: WORK_ROLES },
   ] },
   // one page (staff/StaffHub, D-383), named by the industry: people, schedule, time off and on call. A team member sees the schedule and their own time off.
   // The old Team access address opens the same page

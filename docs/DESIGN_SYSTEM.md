@@ -20,7 +20,7 @@ own templates and keep their own colours. Never write a colour anywhere else.
 
 | Role | Token | Value | Use |
 | --- | --- | --- | --- |
-| Paper | `--zella-bg` | `#FAFAF7` | The page behind cards |
+| Paper | `--zella-bg` | `#FFFFFF` | The page behind cards: white, as the cards are (D-386); a card is set apart by its line and shadow |
 | White | `--zella-card`, `--zella-sidebar` | `#FFFFFF` | Cards, sidebar, dialogs |
 | Mist | `--zella-subtle`, `--zella-alt` | `#F1F2F4`, `#F7F8F9` | Quiet fills, table heads, icon squares |
 | Midnight | `--zella-primary`, `--zella-text` | `#0B0F1A` | The main action, text, the leading chart series |
@@ -50,6 +50,10 @@ Geist everywhere (`--zella-font`, `--zella-display`). Sizes come from `--zella-t
   (`--zella-radius-lg`, `-card`, `-panel`).
 - **CRM pages: a section is a card** (owner, 24 Dec 2026: "Boxes like Siva"), as on the receptionist's page, with its heading, content and a line between rows. The Staff page
   has no cards, as the owner approved it (D-383). Never a card inside a card, and no box around the tabs on top.
+- **Figures and charts on a CRM page** (Billing, D-379, from the UI Kit's Finance Dashboard; `web/src/billing/crm/parts.jsx`): a figure card (a tinted icon, the label, one
+  large number, one line under it); a bar in parts with its rows; bars by day or month with the last one in the full color; a ring with its rows. One meaning for each color on the
+  page (minutes `--zella-info`, texts `--zella-warning`, emails `--zella-success`, the brand's coral for what is selected or bought extra, `--zella-danger` for overdue). Every chart has
+  its figures beside it as text and a spoken summary; nothing is said by color alone. A status is a pill with a colored dot and the word.
 - Cards are flat: white, a hairline edge, `--zella-shadow-md` (a 1px soft shadow). Only floating layers (menus,
   dialogs, sheets) use `--zella-shadow-pop`.
 - Floating surfaces are never see-through (`--zella-surface-solid`).

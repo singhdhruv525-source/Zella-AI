@@ -61,7 +61,7 @@ test("who loses or gets what, in words, the most first", () => {
 test("the example menu is the CRM's own: the industry's words, records and parts, and Siva", () => {
   const labels = (crm) => previewMenu(PLUMBING, crm, RECORDS).flatMap((g) => [g.label, ...g.items.map((i) => i.label)]).filter(Boolean);
   const on = labels(CRM);
-  for (const x of ["Home", "Customers", "Calendar", "Dispatch", "Properties", "Maintenance plans", "Siva", "Money", "Plumbing operations", "Siva and growth"]) assert.ok(on.includes(x), x);
+  for (const x of ["Home", "Customers", "Calendar", "Dispatch", "Properties", "Maintenance plans", "Siva", "Billing", "Plumbing operations", "Siva and growth"]) assert.ok(on.includes(x), x);
   assert.ok(!on.includes("Tables"));
   const without = labels({ ...CRM, parts: CRM.parts.map((p) => (p.key === "dispatch" ? { ...p, on: false } : p)) });
   assert.ok(!without.includes("Dispatch") && without.includes("Calendar"));

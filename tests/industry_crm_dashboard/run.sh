@@ -2,14 +2,23 @@
 # The CRM an industry gets, chosen on its page in the admin dashboard (sql/zella_industry_crm_dashboard.sql; owner,
 # 23 Dec 2026, D-366): the dashboard, the parts, who loses what, the CRM's own read, US spelling in the starting records.
 # Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake data only (SEC-4).
-#   BEFORE=1 tests/industry_crm_dashboard/run.sh   the behavior checks without the file (they fail)
+# The file is applied (sql/MANIFEST, 24 Dec 2026), so the run has two parts (tests/lib/own_state.sh): production just before
+# the file (before, apply, twice, every check, rollback, guards, as when it was built), then production now, where nothing is
+# applied or rolled back and every check of what the file does runs again on what production has.
+# Part 1 only, because the file does it once, when it runs, to the rows it finds, and on production now this suite's rows are
+# put in after it ran: the fill of the 28 industries this suite seeds, the respelling of the three starting records it
+# seeds, and the CRM's read compared with the one before the file. Part 2 checks the same three on the copy's own rows instead
+# (its industries, its starting records, the functions' fingerprints), and gives this suite's rows by hand what the file
+# would have given them, so that every check after that runs as in part 1.
+#   BEFORE=1 tests/industry_crm_dashboard/run.sh   the behavior checks without the file (they fail): part 1 alone
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZT_DB:-zt_industry_crm_dashboard}
+DB=${ZT_DB:-zt_industry_crm_dashboard_$$}
+. "$REPO/tests/lib/own_state.sh" zella_industry_crm_dashboard   # applied (sql/MANIFEST): the state before it, then production now
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtA -v ON_ERROR_STOP=1 -d "$DB")
 # the answer's first line; for an error its code. A psql that says nothing on a failure is a lost connection, never a pass.
 q() { local o; o=$("${P[@]}" -c "$1" 2>&1); local rc=$?
@@ -19,6 +28,29 @@ as() { q "do \$j\$ begin perform set_config('request.jwt.claims', '{\"sub\":\"$1
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 is() { [ "$1" = "$2" ] && ok "$3" || bad "$3: got '$1', want '$2'"; }
 F="$REPO/sql/zella_industry_crm_dashboard.sql"; RB="$REPO/sql/rollback/zella_industry_crm_dashboard_rollback.sql"
+before() { [ "${BEFORE:-0}" = 1 ]; }   # the failing run without the file
+families() { q "select string_agg(d || ' ' || n, ', ' order by d) from (select crm_dashboard d, count(*) n from public.industry_configurations group by 1) x"; }
+# the 18 labels the file respells, as they stand in a starting record
+BRITISH='"(Colour cards?|Enrolments?|Enquir(y|ies)|Administrative enquir(y|ies)|Trial or enquiry|Trials and enquiries|Group or event enquiry|Group and event enquiries|Event or catering enquiry|Open for enquiries|Labour cost|Travellers|Fortnightly|Cancelled)"'
+if zown_now; then
+  # ---- production now, the copy's own rows, before this suite puts its own in their place: the file found them when the copy
+  # was built, so they hold what it did once (ARCHITECTURE 18.4a.3 by slug, 'crm' for a slug it doesn't name; US spelling)
+  is "$(q "select count(*) from public.industry_configurations c join public.industries i on i.id = c.industry_id left join (values
+      ('plumbing', 'logistics'), ('electrical', 'logistics'), ('hvac', 'logistics'), ('home-services', 'logistics'),
+      ('pest-control', 'logistics'), ('landscaping-lawn-care', 'logistics'), ('cleaning-services', 'logistics'), ('automotive', 'logistics'),
+      ('real-estate', 'real-estate'), ('property-management', 'real-estate'), ('hospitality', 'hotel'), ('travel', 'hotel'),
+      ('healthcare', 'hospital'), ('dental', 'hospital'), ('pet-care-veterinary', 'hospital'),
+      ('education', 'school'), ('childcare', 'school'), ('fitness', 'school'), ('restaurant', 'pos'), ('ecommerce', 'ecommerce'),
+      ('legal', 'projects'), ('financial-services', 'projects'), ('insurance', 'projects'), ('professional-services', 'projects')) d(slug, dashboard) on d.slug = i.slug
+     where c.crm_dashboard is distinct from coalesce(d.dashboard, 'crm')")" 0 "production now: no industry of the copy has another family than 18.4a.3 gives its slug"
+  is "$(families)" "crm 3, hospital 2, hotel 2, logistics 5, pos 1, projects 3, real-estate 1, school 2" "production now: the copy's own 19 industries have their families"
+  # both had the one label Cancelled: nothing else of them changed, so no key did (cancelled stays), nor any other label
+  is "$(q "select count(*) filter (where a.old_value ~ '$BRITISH') || ' had one, ' || count(*) filter (where p.config::text ~ '$BRITISH') || ' have one now, '
+       || count(*) filter (where p.config = replace(a.old_value, '\"Cancelled\"', '\"Canceled\"')::jsonb and p.config <> a.old_value::jsonb) || ' changed in that label only'
+     from public.zella_text_archive a join public.industry_crm_presets p on p.key = a.row_key
+    where a.migration = 'zella_industry_crm_dashboard' and a.tbl = 'industry_crm_presets' and a.col = 'config'")" "2 had one, 0 have one now, 2 changed in that label only" \
+    "production now: the copy's own starting records with a British label are respelled, keys and all else kept; the archive has them as they were"
+fi
 "${P[@]}" -c "delete from public.industries" > /dev/null || { echo "FAIL clearing the industries"; exit 1; }
 "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }
 
@@ -46,18 +78,34 @@ PRE0=$(q "select md5(string_agg(key || config::text, '|' order by key)) from pub
 NAV0=$(as ${U}4 "select md5((public.zella_workspace_navigation('${B}1') - 'crm_dashboard')::text)")
 nfn() { q "select count(*) from pg_proc where proname like 'zella_admin_industry_%' and proname in ('zella_admin_industry_part_counts','zella_admin_industry_crm','zella_admin_industry_dashboard_set','zella_admin_industry_part_set')"; }
 
-if [ -z "${BEFORE:-}" ]; then
+if zown_now; then
+  # production now: nothing is applied. The file ran before this suite's industries and starting records were there, and it
+  # fills and respells once, so they start as any row made since: with CRM, and spelled as written
+  is "$(families)" "crm 28" "production now: the 28 industries this suite seeded after the file all start with CRM"
+  # by hand, what the file gave these rows in part 1: the two industries the checks below use get their family of 18.4a.3,
+  # and the salons' starting record its US spelling (after Example Salon took its own copy, as in part 1)
+  q "update public.industry_configurations set crm_dashboard = 'logistics' where industry_id in ('$PLU', '$AUT')" > /dev/null
+  q "update public.industry_crm_presets set config = jsonb_set(jsonb_set(config, '{types,0,singular}', '\"Color card\"'), '{types,0,plural}', '\"Color cards\"') where key = 'beauty_salon'" > /dev/null
+elif ! before; then
   is "$(nfn)" 0 "a database without the file to start with"
   o=$("${P[@]}" -c "begin transaction isolation level repeatable read" -f "$F" 2>&1); grep -q ISOLATION_REQUIRED <<< "$o" && ok "refuses anything but read committed" || bad "isolation: $o"
   o=$("${P[@]}" -f "$F" 2>&1) && ok "applies" || bad "apply: $o"
   o=$("${P[@]}" -f "$F" 2>&1) && ok "applies twice" || bad "second apply: $o"
+fi
+if ! before; then
   is "$(nfn)" 4 "four functions"
+  # the applied state: production now still has this file's five functions (a later file that replaces one changes its fingerprint here)
+  is "$(q "select string_agg(md5(pg_get_functiondef(s::regprocedure)), ' ' order by o) from unnest(array['public.zella_workspace_navigation(uuid)', 'public.zella_admin_industry_part_counts(uuid,jsonb)',
+     'public.zella_admin_industry_crm(uuid,uuid)', 'public.zella_admin_industry_dashboard_set(uuid,uuid,text,text,text)', 'public.zella_admin_industry_part_set(uuid,uuid,text,boolean,text,jsonb,text)']) with ordinality u(s, o)")" \
+    "d62b6e6527b9920c98d4928d3aea04e4 9a65e933214d4668286846f5fd9cb72d 947afada3ac04ac44a350ec386630fc0 814b2e75f5040d0d2c8f3610b42d20b9 dd67583c2c96fe2896881b6455c5f5ef" \
+    "the CRM's read and the four functions are this file's$(zown_now && echo " on production now")"
 fi
 
 # ---- the dashboard of each industry (ARCHITECTURE 18.4a.3)
-is "$(q "select string_agg(d || ' ' || n, ', ' order by d) from (select crm_dashboard d, count(*) n from public.industry_configurations group by 1) x")" \
-  "crm 4, ecommerce 1, hospital 3, hotel 2, logistics 8, pos 1, projects 4, real-estate 2, school 3" "all 28 industries have the family of 18.4a.3"
-is "$(q "select crm_dashboard from public.industry_configurations where industry_id = '$PLU'")" logistics "plumbing uses Logistics"
+# part 1 only: the file fills the families once, for the industries it finds; on production now this suite's 28 came after it
+# (the copy's own are checked above)
+zown_now || is "$(families)" "crm 4, ecommerce 1, hospital 3, hotel 2, logistics 8, pos 1, projects 4, real-estate 2, school 3" "all 28 industries have the family of 18.4a.3"
+is "$(q "select crm_dashboard from public.industry_configurations where industry_id = '$PLU'")" logistics "plumbing uses Logistics$(zown_now && echo " (set by hand above)")"
 is "$(q "update public.industry_configurations set crm_dashboard = 'warehouse' where industry_id = '$PLU'")" new "a dashboard outside the nine is refused by the table"
 is "$(q "with i as (insert into public.industries (name, slug) values ('Example New Trade','example-new-trade') returning id) insert into public.industry_configurations (industry_id) select id from i returning crm_dashboard")" crm "a new industry starts with CRM"
 
@@ -67,7 +115,9 @@ is "$(nav ${U}4 ${B}1)" logistics "a plumbing owner's CRM knows its family"
 is "$(nav ${U}6 ${B}5)" crm "a salon owner's CRM knows its family"
 is "$(nav ${U}4 ${B}4)" NOT_ALLOWED "another business's CRM can't be read"
 is "$(nav ${U}2 ${B}1)" NOT_ALLOWED "a Zella Voice admin who isn't a member can't read it this way"
-is "$(as ${U}4 "select md5((public.zella_workspace_navigation('${B}1') - 'crm_dashboard')::text)")" "$NAV0" "everything else in that read is as it was"
+# part 1 only: the read before the file against the read after it. On production now there is no read from before the file to
+# compare with (its fingerprint is checked above instead)
+zown_now || is "$(as ${U}4 "select md5((public.zella_workspace_navigation('${B}1') - 'crm_dashboard')::text)")" "$NAV0" "everything else in that read is as it was"
 for s in "public.zella_admin_industry_part_counts(uuid,jsonb)" "public.zella_admin_industry_crm(uuid,uuid)" "public.zella_admin_industry_dashboard_set(uuid,uuid,text,text,text)" "public.zella_admin_industry_part_set(uuid,uuid,text,boolean,text,jsonb,text)"; do
   is "$(q "select has_function_privilege('authenticated','$s','execute') || ' ' || has_function_privilege('anon','$s','execute') || ' ' || has_function_privilege('service_role','$s','execute')")" "false false true" "server only: ${s%%(*}"
 done
@@ -142,18 +192,21 @@ is "$(q "select string_agg(business_id || capability || enabled, ',' order by bu
 
 # ---- US spelling in the starting records
 pre() { q "select config #>> '{types,0,$2}' from public.industry_crm_presets where key = '$1'"; }
-is "$(pre beauty_salon plural) $(pre beauty_salon singular)" "Color cards Color card" "spelling: Color cards"
-is "$(pre beauty_salon key) $(pre beauty_salon statuses,0,key) $(pre beauty_salon closed_statuses,0)" "colour_cards cancelled cancelled" "spelling: keys never change"
-is "$(pre beauty_salon statuses,0,label) $(pre beauty_salon fields,1,options,1) $(pre beauty_salon fields,0,sensitive)" "Canceled Every 2 weeks true" "spelling: statuses and choices; a private field stays private"
-is "$(pre automotive fields,0,label) $(pre automotive fields,0,key)" "Labor cost labour" "spelling: a field's name, not its key"
-is "$(pre other singular)" "Enquiry from Colour Lane" "spelling: a label an admin wrote is left alone"
+if ! zown_now; then   # part 1 only: the file respells once the starting records it finds; on production now this suite's three
+  # came after it and stay as written (the copy's own are checked at the top)
+  is "$(pre beauty_salon plural) $(pre beauty_salon singular)" "Color cards Color card" "spelling: Color cards"
+  is "$(pre beauty_salon key) $(pre beauty_salon statuses,0,key) $(pre beauty_salon closed_statuses,0)" "colour_cards cancelled cancelled" "spelling: keys never change"
+  is "$(pre beauty_salon statuses,0,label) $(pre beauty_salon fields,1,options,1) $(pre beauty_salon fields,0,sensitive)" "Canceled Every 2 weeks true" "spelling: statuses and choices; a private field stays private"
+  is "$(pre automotive fields,0,label) $(pre automotive fields,0,key)" "Labor cost labour" "spelling: a field's name, not its key"
+  is "$(pre other singular)" "Enquiry from Colour Lane" "spelling: a label an admin wrote is left alone"
+fi
 is "$(q "select md5(string_agg(t::text, '|' order by id)) from public.crm_record_types t")" "$OWN0" "spelling: no business's own records changed"
 q "select public.zella_apply_crm_preset('${B}5')" > /dev/null
 is "$(q "select singular || ', ' || plural from public.crm_record_types where business_id = '${B}5'")" "Colour card, Colour notes" "spelling: opening the CRM again doesn't rename a business's own records"
 q "insert into public.businesses (id, name, industry_id, timezone) values ('${B}6','Example Second Salon','$SAL','America/New_York'); select public.zella_apply_crm_preset('${B}6')" > /dev/null
 is "$(q "select plural from public.crm_record_types where business_id = '${B}6'")" "Color cards" "spelling: a new business starts with US spelling"
 
-if [ -z "${BEFORE:-}" ]; then
+if ! zown_now && ! before; then   # production now is never applied to or rolled back here
   o=$("${P[@]}" -f "$F" 2>&1) && is "$(q "select crm_dashboard from public.industry_configurations where industry_id = '$PLU'")" crm "applying again keeps what an admin chose" || bad "third apply: $o"
   # a preset an admin saved since keeps that save; the others go back exactly
   q "update public.industry_crm_presets set config = jsonb_set(config, '{types,0,plural}', '\"Work orders\"') where key = 'automotive'" > /dev/null

@@ -370,12 +370,13 @@ Not found (no record anywhere).
 | [D-376](#d-376) | 24 Dec 2026 | Decided (built, not deployed) | The Calendar is one page for every industry: the week with how full each day is, then the day by person or by table, week, month and list | ARCHITECTURE §18.4b; `sql/zella_calendar_page.sql` |
 | [D-377](#d-377) | 24 Dec 2026 | Decided (built, not deployed) | An open task stays closable after its customer is erased; finishing any task needs the two step code | ARCHITECTURE §18.4b; `sql/zella_task_board.sql` |
 | [D-378](#d-378) | 24 Dec 2026 | Decided (built, not deployed) | A Call, Text, Email or Message button that can't be used is greyed out and says why in a small popup above it; it never just disappears | `web/src/crm/ContactLink.jsx`; ARCHITECTURE §18.4b |
-| [D-379](#d-379) | 24 Dec 2026 | Decided (not built) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05 |
+| [D-379](#d-379) | 24 Dec 2026 | Decided (design approved 25 Dec 2026; built, not applied or deployed) | One Billing page replaces Money, with two tabs: plan and usage, and customer payments | REQ-BIL-05; ARCHITECTURE §18.4b; `sql/zella_billing_page.sql` |
 | [D-380](#d-380) | 24 Dec 2026 | Decided (built, not deployed) | The Siva page is built like the other CRM pages: overview, call rules, knowledge base, versions | UX-3, AI-4 |
 | [D-382](#d-382) | 24 Dec 2026 | Decided (built, not deployed) | A business never sees the name of the company behind a voice; the admin dashboard does | PRV-8 |
 | [D-383](#d-383) | 24 Dec 2026 | Decided (built, not deployed) | The Staff page is the UI Kit's Users list, and one person is the kit's Profile page | REQ-CRM-23 |
 | [D-384](#d-384) | 24 Dec 2026 | Decided (built, not applied) | An opt out holds for every record in the business with the same number or address, in sending too | `sql/zella_shared_opt_outs.sql`; ARCHITECTURE §18.4b |
 | [D-385](#d-385) | 24 Dec 2026 | Decided (built, not deployed) | Settings has eight tabs across the top, no second sidebar, with what a setting does beside it | `web/src/settings/crm/`; ARCHITECTURE §18.4b |
+| [D-386](#d-386) | 25 Dec 2026 | Decided (built, not deployed) | The page behind the cards is white, not cream | `web/src/styles/tokens.css` `--zella-bg`; DESIGN_SYSTEM colours |
 
 ## Each decision
 
@@ -2190,6 +2191,14 @@ spoken name for screen readers (admin `Facts` and stat cards use it; the setting
 app, keeps "None"); `check-dashes.mjs` allows only a lone dash (a whole
 string or JSX text on its own). Rules updated: `BRD-6`, `docs/WRITING.md`, `docs/DESIGN_SYSTEM.md`, ARCHITECTURE
 REQ-ADM-21. Pages that write their own empty words move over in their own changes.
+
+**Added by the owner, 25 Dec 2026**, on seeing an admin Overview where every number said "Not available": "If there is no business, no real customer, things should say
+not set up where this is required, number 0 or –", then, shown the Overview with zeros and plain sentences: "These kinda things". Every use of "Not available" in the web app was
+read against it; most were right (a number that couldn't be read). Changed: a rate or an average with nothing to work from says what is missing ("No finished runs yet"), what
+needs setting up first says "Not set up", an invoice with no PDF and a missing address are the dash, a place still loading shows "…", and Overview's data quality counts are no
+longer sent as 0 when their read fails. Then (owner: "Fix it and keep it here i will approve it in morning") the price list says "Not in this plan", and the CRM no longer
+shows the database's own technical sentence when something fails. "Not available yet", "Not available on this plan" and a time slot's "Not available" stay. The four cases
+are in `docs/WRITING.md`; `web/tests/emptyWords.test.mjs`. Built on `claude/empty-state-words`, not pushed, not deployed.
 _(20 Dec 2026; Decided; rules: BRD-6, UX-1, UX-9; built on `claude/empty-value-dash`, not merged)_
 
 ### D-318
@@ -3152,6 +3161,20 @@ tabs: **Plan and usage** (what the business pays Zella Voice: minutes, texts and
 owner only, as `TEN-9` has it) and **Customer payments** (what Money has today, by role). Usage updates within seconds (REQ-BIL-05, not built).
 The page is listed and drawn for approval before it is built.
 
+**The design (owner, 25 Dec 2026).** The first drawing was refused: "It was looking too plain. There is a billing in shadcn ui kit". The second one follows the UI Kit's Finance
+Dashboard (figure cards with their buttons, a bar in parts with its list, bars by day, a ring, the card as a picture, the spending limit) and its Settings, Billing page (the plan with
+its next payment, invoices with Pay now). The owner: "Approve". With it the owner took these as recommended:
+- **Canceling stays a request** the Zella Voice team confirms (the Cancel plan button opens it); changing a plan, paying an invoice and buying a pack keep their own pages, with the
+  server's price and the words agreed to. The Billing page never sends an amount.
+- **Automatic top up has a monthly limit for each kind** (minutes, texts, emails), as it is stored, all inside the business's monthly spend cap (D-277).
+- **New reads, added by one file that only adds functions:** minutes by day, what was invoiced in the period with each invoice's description, and the totals of customer payments
+  (so "unpaid" is the real balance; the old Money page added up full amounts of the first 500). The card's end date comes from Stripe with its brand and last four digits; no name.
+  A payment made with a gift card isn't counted as received: the money came in when the gift card was sold (our reading, said to the owner).
+- **Usage within seconds** (REQ-BIL-05) stays its own step: the page refreshes every minute, on focus and when a usage notice arrives.
+- **Left out of the first build, said to the owner:** Download all and Export, choosing several rows, and searching charges by a customer's name (a number or description is searched;
+  names wait for D-381, customer details by role).
+_(24 and 25 Dec 2026; Decided; rules: TEN-9, NN-6, NN-9, UX-1, UX-3, BIL-7; mock-ups `/dev/mockups/billing-plan`, `-failed`, `-buy`, `-customers`, `-invoice`; built, not applied or deployed)_
+
 ### D-380
 
 **The Siva page (owner, 24 Dec 2026).** After several looks were turned down (reports, a dashboard, a profile, a plain form: "too much simple build it
@@ -3201,6 +3224,15 @@ the same person twice; a family who shares a phone is closed together. Turning i
 **Settings: eight tabs, no second sidebar (owner, 24 Dec 2026: "Approve both").** Business profile, Hours, Services, Communication, Leads, Integrations, Notifications and Security, on
 the UI Kit's settings cards, with what a setting does beside it (the public profile, today's hours, a call, a message). The owner had refused two drawings before: "no second sidebar" and
 "again yore using words and sentence like these", so the menu is gone and every label is the standard term (D-372). It replaces a menu of 16 groups and 96 pages. Plan, usage and
-invoices go to Billing (D-379) and stay reachable from here until it is built; team and access are on Staff (D-383), voice and call rules on the receptionist's page (D-380), profile,
+invoices are on Billing (D-379, built 25 Dec 2026); their older pages still open by their addresses; team and access are on Staff (D-383), voice and call rules on the receptionist's page (D-380), profile,
 password, appearance and help in the menu under the picture. Pages that only said "not available yet" are gone. Every old address still opens.
 _(24 Dec 2026; Decided; rules: UX-1, UX-3, UX-11; mock-ups `/dev/mockups/settings-business`, `-hours`, `-services`, `-phone`, `-customers`, `-integrations`, `-notifications`, `-security`; built, not deployed)_
+
+### D-386
+
+**The page is white (owner, 25 Dec 2026).** Seeing the built Billing page: "Make the dashbord also white its cream rn". The page behind the cards (`--zella-bg`) goes from
+cream `#FAFAF7` to white `#FFFFFF`. It is one token, so the CRM, the admin dashboard and the sign in and sign up pages all change; the dark look is not touched. A card is still
+set apart by its line and its shadow.
+Asked where, the owner: "Everywhere". So the colour a phone's browser shows around the app (`theme-color` in `web/index.html`) is white too. Not changed: the emails a business's
+customers get, which have their own colours, and the dark look.
+_(25 Dec 2026; Decided; rules: UX-16 to UX-19; `web/tests/kitLook.test.mjs`; built, not deployed)_

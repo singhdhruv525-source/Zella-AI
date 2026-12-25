@@ -1,3 +1,0 @@
-# Files and photos on a person (REQ-CRM-07): the same upload path as a record's files.
-sql: sql/zella_client_files.sql
-after: zella_clients

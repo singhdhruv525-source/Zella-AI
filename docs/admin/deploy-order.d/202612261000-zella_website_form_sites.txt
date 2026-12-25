@@ -1,0 +1,3 @@
+# A website form that is on always names its websites (NN-6). It replaces zella_create_website_form and zella_website_form_save, which no other pending file
+# touches. After the web app of #1013: the page before it made a form with no website first, which this refuses.
+sql: sql/zella_website_form_sites.sql

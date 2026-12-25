@@ -1,20 +1,19 @@
-// The CRM page for the estimates, invoices, deposits, fees and gift cards your team records. It was "Invoices & payments"
-// (owner, 12 Dec 2026); since the approved six group menu (owner, 22 Dec 2026, D-352) the menu, the page title and the
-// breadcrumb all say Money. The page id, route and capability stay "money".
+// The menu item that was "Invoices & payments" (until 12 Dec 2026) and then "Money" (D-352) is Billing since D-379 (owner, 24 Dec 2026: "why we need money everything can go
+// under billing"; design approved 25 Dec 2026). Its second page keeps the id, route and capability "money", so saved links and notices still open it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const nav = readFileSync(new URL("../src/navigation/navConfig.js", import.meta.url), "utf8");
-const money = readFileSync(new URL("../src/BusinessMoney.jsx", import.meta.url), "utf8");
+const hub = readFileSync(new URL("../src/billing/crm/BillingHub.jsx", import.meta.url), "utf8");
 
-test("the menu, page title, breadcrumb and pop up all say Money", () => {
-  assert.match(nav, /\{ id: "money", group: "business", label: "Money", icon: "payments", pages: \[/);
-  assert.match(nav, /\{ id: "money", label: "Money", icon: "payments", page: "money", capability: "money", capabilityRequired: true, roles: WORK_ROLES \}/);
-  assert.match(money, /<PageHead crumb="Business \/ Money" title="Money"/);
-  assert.match(money, /<Modal title="Add to Money"/);
+test("the menu says Billing, with the owner's page first and customer payments on the old address", () => {
+  assert.match(nav, /\{ id: "money", group: "business", label: "Billing", icon: "receipt_long", ownTabs: true, pages: \[/);
+  assert.match(nav, /\{ id: "billing", label: "Billing", icon: "receipt_long", page: "billing", roles: \["owner"\] \}/);
+  assert.match(nav, /\{ id: "money", label: "Customer payments", icon: "payments", page: "money", capability: "money", capabilityRequired: true, roles: WORK_ROLES \}/);
+  assert.match(hub, /"Billing" : "Customer payments"/);
 });
 
-test("the old name is gone from the menu and the page", () => {
-  for (const src of [nav, money]) assert.doesNotMatch(src, /Invoices & payments/);
+test("the old names are gone from the menu", () => {
+  assert.doesNotMatch(nav, /Invoices & payments/); assert.doesNotMatch(nav, /label: "Money"/);
 });

@@ -313,12 +313,22 @@ Deno.test("Pay now return: paid only from our records after the events are appli
   assertEquals((await act({ action: "invoice_pay_return", invoice_id: INVOICE })).body.card, undefined, "another customer's invoice: no card");
 });
 
-Deno.test("the saved card: brand and last 4 from Stripe, or nothing", async () => {
+Deno.test("the saved card: brand, last 4 and the end date from Stripe, or nothing", async () => {
   const s = await newSession();
   fake.completeCheckout(s.id);
   const sub = fake.objects.get(fake.objects.get(s.id)!.subscription)!;
   db = { checkout: null, payment: {}, refs: { customer: sub.customer, subscription: sub.id } };
-  assertEquals((await act({ action: "card_summary", business_id: BIZ })).body, { card: { brand: "visa", last4: "4242" } }, "brand and last 4 only, no issuer");
+  assertEquals((await act({ action: "card_summary", business_id: BIZ })).body, { card: { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2028 } }, "brand, last 4 and the end date only, no issuer");
+  // the end date: two whole numbers as Stripe gives them, or neither; nothing else of the card comes with it (D-379)
+  const { cardEnd } = await import("./index.ts");
+  assertEquals(cardEnd({ card: { brand: "visa", last4: "4242", exp_month: 3, exp_year: 2031, fingerprint: "x", name: "Ana Example", country: "US" }, billing_details: { name: "Ana Example" } }), { exp_month: 3, exp_year: 2031 });
+  for (const bad of [null, "pm_1", {}, { card: {} }, { card: { exp_month: 12 } }, { card: { exp_year: 2030 } }, { card: { exp_month: 13, exp_year: 2030 } }, { card: { exp_month: 0, exp_year: 2030 } },
+    { card: { exp_month: "12", exp_year: "2030" } }, { card: { exp_month: 12, exp_year: 30 } }, { card: { exp_month: 1.5, exp_year: 2030 } }]) assertEquals(cardEnd(bad), {}, JSON.stringify(bad));
+  // a card Stripe gives no end date for still shows, without one
+  const pm = fake.objects.get(sub.default_payment_method)!; const kept = { ...pm.card };
+  delete pm.card.exp_month; delete pm.card.exp_year;
+  assertEquals((await act({ action: "card_summary", business_id: BIZ })).body, { card: { brand: "visa", last4: "4242" } });
+  Object.assign(pm.card, kept);
   db = { checkout: null, payment: {}, refs: { customer: "cus_someone_else", subscription: sub.id } };
   assertEquals((await act({ action: "card_summary", business_id: BIZ })).body, { card: null }, "another customer's subscription shows nothing");
   db = { checkout: null, payment: {}, refs: { customer: null, subscription: null } };

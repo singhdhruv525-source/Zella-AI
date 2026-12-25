@@ -13,7 +13,7 @@ const block = tokensCss.slice(tokensCss.indexOf(":root {"), tokensCss.indexOf("\
 const token = (n) => (block.match(new RegExp(`${n}:\\s*([^;]+);`)) ?? [])[1]?.trim();
 
 const KIT = {
-  "--zella-bg": "#FAFAF7", "--zella-sidebar": "#FFFFFF", "--zella-card": "#FFFFFF", "--zella-subtle": "#F1F2F4",
+  "--zella-bg": "#FFFFFF", "--zella-sidebar": "#FFFFFF", "--zella-card": "#FFFFFF", "--zella-subtle": "#F1F2F4",
   "--zella-primary": "#0B0F1A", "--zella-on-primary": "#FFFFFF", "--zella-text": "#0B0F1A", "--zella-border": "#D9DCE1",
   "--zella-live": "#FF4F2E", "--zella-nav-active": "#FFE9E3", "--zella-danger": "#B8263F",
   "--zella-radius-control": "10px", "--zella-radius-sm": "10px", "--zella-radius-md": "10px",
