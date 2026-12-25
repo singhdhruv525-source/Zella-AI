@@ -172,6 +172,17 @@ begin
     assert pg_temp.try(format('select public.zella_owner_export_seen(%L)::text', j)) = 'NOT_ALLOWED', format('%s closed the owner''s pop-up', st);
     reset role;
   end loop;
+  -- review of 25 Dec 2026: with a verified second factor, a session that hasn't used it (aal1) can't close the pop-up
+  -- either, as the owner's other functions already refuse it; nothing is recorded, so the owner still sees it
+  insert into auth.mfa_factors (user_id, status) values ('d1000000-0000-4000-8000-000000000001', 'verified');
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', 'd1000000-0000-4000-8000-000000000001', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  st := pg_temp.try(format('select public.zella_owner_export_seen(%L)::text', j));
+  reset role;
+  assert st = 'NOT_ALLOWED', format('an owner signed in with a password only closed the pop-up: %s', st);
+  assert (select owner_notice_seen_at is null from public.business_export_jobs where id = j)
+     and not exists (select 1 from public.audit_logs where entity_id = j and action = 'export.notice_seen'), 'a refused close was recorded';
+  delete from auth.mfa_factors where user_id = 'd1000000-0000-4000-8000-000000000001';
   perform pg_temp.as_user('d1000000-0000-4000-8000-000000000001'); set local role authenticated;
   assert pg_temp.try(format('select public.zella_owner_export_seen(%L)::text', j)) = 'true', 'the owner could not close it';
   reset role;

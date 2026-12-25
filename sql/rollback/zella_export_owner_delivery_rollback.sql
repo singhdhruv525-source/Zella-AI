@@ -33,7 +33,7 @@ begin
     ('public.zella_export_unmailed(integer)', '5884ea490a06288073460ea22c5b92aa'),
     ('public.zella_owner_export_files(uuid)', 'ab1afca87589bbbc24b9caf90df45fdf'),
     ('public.zella_owner_export_request(uuid)', 'de2ab572bddd2db8b2f2d98031c9612a'),
-    ('public.zella_owner_export_seen(uuid)', '54510370639e0dcce03665abef2d19c6'),
+    ('public.zella_owner_export_seen(uuid)', '0836b7194a768ec45387ac71eb4fc601'),
     ('public.zella_owner_exports(uuid)', '34f2533f474d85a5831c05305d6de835')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'ROLLBACK_DRIFT: % changed since this migration', f.sig;

@@ -85,7 +85,7 @@ begin
     ('public.zella_export_unmailed(integer)', '5884ea490a06288073460ea22c5b92aa'),
     ('public.zella_owner_export_files(uuid)', 'ab1afca87589bbbc24b9caf90df45fdf'),
     ('public.zella_owner_export_request(uuid)', 'de2ab572bddd2db8b2f2d98031c9612a'),
-    ('public.zella_owner_export_seen(uuid)', '54510370639e0dcce03665abef2d19c6'),
+    ('public.zella_owner_export_seen(uuid)', '0836b7194a768ec45387ac71eb4fc601'),
     ('public.zella_owner_exports(uuid)', '34f2533f474d85a5831c05305d6de835')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % exists but is not this file''s version', f.sig;
@@ -224,13 +224,15 @@ end $$;
 revoke execute on function public.zella_owner_exports(uuid) from public, anon;
 grant execute on function public.zella_owner_exports(uuid) to authenticated;
 
--- the owner who asked closes the pop-up (once)
+-- the owner who asked closes the pop-up (once). With a second factor set up, only a session that used it, as the
+-- owner's other functions here: a password alone never closes it before the owner sees it (review of 25 Dec 2026)
 create or replace function public.zella_owner_export_seen(p_id uuid)
 returns boolean language plpgsql security definer set search_path = public as $$
 declare j business_export_jobs;
 begin
   select * into j from business_export_jobs where id = p_id for update;
-  if auth.uid() is null or j.id is null or j.requested_by <> auth.uid() or not public.zella_has_role(j.business_id, array['owner']) then
+  if auth.uid() is null or j.id is null or not public.zella_mfa_satisfied() or j.requested_by <> auth.uid()
+     or not public.zella_has_role(j.business_id, array['owner']) then
     raise exception 'NOT_ALLOWED';
   end if;
   if j.owner_notice_seen_at is null then
