@@ -20,12 +20,13 @@ After it, for an admin without `support.manage`:
   field held words, with `ticket_words_hidden: true`, in `audit_logs`, `audit_export` and `business_detail`'s activity;
 - `alerts_list` says the same in the detail of every alert of the three support kinds. Until part 3 no alert is marked as holding no words,
   so every one of them is treated as one that may;
-- each answer says so (`ticketWordsShown`, `activityTicketWordsShown`, `ticketWordsHiddenRows`).
+- each answer says so (`ticketWordsShown`; `ticketSubjectsShown` on a business's page, as for its ticket list since #1021; `ticketWordsHiddenRows`).
 
 With `support.manage` every answer is as before.
 
-Check after: as an admin with `audit.view` and without `support.manage`, open Audit logs, filter Record to Support ticket and open an
-entry: the subject reads "Not shown. Needs Support access.". As a Zella Voice owner the subject is there.
+Check after: as an admin with `audit.view` and without `support.manage`, open Audit logs, choose the action "Business reported an issue"
+(or any other request a business sent) and open an entry: the subject reads "Not shown. Needs Support access.". As a Zella Voice owner the
+subject is there. This is the same function #1021's steps deploy (`202612261100-integrations-page.md`): one deploy of the merged code covers both.
 
 What the screens show meanwhile (older web app, older database): the entry and a business's activity read "Subject: Not shown. Needs
 Support access."; the entry's raw record still says it is exactly what was stored, which is not so for those entries until part 2. The

@@ -250,9 +250,16 @@ test("a business's Support tab names a ticket by its category when the server le
   assert.equal(ticketTitle({ category: null }, false), "Support ticket");
   const tab = read("business/SupportTab.jsx");
   assert.match(tab, /const words = data\.ticketSubjectsShown !== false;/);
-  assert.match(tab, /You need Support access to see what a ticket says\./);
+  // the sentence has one source for every screen that says it (copy/ticketWords.js; the Activity list, Audit logs and the bell read it there too)
+  const { TICKET_WORDS_NEED_SUPPORT } = await import("../src/copy/ticketWords.js");
+  assert.equal(TICKET_WORDS_NEED_SUPPORT, "You need Support access to see what a ticket says.");
+  assert.match(tab, /import \{ TICKET_WORDS_NEED_SUPPORT \} from "\.\.\/copy\/ticketWords\.js";/);
+  assert.match(tab, /\$\{words \? "Answering, assigning and notes happen in Support\." : TICKET_WORDS_NEED_SUPPORT\}/);
+  assert.doesNotMatch(tab, /You need Support access to see what a ticket says/, "never written a second time");
   assert.doesNotMatch(tab, /t\.subject \|\| "No subject"/, "the subject is shown only through ticketTitle");
   const detail = readFileSync(new URL("../supabase/functions/owner-provision-business/detail.ts", import.meta.url), "utf8");
-  assert.match(detail, /const ticketWords = can\.has\("support\.manage"\);/);
+  // one rule for the ticket list's subjects and the activity's entries about a ticket (ticket_words.ts)
+  assert.match(detail, /const ticketWords = can\.has\(TICKET_WORDS_PERMISSION\);/);
+  assert.match(readFileSync(new URL("../supabase/functions/owner-provision-business/ticket_words.ts", import.meta.url), "utf8"), /export const TICKET_WORDS_PERMISSION = "support\.manage";/);
   assert.match(detail, /ticketSubjectsShown: ticketWords/);
 });

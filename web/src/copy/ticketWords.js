@@ -1,7 +1,8 @@
 // What a support ticket says is the business's own words, and the server sends it only to an admin with Support access (support.manage). Without it the
-// server leaves the words out of the audit record it sends and marks the entry (ticket_words_hidden), and the database keeps an alert that may hold them
-// from the bell (owner-provision-business/ticket_words.ts, sql/zella_ticket_subjects.sql). Each screen then says so in a sentence, never with an empty
-// state that reads as "nothing here" (audit of 25 Dec 2026).
+// server leaves the subject out of a business's ticket list (business_detail's ticketSubjectsShown, #1021), leaves the words out of the audit record it
+// sends and marks the entry (ticket_words_hidden), and the database keeps an alert that may hold them from the bell (owner-provision-business/
+// ticket_words.ts, sql/zella_ticket_subjects.sql). Each screen then says so in a sentence, never with an empty state that reads as "nothing here"
+// (audit of 25 Dec 2026). The one place for that sentence: a business's Support tab, its Activity list, the Audit logs entry and the bell all read it here.
 export const TICKET_WORDS_NEED_SUPPORT = "You need Support access to see what a ticket says.";
 // what the server puts where the words were (the same text as ticket_words.ts TICKET_WORDS_HIDDEN; web/tests/ticketWords.test.mjs keeps them the same)
 export const TICKET_WORDS_HIDDEN = "Not shown. Needs Support access.";

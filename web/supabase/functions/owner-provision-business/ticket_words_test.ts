@@ -125,8 +125,9 @@ const deps: DetailDeps = { loadSetup: () => Promise.resolve({ business: { id: BI
 Deno.test("business_detail: the activity list holds a ticket's words only with support.manage", async () => {
   for (const [perms, shown] of SETS) {
     const can = await canOf(perms);
+    const db = fake({ industries: [{ id: "ind", name: "Salon" }], audit_logs: AUDIT });
     // deno-lint-ignore no-explicit-any
-    const out: any = await businessDetail(fake({ industries: [{ id: "ind", name: "Salon" }], audit_logs: AUDIT }).client, BIZ, can, deps);
+    const out: any = await businessDetail(db.client, BIZ, can, deps);
     const activity = can.has("audit.view");
     assertEquals(out.activity.length, activity ? AUDIT.length : 0, "the activity list itself needs audit.view, as before");
     assertEquals(WORDS.test(text(out.activity)), activity && shown, `${perms.join(" and ") || "no permission"}: ${text(out.activity).match(WORDS)?.[0] ?? "no word"} in the activity`);
@@ -139,7 +140,10 @@ Deno.test("business_detail: the activity list holds a ticket's words only with s
     }
     // Support access (who opened the business and why) reads its own two actions, which are never about a ticket
     assertFalse(WORDS.test(text(out.supportAccess ?? [])));
-    assertEquals(out.activityTicketWordsShown, shown);
+    assertEquals(out.ticketSubjectsShown, shown, "the page's one answer for the ticket list and the activity");
+    assertFalse("activityTicketWordsShown" in out);
+    // the same rule decides whether the ticket list's subject column is read at all (#1021)
+    assertEquals(/\bsubject\b/.test(db.reads.find((r) => r.table === "support_tickets")?.select ?? ""), shown);
   }
 });
 

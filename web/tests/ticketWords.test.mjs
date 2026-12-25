@@ -13,7 +13,9 @@ const fn = (p) => readFileSync(new URL(`../supabase/functions/owner-provision-bu
 
 test("the sentence, and the words the server puts where a ticket's words were", () => {
   assert.equal(TICKET_WORDS_NEED_SUPPORT, "You need Support access to see what a ticket says.");
-  // the same sentence the business page's Support tab says for its ticket list (claude/crm-integrations)
+  // the one source of the sentence: no screen writes it out itself
+  for (const f of ["business/SupportTab.jsx", "business/ActivityTab.jsx", "AuditLogs.jsx", "AdminAlertsBell.jsx", "supportLabels.js"]) assert.doesNotMatch(read(f), /You need Support access to see what a ticket says/, f);
+  assert.match(read("business/SupportTab.jsx"), /TICKET_WORDS_NEED_SUPPORT/);
   assert.match(fn("ticket_words.ts"), new RegExp(`export const TICKET_WORDS_HIDDEN = "${TICKET_WORDS_HIDDEN.replace(/\./g, "\\.")}";`));
   for (const t of [TICKET_WORDS_NEED_SUPPORT, TICKET_WORDS_HIDDEN, alertsLeftOutText(1), alertsLeftOutText(3), exportLeftOutText(1), exportLeftOutText(12)]) {
     assert.doesNotMatch(t, /[-\u2010-\u2015]/, `no dash in "${t}"`);
@@ -104,6 +106,9 @@ test("the bell against a database without the function: none left out, no error 
 test("the server: each read says whether a ticket's words were left out", () => {
   assert.match(fn("index.ts"), /ticketWordsShown: ticketWords,/);
   assert.match(fn("access.ts"), /ticketWordsShown: words, ticketWordsHiddenRows: hiddenRows/);
-  assert.match(fn("detail.ts"), /activityTicketWordsShown: activityWords,/);
+  // a business's page says it once, for its ticket list and its activity (#1021's ticketSubjectsShown), from one rule
+  assert.match(fn("detail.ts"), /ticketSubjectsShown: ticketWords,/);
+  assert.match(fn("detail.ts"), /ticketAuditFor\(l, ticketWords\)/);
+  assert.doesNotMatch(fn("detail.ts"), /activityWords|activityTicketWordsShown|can\.has\("support\.manage"\)/);
   assert.match(fn("settings.ts"), /ticketWordsShown: words,/);
 });

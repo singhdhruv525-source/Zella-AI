@@ -14,7 +14,9 @@
 | The bell | every active admin, with no permission at all | it reads `platform_alerts` itself, and the table's policy asks only for an admin role. Found while tracing the alerts, not by the audit |
 | The alert email | every active admin with alert emails on | `zella_claim_admin_alert_email` hands the detail to the digest. Only when `email_live` is on, which it was not (read 20 Dec 2026, `docs/HANDOFF.md`; not read again for this work) |
 
-Two more reads of the same family are fixed on `claude/crm-integrations` (`zella_admin_integration_asks`, and `business_detail`'s ticket list).
+Two more reads of the same family were fixed in #1021 (`zella_admin_integration_asks`, and `business_detail`'s ticket list). A business's page now has
+one rule for both its ticket list and its activity (`detail.ts` `ticketWords`, answered once as `ticketSubjectsShown`), and the sentence is written once
+for every screen (`web/src/copy/ticketWords.js`).
 
 **How it was found.** By reading each admin read against the rule, after CodeAnt's point on #1021 about the business page's ticket list.
 
@@ -28,7 +30,7 @@ Two more reads of the same family are fixed on `claude/crm-integrations` (`zella
   access." where the field may hold words, for an admin without `support.manage`, in `audit_logs`, `audit_export` and `business_detail`'s
   activity. Only fields on a short list (status, priority, category, assignee, note added, reply added) are sent as stored, so a field added
   later is hidden until it is listed. `alerts_list` does the same for the detail of an alert from before the file. Each answer says so:
-  `ticketWordsShown`, `activityTicketWordsShown`, `ticketWordsHiddenRows`, and `ticket_words_hidden` on the row.
+  `ticketWordsShown` (`ticketSubjectsShown` on a business's page), `ticketWordsHiddenRows`, and `ticket_words_hidden` on the row.
 - The web app says "You need Support access to see what a ticket says." in the opened Audit logs entry, on a business's Activity line and
   in the bell (with how many alerts are not listed), and the export's notice says in how many entries words were left out.
 - No audit row and no alert is changed or deleted.
@@ -73,8 +75,8 @@ permission but `support.manage` and searches the answers.
 **For the owner to decide: should a new audit row hold the subject at all?** Recommended: no. The audit record is kept 7 years and outlives
 the business's own data (`PRV-4`), and it is not meant to hold what people wrote (`DB-13` keeps a field's name and that it changed for
 sensitive data). The ticket itself holds the subject, and the record names the ticket (`entity_id`). So `zella_business_request` and
-`ticket_create` would write `subject_length` instead. Not done here for two reasons: `sql/zella_integrations_page.sql` (pending on
-`claude/crm-integrations`) is built on `zella_business_request` by its md5 and would refuse to apply after such a change, so it belongs after
+`ticket_create` would write `subject_length` instead. Not done here for two reasons: `sql/zella_integrations_page.sql` (pending, #1021)
+is built on `zella_business_request` by its md5 and would refuse to apply after such a change, so it belongs after
 that file; and it is a change to what is recorded, which is the owner's call. Rows written before would stay as they are, masked on reading.
 It goes to the owner as its own later change (lead, 25 Dec 2026); nothing of it is built.
 
