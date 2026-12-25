@@ -34,6 +34,12 @@ and rehearsal only ever took the fallback, never production's path (`sql/zella_m
 now has `cron.alter_job(job_id bigint, schedule text, command text, database text, username text, active boolean)`, the last five
 optional, as production (read only, 25 Dec 2026); a job that is not there is an error, as in pg_cron.
 
+**And the direct update is refused.** Production's migration role (postgres, not a superuser) has no UPDATE on `cron.job` (deploy session,
+read only), so the files' fallback can never work there. The stand-in refuses a direct update too ("permission denied for table job"); only
+`cron.schedule` and `cron.alter_job` change a job. Five suites switched a job on or off by a direct update, as an owner could not: they use
+`cron.alter_job` now. Also noted from production: postgres may read and delete `vault.secrets`, and may create policies on
+`storage.objects` (supautils.policy_grants), which `sql/zella_export_owner_delivery.sql` needs.
+
 **Lesson.** A stand-in for something Supabase owns must have production's own shape, read from production, and a difference found by
 one file is fixed in the stand-in (`sql/baseline/00_supabase_stubs.sql`), never worked around in one suite. A check for a function
 Supabase owns asks for what the file calls (name and the arguments it passes), never the exact list of arguments.

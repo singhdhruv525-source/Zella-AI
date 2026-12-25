@@ -65,20 +65,43 @@ create table if not exists net._http_response (id bigint, status_code int, conte
 
 create schema if not exists cron;
 create table if not exists cron.job (jobid bigserial primary key, schedule text, command text, jobname text unique, active boolean default true);
-create or replace function cron.schedule(job_name text, schedule text, command text) returns bigint language sql as $$
+-- Production's migration role (postgres, not a superuser) has no UPDATE on cron.job (read 25 Dec 2026): a direct update is
+-- refused here too, so a file or a test that edits the table in place of cron.alter_job fails as it would in production.
+-- Tests run as a superuser, whom a revoke would not stop, so a trigger refuses it; cron's own functions below pass through.
+create or replace function cron.zz_standin_no_direct_update() returns trigger language plpgsql as $$
+begin
+  if coalesce(current_setting('zella_standin.cron_write', true), '') <> 'on' then
+    raise exception 'permission denied for table job' using errcode = '42501',
+      hint = 'The test stand-in refuses what production refuses: change a job with cron.alter_job.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists zz_standin_no_direct_update on cron.job;
+create trigger zz_standin_no_direct_update before update on cron.job for each row execute function cron.zz_standin_no_direct_update();
+create or replace function cron.schedule(job_name text, schedule text, command text) returns bigint language plpgsql as $$
+declare v_id bigint;
+begin
+  perform set_config('zella_standin.cron_write', 'on', true);
   insert into cron.job (jobname, schedule, command) values (job_name, schedule, command)
-  on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command returning jobid $$;
+  on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command returning jobid into v_id;
+  perform set_config('zella_standin.cron_write', '', true);
+  return v_id;
+end $$;
 create or replace function cron.unschedule(job_name text) returns boolean language sql as $$ delete from cron.job where jobname = job_name returning true $$;
 -- as pg_cron in production (arguments read 25 Dec 2026): a job is changed, or switched on or off, through cron.alter_job, since
 -- production refuses a direct edit of cron.job. Without this function here, a file's "no alter_job" fallback was the only path any
 -- test or rehearsal took, never the one production takes. As in pg_cron, a job that is not there is an error.
 create or replace function cron.alter_job(job_id bigint, schedule text default null, command text default null, database text default null,
   username text default null, active boolean default null) returns void language plpgsql as $$
+declare v_found boolean;
 begin
+  perform set_config('zella_standin.cron_write', 'on', true);
   update cron.job j set schedule = coalesce(alter_job.schedule, j.schedule), command = coalesce(alter_job.command, j.command),
          active = coalesce(alter_job.active, j.active)
    where j.jobid = alter_job.job_id;
-  if not found then raise exception 'could not find valid entry for job %', alter_job.job_id; end if;
+  v_found := found;
+  perform set_config('zella_standin.cron_write', '', true);
+  if not v_found then raise exception 'could not find valid entry for job %', alter_job.job_id; end if;
 end $$;
 create table if not exists cron.job_run_details (runid bigserial primary key, jobid bigint, status text, return_message text, start_time timestamptz, end_time timestamptz);
 

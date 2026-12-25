@@ -23,9 +23,9 @@ q "insert into platform_settings (key, value) values ('platform_emails_url', '\"
 fi
 
 # production's pg_cron refuses a direct edit of cron.job: the file must switch its job off through cron.alter_job.
-# This copy has no alter_job, so a stand in records each call and does what the real one does.
+# The copy's own alter_job (sql/baseline/00_supabase_stubs.sql) is replaced here by one that also records each call.
 q "create table if not exists public._alter_job_calls (job_id bigint, active boolean)" > /dev/null
-q "create or replace function cron.alter_job(job_id bigint, schedule text default null, command text default null, database text default null, username text default null, active boolean default null) returns void language sql as \$f\$ insert into public._alter_job_calls values (job_id, active); update cron.job set active = coalesce(alter_job.active, cron.job.active) where jobid = alter_job.job_id \$f\$" > /dev/null
+q "create or replace function cron.alter_job(job_id bigint, schedule text default null, command text default null, database text default null, username text default null, active boolean default null) returns void language plpgsql as \$f\$ begin insert into public._alter_job_calls values (alter_job.job_id, alter_job.active); perform set_config('zella_standin.cron_write', 'on', true); update cron.job j set active = coalesce(alter_job.active, j.active) where j.jobid = alter_job.job_id; perform set_config('zella_standin.cron_write', '', true); end \$f\$" > /dev/null
 
 # Exercise the migration itself against supported and unsupported Vault signatures. The copy starts with production's
 # own (sql/baseline/00_supabase_stubs.sql): the first change below replaces it and the last one puts it back.

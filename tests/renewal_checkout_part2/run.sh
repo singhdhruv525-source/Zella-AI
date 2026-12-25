@@ -78,7 +78,7 @@ OUT=$("${P[@]}" -f "$F" 2>&1); [ "$(grep -c JOB_NAME_TAKEN <<< "$OUT")" -ge 1 ] 
   && ok "a same-named job running something else: refused, nothing applied, that job unchanged" || bad "other job: $(job) $(grep -m1 ERROR <<< "$OUT")"
 q "select cron.unschedule('zella_renewal_link')" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "apply"
-q "update cron.job set active = true where jobname = 'zella_renewal_link'" > /dev/null
+q "select cron.alter_job(jobid, active := true) from cron.job where jobname = 'zella_renewal_link'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(job)" = "false|17 * * * *|select public.zella_renewal_link_due(50)" ] && ok "run again over its own job switched on: switched off again" || bad "own job left on: $(job)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 || bad "rollback after the job check"
 q "select coalesce(cron.unschedule('zella_renewal_link'), true) where exists (select 1 from cron.job where jobname = 'zella_renewal_link')" > /dev/null
