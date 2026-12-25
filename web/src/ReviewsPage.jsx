@@ -388,7 +388,7 @@ export default function ReviewsPage({ workspace, onNotice }) {
       {error && <div className="ba-banner error"><span>{error}</span><button type="button" className="ba-btn sm" onClick={reload}>Try again</button></div>}
       <div className="rv-summary">
         <div><strong>{data ? counts.to_reply ?? 0 : loading ? "…" : didntLoad}</strong><span>To reply</span></div>
-        <div><strong>{data ? counts.average ?? (counts.total ? <small className="ba-kpi-missing">Not available</small> : "No ratings yet") : loading ? "…" : didntLoad}</strong><span>Average across all sites</span></div>
+        <div><strong>{data ? counts.average ?? "No ratings yet" : loading ? "…" : didntLoad}</strong><span>Average across all sites</span></div>
         <div><strong>{data ? counts.total ?? 0 : loading ? "…" : didntLoad}</strong><span>Reviews</span></div>
       </div>
       <GoogleCard workspace={workspace} source={data?.source} listFailed={!!error} onNotice={onNotice} onLinked={reload} />

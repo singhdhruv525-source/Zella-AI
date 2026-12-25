@@ -9,11 +9,22 @@
 -- this file's trigger, zella_export_erasure_end, ends it when it finishes. Dropping the trigger would let it finish
 -- 'ready' for 7 days, still holding the customer as they were before the erasure. Wait for those exports to finish (the
 -- trigger ends them) and run it again.
--- REFUSED WHILE A REMOVED OR REFUSED RECORD FILE IS STILL STORED (ROLLBACK_BLOCKED, naming the count; nothing changes;
--- CodeAnt Security nitpick on #692, 25 Dec 2026): production's zella_export_files, which this file puts back, lists every
--- stored object, so an erased customer's file waiting for zella_record_file_cleanup would be offered to an export again.
--- Let the clean up delete them and run it again. What is removed after the rollback is listed until its clean up, as
--- in production: that is what rolling this file back means.
+-- REFUSED WHILE A STORED OBJECT IN THE RECORD-FILES BUCKET HAS NO READY RECORD FILE (ROLLBACK_BLOCKED, naming the count;
+-- nothing changes; CodeAnt Security nitpick on #692, made complete by the audit of 25 Dec 2026): production's
+-- zella_export_files, which this file puts back, lists every stored object of a business; this file's lists a record
+-- file only while its row is ready. The difference is every object in the bucket with no ready row: one whose row is
+-- removed (an erased customer's), rejected (refused by the content check), pending or checking (not checked yet), or
+-- that has no row at all. Each would be offered to an export again, so the rollback refuses while one is stored.
+-- NOTHING DELETES THEM BY ITSELF: the record-files clean-up (the "cleanup" action of the record-files function, which
+-- calls zella_record_file_cleanup) has no schedule in production. Before the rollback, a person deletes those objects
+-- from storage: run the record-files clean-up by hand (it deletes removed and refused files, and, once a day old,
+-- uploads nobody finished and objects with no row), and delete by hand any object the clean-up never lists: one whose
+-- row has purged_at set but whose object is still stored. An upload under way (pending or checking, less than a day
+-- old) becomes ready or refused when its check ends. Then run this file again. To see them:
+--   select o.name from storage.objects o where o.bucket_id = 'record-files'
+--    and not exists (select 1 from public.crm_record_files f where f.path = o.name and f.status = 'ready');
+-- What is removed after the rollback is listed until it is deleted from storage, as in production: that is what
+-- rolling this file back means.
 -- The customers table, then the jobs table are locked in exclusive mode first
 -- (an erasure under way finishes first, one that starts later runs the restored erasure; CodeAnt on #692), for the short transaction
 -- (plain reads go on; every lock waits at most 2 seconds, AI-12): an erasure locks the business's live exports before it
@@ -46,19 +57,20 @@ begin
   if n > 0 then
     raise exception 'ROLLBACK_BLOCKED: % export(s) an erasure marked are still being made; this file''s trigger ends them when they finish (D-139), so it is not rolled back now: let them finish, then run it again', n;
   end if;
-  -- the file list (CodeAnt Security nitpick on #692, 25 Dec 2026): this file puts production's zella_export_files back,
-  -- which lists every stored object of a business. A record file that was removed (an erased customer's) or refused by
-  -- the content check, and whose object is still stored until zella_record_file_cleanup deletes it, would be offered
-  -- to an export again, also to one being made now that no erasure marked. So not while one is still stored; the
-  -- stored object is what counts, whatever its row says about a purge. Only while zella_export_files is still this
-  -- file's version: a second run has nothing to put back
+  -- the file list (CodeAnt Security nitpick on #692; one complete condition since the audit of 25 Dec 2026): this file
+  -- puts production's zella_export_files back, which lists every stored object of a business, where this file's lists
+  -- a record file only while its row is ready. So not while any object in the record-files bucket has no ready row
+  -- (removed, refused, not checked yet, purged on paper but still stored, or no row at all): that is exactly what the
+  -- restored list would offer and this file's does not, also to an export being made now that no erasure marked. The
+  -- stored object is what counts, matched to its row by path as zella_export_files does. Only while zella_export_files
+  -- is still this file's version: a second run has nothing to put back
   if to_regprocedure('public.zella_export_files(uuid,uuid)') is not null
      and md5(pg_get_functiondef('public.zella_export_files(uuid,uuid)'::regprocedure)) = '7886e2781b73f77b0f1e7472d9093730' then
-    select count(*) into n from public.crm_record_files f
-     where f.status in ('removed', 'rejected')
-       and exists (select 1 from storage.objects o where o.bucket_id = 'record-files' and o.name = f.path);
+    select count(*) into n from storage.objects o
+     where o.bucket_id = 'record-files'
+       and not exists (select 1 from public.crm_record_files f where f.path = o.name and f.status = 'ready');
     if n > 0 then
-      raise exception 'ROLLBACK_BLOCKED: % removed or refused record file(s) are still stored, waiting for the clean up (zella_record_file_cleanup); the export file list this file puts back would offer them to an export again, so it is not rolled back now: let the clean up delete them, then run it again', n;
+      raise exception 'ROLLBACK_BLOCKED: % stored object(s) in the record-files bucket have no ready record file (removed, refused, not checked yet, or with no row); the export file list this file puts back would offer them to an export again, so it is not rolled back now. Nothing deletes them by itself: delete them from storage first, by running the record-files clean-up by hand, and by a manual delete for any object whose row has purged_at set but which is still stored (the clean-up never deletes those), then run this file again', n;
     end if;
   end if;
 end $$;

@@ -230,21 +230,21 @@ async function settle(p) {
       R.recordTypes.push(tr);
     }
 
-    // 3b. money: add an invoice through the Money page and record part of it as paid (nothing is charged)
+    // 3b. money: add an invoice on Billing, Customer payments (D-379; the page keeps the address /app/money) and record part of it as paid (nothing is charged)
     if (caps.money?.enabled) {
       await p.goto(APP + "/app/money"); await settle(p);
       try {
-        await p.getByRole("button", { name: /^add$/i }).first().click({ timeout: 6000 });
-        const mm = p.locator("section.ba-modal");
-        await mm.locator("input[inputmode=decimal]").fill("120.50");
-        await mm.locator("input").nth(1).fill(`Work for ${first} ${last}`);
-        await mm.getByRole("button", { name: /^Add$/ }).click();
+        await p.getByRole("button", { name: "Add charge" }).click({ timeout: 6000 });
+        const mm = p.getByRole("dialog");
+        await mm.getByLabel(/^Amount/).fill("120.50");
+        await mm.getByLabel("Description").fill(`Work for ${first} ${last}`);
+        await mm.getByRole("button", { name: "Add invoice" }).click();
         await p.waitForTimeout(1500);
         await p.locator("tr", { hasText: `Work for ${first} ${last}` }).first().click();
         await p.waitForTimeout(1200);
-        const dm = p.locator("section.ba-modal");
-        await dm.locator("input[inputmode=decimal]").fill("20");
-        await dm.getByRole("button", { name: "Record" }).click();
+        const dm = p.getByRole("dialog");
+        await dm.getByLabel(/^Amount/).fill("20");
+        await dm.getByRole("button", { name: "Record payment" }).click();
         await p.waitForTimeout(1500);
         await p.keyboard.press("Escape").catch(() => {});
       } catch (e) { R.moneyError = e.message.split("\n")[0].slice(0, 120); }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { friendlyError } from "../../admin/adminOps";
 import { timeAgo } from "../../ownerFormat";
+import { EMPTY } from "../../lib/format.js";
 import { refusalReason } from "../../adminAccess";
 
 // ACC-15: refused calls to the admin function in the last 24 hours (security.admin_refused), so an owner can see
@@ -44,7 +45,7 @@ export default function SecurityRefusals() {
                 <td>{r.email ?? "Unknown person"}</td>
                 <td>{refusalReason(r)}</td>
                 <td>{r.request ?? "Not known"}</td>
-                <td>{r.ip ?? "Unknown address"}</td>
+                <td>{r.ip ?? EMPTY}</td>
               </tr>
             ))}
             {!data?.recent?.length && <tr><td colSpan={5}><div className="op-empty">{data ? "No refused requests in the last 24 hours." : error ? "Couldn't load this list." : "Loading…"}</div></td></tr>}

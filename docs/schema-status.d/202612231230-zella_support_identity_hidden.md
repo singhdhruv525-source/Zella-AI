@@ -1,3 +1,0 @@
-| File | What it does | Changes tables? |
-| --- | --- | --- |
-| `zella_support_identity_hidden.sql` | **Built, not applied.** 23 Dec 2026 (D-363): a business gets "Zella Voice" for every audit entry a Zella Voice person made (`zella_security_log`, `zella_location_history`, new `zella_automation_history`), never a name, email or id; the export leaves those entries out by the same rule, and who opened or ended a support access; signed-in people no longer read `audit_logs` or `support_access_grants` directly. No stored row changes. Archived; exact rollback. The web app goes first. Tests `tests/support_identity_hidden/run.sh`: 71 passed on versions 16 and 17. | Grants only |

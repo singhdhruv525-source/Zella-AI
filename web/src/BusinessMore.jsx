@@ -7,6 +7,7 @@ import { APPT_LABEL, APPT_TONE, Empty, Notice, PageHead, Segment, SOURCE_LABELS,
 import { isOpenEscalation } from "./BusinessProfile";
 import { MoreReports } from "./BusinessReports";
 import { humanize } from "./copy/labels";
+import { EMPTY } from "./lib/format.js";
 
 // Check-ins, Unified Inbox, Lead sources, Reports and
 // Integrations. Everything is calculated from the business's own records.
@@ -284,7 +285,7 @@ export function ReportsPage({ workspace, refreshKey }) {
             <Stat label="Total calls" value={r.calls} note={`${r.answered} answered`} />
             <Stat label="Handled by AI receptionist" value={pct(r.ai, r.calls)} note={`${r.ai} calls`} />
             <Stat label="Missed" value={r.missed} note={r.missed ? `${r.followed} followed up` : "None missed"} />
-            <Stat label="Average call" value={r.avg ? clock(r.avg) : r.calls ? "Not available" : "No calls yet"} />
+            <Stat label="Average call" value={r.avg ? clock(r.avg) : !r.calls ? "No calls yet" : r.answered ? EMPTY : "No answered calls yet"} />
             <Stat label="Handed to a person" value={r.handoffs} note={r.handoffsOpen ? `${r.handoffsOpen} still waiting` : "None waiting"} />
           </div>
           <section className="ba-panel ba-gap">
@@ -305,7 +306,7 @@ export function ReportsPage({ workspace, refreshKey }) {
           <h2 className="ba-h2">{term("appointments")} and people</h2>
           <div className="ba-kpis rp-kpis">
             <Stat label={`${term("appointments")} so far`} value={r.booked} note={`${r.completed} completed`} />
-            <Stat label="No show rate" value={r.noShowRate == null ? "Not available" : `${r.noShowRate}%`} note={plural(r.noShows, "no show")} />
+            <Stat label="No show rate" value={r.noShowRate == null ? `No finished ${term("appointments").toLowerCase()} yet` : `${r.noShowRate}%`} note={plural(r.noShows, "no show")} />
             <Stat label="Checked in" value={pct(r.checkedIn, r.booked)} note={plural(r.checkedIn, "arrival")} />
             <Stat label={`New ${term("customers").toLowerCase()}`} value={r.leads} />
           </div>

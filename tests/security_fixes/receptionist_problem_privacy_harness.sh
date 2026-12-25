@@ -6,6 +6,9 @@
 # The suite drops through main's tests/lib/name_claim.sh: it renames a database to a tombstone name of its own
 # ("<name>_zd<oid>_<pid>") and drops that, then checks by OID that it is gone. So the drop that fails here is the
 # tombstone's, and the check that fails is the lookup by OID after it.
+# The suite's file is applied, so the suite has two parts (tests/lib/own_state.sh); each case here runs the part on
+# production now alone (NOW=1), the one that makes a template, under this harness's names (ZRECERR_DB): one database and
+# one template per case.
 # Isolated server only (QA-1). Made-up names, unique to this run; it drops only databases under those names and their
 # tombstones, a template unmarked first.
 set -uo pipefail
@@ -43,7 +46,7 @@ if [[ "\$*" == *'drop database "${DB}_zd'* ]]; then echo "psql: error: connectio
 exec "$REAL_PSQL" "\$@"
 WRAPEOF
 chmod +x "$WRAP/psql"
-out=$(ZTEST_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 1200 bash "$SUITE" 2>&1); rc=$?
+out=$(NOW=1 ZRECERR_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 1200 bash "$SUITE" 2>&1); rc=$?
 [[ "$out" == *"passed, 0 failed"* ]] || [[ "$out" == *"FAIL cleanup"* ]] || bad "the suite did not reach its end: $(echo "$out" | grep -m3 -E '^FAIL|REFUSED')"
 [ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: $DB (OID "*"could not be dropped"* ]] \
   && ok "a database the run made but could not drop: the run fails (rc $rc)" || bad "a failed drop (rc $rc): $(echo "$out" | grep -E 'cleanup|passed,|ALL PASSED' | head -3)"
@@ -66,7 +69,7 @@ if [ -e "\$ZH_DROPPED" ] && [[ "\$*" == *"select count(*) from pg_database where
 exit \$rc
 WRAPEOF
 chmod +x "$WRAP/psql"
-out=$(ZTEST_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 1200 bash "$SUITE" 2>&1); rc=$?
+out=$(NOW=1 ZRECERR_DB=$DB ZPG_TEMPLATE=$TPL PATH="$WRAP:$PATH" timeout 1200 bash "$SUITE" 2>&1); rc=$?
 [ $rc != 0 ] && [[ "$out" == *"FAIL cleanup: $DB (OID "*"could not be checked after the drop"* ]] && [[ "$out" != *"ALL PASSED"* ]] && [ -e "$ZH_DROPPED" ] \
   && ok "a drop whose check afterwards fails: the run fails (rc $rc), never reads the empty answer as dropped" \
   || bad "a failed check after the drop (rc $rc): $(echo "$out" | grep -E 'cleanup|passed,|ALL PASSED' | head -3)"

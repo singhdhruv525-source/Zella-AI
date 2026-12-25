@@ -8,6 +8,11 @@ import { INVOICE_STATUS } from "../admin/billingRecords.js";
 import { humanize } from "../copy/labels.js";
 import { actionLabel } from "../copy/auditActions.js";
 import { tierLabel } from "../lib/tiers.js";
+import { EMPTY } from "../lib/format.js";
+
+// what is shown where an amount needs something saved or entered first (owner, 25 Dec 2026): not "Not available",
+// which is only for an amount that couldn't be read
+const NOT_SET_UP = "Not set up";
 
 export const SECTION_ERROR = "This part didn't load. Nothing changed.";
 
@@ -111,7 +116,7 @@ export function billView(bill, zone) {
   const sp = bill?.stripe_price;
   const stripe = !p ? "" : sp?.match === true ? "Stripe bills the same plan price Zella Voice saved." : sp?.match === false
     ? `Stripe bills ${usdCents(sp.stripe_minor)}, not the saved ${usdCents(sp.expected_minor)}.` : "Not linked to a Stripe price yet.";
-  return { lines, total: usdCents(bill?.monthly_total_minor), stripe, stripeTone: sp?.match === true ? "ok" : "warn" };
+  return { lines, total: !p && bill?.monthly_total_minor == null ? NOT_SET_UP : usdCents(bill?.monthly_total_minor), stripe, stripeTone: sp?.match === true ? "ok" : "warn" };
 }
 
 // ---------- the next bill: Stripe's preview, cached with its time ----------
@@ -240,11 +245,14 @@ export function reminderText(result, { last } = {}) {
 // ---------- owner only costs (O3) ----------
 const COST_NAMES = { voice_minute: "voice minutes", sms_part: "texts", email: "emails" };
 export function costRows(c, zone) {
-  const rows = (Array.isArray(c?.periods) ? c.periods : []).map((p) => ({
-    period: `${zonedText(p.from, zone)} to ${zonedText(p.to, zone)}`, paid: usdCents(p.paid_minor), cost: usdCents(p.cost_minor),
-    margin: `${usdCents(p.margin_minor)}${p.margin_percent != null ? `, ${p.margin_percent}%` : ""}`,
-  }));
   const missing = (Array.isArray(c?.missing_costs) ? c.missing_costs : []).map((k) => COST_NAMES[k] ?? humanize(k));
+  // a cost the server left out because a unit cost isn't entered is "Not set up" (the note names which); the margin
+  // that depends on it is an empty value. Anything else missing is still "Not available".
+  const unset = (v) => v == null && missing.length > 0;
+  const rows = (Array.isArray(c?.periods) ? c.periods : []).map((p) => ({
+    period: `${zonedText(p.from, zone)} to ${zonedText(p.to, zone)}`, paid: usdCents(p.paid_minor), cost: unset(p.cost_minor) ? NOT_SET_UP : usdCents(p.cost_minor),
+    margin: unset(p.margin_minor) ? EMPTY : `${usdCents(p.margin_minor)}${p.margin_percent != null ? `, ${p.margin_percent}%` : ""}`,
+  }));
   return { rows, note: missing.length ? `Not counted until the owner sets their cost: ${missing.join(", ")}.` : "" };
 }
 

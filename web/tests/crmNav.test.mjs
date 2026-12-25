@@ -20,6 +20,8 @@ const AI = "ai-receptionist", LEAD = ["owner", "admin", "manager"], MANAGE = ["o
 const BEFORE = {
   today: [], calendar: [[], "scheduling"], tables: [[], "tables"], dispatch: [[], "dispatch", true], resources: [[], "scheduling"], recurring: [[], "scheduling"],
   checkins: [[], "checkins"], waitlist: [["calendar"], "waitlist"], tasks: [], follow: [], leads: [], customers: [], money: [[], "money", true, WORK],
+  // D-379 (25 Dec 2026): what the business pays Zella Voice is its owner's alone (TEN-9); new with the Billing page, beside the old Money page's address
+  billing: [[], null, false, ["owner"]],
   attention: [], inbox: [], messages: [], calls: [["calls"]], callbacks: [], drafts: [[], null, false, WORK], failed: [[], null, false, LEAD], spam: [[], null, false, LEAD],
   receptionist: [[AI], null, false, LEAD], transcripts: [[AI, "calls"], null, false, WORK], knowledge: [[AI]], automations: [["automations"], null, false, LEAD],
   "lead-sources": [[], null, false, MANAGE], reviews: [[], null, false, LEAD], reports: [[], null, false, LEAD], team: [[], null, false, WORK], scorecards: [], access: [[], null, false, MANAGE], approvals: [[], null, false, MANAGE],
@@ -45,7 +47,7 @@ test("every page keeps exactly the gates it had, for every role, plan and kind o
     }
     assert.deepEqual([...got].filter((p) => !(p in BEFORE) && p !== "record-settings"), [], "no page the old menu didn't have");
   }
-  assert.equal(checked, 5 * 4 * 8 * 36);
+  assert.equal(checked, 5 * 4 * 8 * 37);
 });
 
 test("each page is in the menu once, and leads back to its item", () => {
@@ -67,7 +69,7 @@ test("the six groups, in order, with the business's own words", () => {
     ["Schedule", ["Calendar"]],
     ["Salon", ["Client cards"]],
     [`${RECEPTIONIST} and growth`, [RECEPTIONIST, "Automations", "Reports"]],
-    ["Business", ["Money", "Team", "Settings"]],
+    ["Business", ["Billing", "Team", "Settings"]],
   ]);
   assert.equal(build({ receptionist: "Sophie" }).find((g) => g.id === "ai").label, "Sophie and growth", "the receptionist's own name");
   assert.equal(groups[0].items[0].page, "today", "Home is the renamed Today, at the same address");
@@ -106,6 +108,7 @@ test("old addresses still work: every page key the app knew is still known and d
     else if (TASK_PAGES.includes(page)) assert.match(app, /\{TASK_PAGES\.includes\(key\) && \(\s*<TasksSection page=\{key\}/, `${page} is drawn`);   // tests/tasksHub.test.mjs
     else if (SIVA_PAGES.includes(page)) assert.match(app, /\{SIVA_PAGES\.includes\(key\) && \(\s*<SivaSection key=\{workspace\.id\} page=\{key\}/, `${page} is drawn`);   // tests/sivaPage.test.mjs
     else if (STAFF_PAGES.includes(page)) assert.match(app, /\{STAFF_PAGES\.includes\(key\) && <StaffSection key=\{workspace\.id\}/, `${page} is drawn`);   // tests/staffPage.test.mjs
+    else if (["billing", "money"].includes(page)) assert.match(app, /\{BILLING_PAGES\.includes\(key\) && <BillingSection key=\{workspace\.id\} page=\{key\}/, `${page} is drawn`);   // one page, two addresses (tests/billingPage.test.mjs)
     else if (["integrations", "approvals", "security"].includes(page)) { assert.match(app, new RegExp(`const IN_SETTINGS = \\{[^}]*${page}: "`)); assert.match(app, /\{\(IN_SETTINGS\[key\] \|\| \(key === "settings"[^)]*\)\) && <BusinessSettingsPage /, `${page} is drawn`); }   // a tab of Settings (tests/settingsPage.test.mjs)
     else assert.ok(app.includes(`key === "${page}"`) || JSON.parse(messages).includes(page), `${page} is drawn`);
   }

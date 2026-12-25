@@ -195,6 +195,12 @@ const since = (days: number) => new Date(Date.now() - days * 86400000).toISOStri
 
 // Settings > Business onboarding, the owner's invitation: sent (or accepted), or saved but not emailed (still pending:
 // invitation emails were off, R6 D-145), told apart from one that is missing or failed (UX-1)
+// One data quality count: the number, zero included, or null when the count couldn't be read (the screen then says
+// "Not available" for that row). A failed read is never shown as 0 (UX-1).
+export function qualityCount(res: { count: number | null; error: unknown }): number | null {
+  return res.error || typeof res.count !== "number" ? null : res.count;
+}
+
 export function ownerInviteChecks(invites: { status: string }[]) {
   const owner_invited = invites.some((i) => ["sent", "accepted"].includes(i.status));
   return { owner_invited, owner_invite_saved: !owner_invited && invites.some((i) => i.status === "pending") };
@@ -722,8 +728,8 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
         admin.from("businesses").select("id", { count: "exact", head: true }).is("cancelled_at", null).neq("onboarding_status", "active").lt("created_at", since(7)),
         admin.from("usage_records").select("id", { count: "exact", head: true }).is("subscription_id", null),
       ]);
-      return { duplicatesOpen: dups.count ?? 0, membersWithoutBusiness: noBiz.count ?? 0, billingEventsUnmatched: unmatched.count ?? 0,
-        onboardingStalled: incomplete.count ?? 0, usageWithoutSubscription: usageNoSub.count ?? 0 };
+      return { duplicatesOpen: qualityCount(dups), membersWithoutBusiness: qualityCount(noBiz), billingEventsUnmatched: qualityCount(unmatched),
+        onboardingStalled: qualityCount(incomplete), usageWithoutSubscription: qualityCount(usageNoSub) };
     },
 
     legal_list: async () => {

@@ -335,6 +335,15 @@ test("review round 4: server answers are checked: a missing purchase is an error
   const { cardSummaryFrom, portalUrlFrom } = await import("../src/billing/payState.js");
   assert.equal(cardSummaryFrom({ card: null }), null, "an explicit no card");
   assert.deepEqual(cardSummaryFrom({ card: { brand: "visa", last4: "4242" } }), { brand: "visa", last4: "4242" });
+  // the end date (D-379): passed on when the server gives both numbers; an older server gives none, and that is no error
+  assert.deepEqual(cardSummaryFrom({ card: { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2028 } }), { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2028 });
+  const old = cardSummaryFrom({ card: { brand: "visa", last4: "4242" } });
+  assert.equal(old.exp_month, undefined); assert.equal(old.exp_year, undefined);
+  for (const half of [{ exp_month: 12 }, { exp_year: 2028 }, { exp_month: 13, exp_year: 2028 }, { exp_month: "12", exp_year: "2028" }, { exp_month: 12, exp_year: 28 }])
+    assert.deepEqual(cardSummaryFrom({ card: { brand: "visa", last4: "4242", ...half } }), { brand: "visa", last4: "4242" }, JSON.stringify(half));
+  // nothing else of the card is passed on: no name, no fingerprint
+  assert.deepEqual(cardSummaryFrom({ card: { brand: "visa", last4: "4242", exp_month: 3, exp_year: 2031, name: "Ana Example", fingerprint: "x", issuer: "Test Bank" } }), { brand: "visa", last4: "4242", exp_month: 3, exp_year: 2031 });
+  for (const none of [undefined, "x", 7]) assert.equal(cardSummaryFrom({ card: none }), null);
   for (const bad of [null, undefined, {}, "x"]) assert.throws(() => cardSummaryFrom(bad), { code: "BAD_RESPONSE" });
   assert.equal(portalUrlFrom({ url: "https://billing.stripe.com/p/session/x" }), "https://billing.stripe.com/p/session/x");
   assert.equal(portalUrlFrom({ url: "/app/settings/billing/invoices?card=updated" }), "/app/settings/billing/invoices?card=updated");

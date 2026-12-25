@@ -156,21 +156,21 @@ test("add ons of one plan: included first, then priced, then not available; unit
   const rows = planFacts(catalog(), "core", "automation_addons");
   assert.deepEqual(rows.map((r) => [r.label, r.value]), [
     ["Follow-up Plus pack", "$19 a month"], ["Win-back and recall pack", "$29 a month"], ["Membership and package pack", "$19 a month"],
-    ["Extra industry pack", "$19 a month"], ["Single automation", "$7 a month"], ["Extra custom workflow", "Not available"]]);
+    ["Extra industry pack", "$19 a month"], ["Single automation", "$7 a month"], ["Extra custom workflow", "Not in this plan"]]);
   assert.equal(rows[0].note, "6 automations");
   assert.equal(rows[0].popular, true);
   assert.equal(rows[2].popular, false);
   assert.equal(rows[0].money, true);
   assert.equal(rows.at(-1).muted, true);
   const nova = planFacts(catalog(), "nova", "automation_addons");
-  assert.deepEqual(nova.map((r) => r.value), ["Included", "Included", "Included", "$19 a month", "$7 a month", "Not available"]);
+  assert.deepEqual(nova.map((r) => r.value), ["Included", "Included", "Included", "$19 a month", "$7 a month", "Not in this plan"]);
   assert.equal(nova[0].included, true);
   const svc = Object.fromEntries(planFacts(catalog(), "core", "service_addons").map((r) => [r.label, r]));
   assert.equal(svc["Extra phone number"].value, "$15 a month, up to 2");
   assert.equal(svc["Keep your existing number"].value, "Free");
   assert.equal(svc["Extra CRM contacts"].note, "10,000 contacts a unit");
   assert.equal(svc["Inbound email assistant"].note, "Up to 1,000 emails a month");
-  assert.equal(svc["Longer recording storage"].value, "Not available");
+  assert.equal(svc["Longer recording storage"].value, "Not in this plan");
   assert.equal(planFacts(catalog(), "custom", "service_addons").find((r) => r.key === "call_intelligence").value, "Priced in the contract");
 });
 
@@ -188,7 +188,7 @@ test("automation packs: a pack's price is the add on's row, in the same words; o
   assert.deepEqual(rows.map((r) => [r.label, r.count, r.value]), [
     ["Essentials", 9, "Included"], ["Follow-up Plus", 6, "$19 a month"], ["Win-back and recall", 7, "$29 a month"], ["Membership and package", 6, "$19 a month"],
     ["Industry pack: Events", 5, "Included for the business's own industry"], ["Industry pack: Restaurants and walk-ins", 5, "Included for the business's own industry"],
-    ["Industry pack: Education and tours", 5, "Included for the business's own industry"], ["AI call-back", 1, "Not available"]]);
+    ["Industry pack: Education and tours", 5, "Included for the business's own industry"], ["AI call-back", 1, "Not in this plan"]]);
   // one source: the same words as the add on's own row
   const addon = planFacts(catalog(), "core", "automation_addons").find((r) => r.key === "follow_up_plus_pack");
   assert.equal(rows[1].value, addon.value);

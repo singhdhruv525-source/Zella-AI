@@ -9,6 +9,8 @@
 #      fingerprint), its database dropped;
 #   B. one whose name another session has claimed is refused, nothing made, the template untouched;
 #   C. a stale one (its build fingerprint isn't today's) is refused, never rebuilt: same OID, same fingerprint.
+# The suite's file is applied, so the suite has two parts (tests/lib/own_state.sh); each case here runs the part on
+# production now alone (NOW=1), the one that builds from the template, under this test's names (ZRECERR_DB).
 # $1 (optional) the suite to run, for example an older copy of it. Isolated server only (QA-1). Made-up names, unique
 # to this run; it drops only databases under those names, each checked first not to exist.
 set -uo pipefail
@@ -52,9 +54,10 @@ if [[ "\$*" == *'create database "$DB" template'* ]] && [ ! -e "\$ZH_SEEN" ]; th
   held=\$("$REAL_PSQL" -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from (values ('$DB'), ('$TPL')) v(n) join pg_locks l on l.locktype = 'advisory' and l.granted and l.objsubid = 1 and l.pid = \${ZELLA_NAME_CLAIM_PID:-0} and l.classid = ((hashtextextended('zella_test_db:' || v.n, 0) >> 32) & 4294967295)::oid and l.objid = (hashtextextended('zella_test_db:' || v.n, 0) & 4294967295)::oid")
   echo "claimed=\${ZELLA_NAME_CLAIMED:-}|pid=\${ZELLA_NAME_CLAIM_PID:-}|held=\$held" > "\$ZH_SEEN"
 fi
-# after the build, when the suite first applies the migration: another builder, outside this run's claim, asks
-# build_live.sh for the template; it must be refused at once, while the run still holds the name
-if [[ "\$*" == *zella_receptionist_problem_privacy.sql* ]] && [ ! -e "\$ZH_SEEN.locks" ]; then
+# after the build, when the suite first reads the status function's fingerprint (production now: nothing is applied):
+# another builder, outside this run's claim, asks build_live.sh for the template; it must be refused at once, while the
+# run still holds the name
+if [[ "\$*" == *"md5(pg_get_functiondef('public.zella_assistant_delivery_status(uuid)'"* ]] && [ ! -e "\$ZH_SEEN.locks" ]; then
   touch "\$ZH_SEEN.locks"
   o=\$(env -u ZELLA_NAME_CLAIMED -u ZELLA_NAME_CLAIM_PID -u ZELLA_NAME_CLAIM_APP -u ZELLA_NAME_CLAIM_OIDS -u ZELLA_NAME_KEEP_TEMPLATE \
        ZPG_TEMPLATE=$TPL timeout 60 bash "$REPO/tests/lib/build_live.sh" $TPL 2>&1); orc=\$?
@@ -63,7 +66,7 @@ fi
 exec "$REAL_PSQL" "\$@"
 WRAPEOF
 chmod +x "$WRAP/psql"
-run() { ZTEST_DB=$DB ZPG_TEMPLATE=$TPL ZPG_LOCK_DIR=$ZH_LOCKS PATH="$WRAP:$PATH" timeout 1200 bash "$SUITE" 2>&1; }
+run() { NOW=1 ZRECERR_DB=$DB ZPG_TEMPLATE=$TPL ZPG_LOCK_DIR=$ZH_LOCKS PATH="$WRAP:$PATH" timeout 1200 bash "$SUITE" 2>&1; }
 out=$(run); rc=$?
 seen=$(cat "$ZH_SEEN" 2> /dev/null); seenlocks=$(cat "$ZH_SEEN.locks" 2> /dev/null)
 [ $rc = 0 ] && [[ "$out" == *"ALL PASSED"* ]] && ok "A. a current template passed in: the run passes" || bad "A. the run with a current template (rc $rc): $(echo "$out" | grep -m3 -E '^FAIL|REFUSED')"
