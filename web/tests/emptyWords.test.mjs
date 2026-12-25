@@ -95,7 +95,10 @@ test("the database's own technical sentence is never shown; Zella Voice's own re
   assert.match(f({ code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned" }), plain);
   assert.equal(f({ code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned" }).endsWith("Reference: PGRST116."), true);
   assert.match(f({ code: "23505", message: 'duplicate key value violates unique constraint "customers_pkey"' }), plain);
-  assert.match(f({ code: "42501", message: "new row violates row-level security policy" }), plain);
+  // the database refusing this role says so, in the words Settings uses, not a reference number (audit of #1015)
+  assert.equal(f({ code: "42501", message: 'new row violates row-level security policy for table "customers"' }), "Your role can't change this. Ask an owner or admin.");
+  assert.equal(f({ code: "42501", message: "permission denied for table customers" }), "Your role doesn't allow this. Ask an owner or admin.");
+  assert.match(src("settings/crm/settingsApi.js"), /"row-level security": "Your role can't change this\. Ask an owner or admin\."/);
   // a plain raise (P0001) is a sentence written for people, and a code with its detail keeps its own handling
   assert.equal(f({ code: "P0001", message: "Pick a time in the future." }), "Pick a time in the future.");
   assert.equal(f({ code: "22023", message: "BAD_FIELD:Name" }), "BAD_FIELD:Name");
