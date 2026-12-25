@@ -486,3 +486,8 @@ zella_contact_choices                    # 25 Dec 2026, migration log 2026122509
 zella_siva_page                          # 25 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved)
 zella_staff_page                         # 25 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved)
 zella_billing_page                       # 25 Dec 2026, migration log 20261225094118 (owner approved)
+zella_google_profile_sign_in             # 25 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved)
+zella_google_profile_token_kept          # 25 Dec 2026, migration log 20261225124629 (owner approved)
+zella_message_suggestions                # 25 Dec 2026, pasted by the owner in the SQL editor, no migration log row (owner approved)
+zella_export_admin_reasons               # 25 Dec 2026, migration log 20261225125359 (owner approved)
+zella_shared_opt_outs                    # 25 Dec 2026, migration log 20261225125521 (owner approved)

@@ -1,4 +1,0 @@
-# A business's renewed Google sign-in replaces the one we keep, and only a refusal of the kept one asks it to connect again
-# (D-87, D-90; #270). Before the Review Replies workflow that calls it.
-sql: sql/zella_google_profile_token_kept.sql
-after: zella_google_profile_sign_in

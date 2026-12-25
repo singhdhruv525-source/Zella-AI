@@ -1,4 +1,0 @@
-# An opt out holds for everyone who shares the number or address, in sending too (NN-8). It changes zella_can_contact, whose version
-# zella_message_suggestions checks, so that file goes first.
-sql: sql/zella_shared_opt_outs.sql
-after: zella_message_suggestions

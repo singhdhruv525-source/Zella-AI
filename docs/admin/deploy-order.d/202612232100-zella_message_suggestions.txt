@@ -1,5 +1,0 @@
-# Suggested replies, and every text in its conversation (D-369). Uses the columns and the send of the Messages page's file.
-# It also adds a name to zella_export_left_out: zella_google_profile_sign_in, which checks that function's exact text, goes first (its key is earlier).
-sql: sql/zella_message_suggestions.sql
-after: zella_crm_messages
-after: zella_google_profile_sign_in
