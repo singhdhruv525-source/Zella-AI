@@ -1,0 +1,5 @@
+# #692 (D-139 follow-up 2): right after zella_erase_customer_call_metadata, whose zella_erase_customer_records its guard accepts. And after
+# zella_export_list (F-18), which accepts only production's zella_export_rows.
+sql: sql/zella_erase_customer_export_copies.sql
+after: zella_erase_customer_call_metadata
+after: zella_export_list

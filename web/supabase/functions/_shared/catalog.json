@@ -285,6 +285,8 @@
     "event_retried": "Retried event",
     "export.approved": "Approved a business export",
     "export.downloaded": "Downloaded a business export",
+    "export.ended_for_erasure": "Ended a business export because a customer in it was erased",
+    "export.erasure_pending": "Marked an export being made to end when it finishes, because a customer was erased",
     "export.failed": "Business export failed",
     "export.ready": "Business export ready",
     "export.rejected": "Turned down a business export",
