@@ -22,15 +22,25 @@
 # fails. A test database this run made but could not drop fails the run (tests/security_fixes/
 # receptionist_problem_privacy_harness.sh checks it); the names are claimed for the whole run and a stale or claimed
 # template passed in is refused (tests/security_fixes/receptionist_problem_privacy_claim.sh checks it).
+# The file is applied (sql/MANIFEST, 24 Dec 2026), so the run has two parts (tests/lib/own_state.sh): production just before
+# the file, where everything above runs as when it was built; then production now, where nothing is applied, changed for a
+# refusal or rolled back, and what the file does is checked on what production has: the status function is this file's,
+# its original archived; every member case; every column from the catalog; and the column checks still fail with one
+# grant taken away or added (put back, the state exactly as before). Part 1 only: the gap before the file, each refusal
+# of the file and of its rollback, the rollbacks and the re-applies, and "no row changed or removed" (it asks what the
+# file and its rollback did to the rows: on production now neither runs).
+#   ZRECERR_DB=<name>   the database's name in both parts (ZTEST_DB names part 1's only: own_state.sh never hands a name
+#                       given for part 1 on to part 2); NOW=1 the part on production now alone, BEFORE=1 part 1 alone
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO/tests/lib/own_state.sh" zella_receptionist_problem_privacy   # applied (sql/MANIFEST): the state before it, then production now
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 export ZLIVE_BUSINESSES=1   # a business written as live gets its fallback number first, as a real one (tests/lib/live_businesses.sql)
 # Test databases: run-unique names by default, the database and the template build_live keeps (never the shared
 # zlive). Both names are claimed for the whole run (below); a database that already exists is refused, never rebuilt; a
 # template passed in ZPG_TEMPLATE that already exists is used only when it is current (its build fingerprint matches
 # today's inputs) and is never dropped; on exit this run drops only what it made, each by its recorded OID.
-ZSFX="$$_$RANDOM"; DB=${ZTEST_DB:-zrecerr_t_$ZSFX}
+ZSFX="$$_$RANDOM"; DB=${ZRECERR_DB:-${ZTEST_DB:-zrecerr_t_$ZSFX}}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zrecerr_tpl_$ZSFX}
 ZROLE=zrecerr_g_$ZSFX; ZROLE_MADE=0   # a made-up role for the grantor and other role cases (cluster wide: dropped at exit)
 
@@ -56,10 +66,11 @@ zclaim_on_exit() { [ "$ZROLE_MADE" = 1 ] || return 0
   [ -z "$o" ] || zclaim_psql -c "drop role \"$ZROLE\"" > /dev/null || { echo "FAIL cleanup: could not drop role $ZROLE; drop it by this exact name"; return 1; }
   ZROLE_MADE=0; }
 zclaim_init "$DB" "$ZPG_TEMPLATE"
-zclaim_build || { echo "FAIL build"; exit 1; }
+zclaim_build ${zown_until:+--until "$zown_until"} || { echo "FAIL build"; exit 1; }
 [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the database's OID was not recorded; $DB is kept"; exit 1; }
-# a template this run made but couldn't record would be left behind by a passing run (CodeAnt nitpick on #740)
-[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
+# a template this run made but couldn't record would be left behind by a passing run (CodeAnt nitpick on #740); the state
+# before the file is built without any template, so in part 1 there is none to record: then it must not be there
+[ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { ! zown_now && zo=$(zclaim_oid "$ZPG_TEMPLATE") && [ -z "$zo" ]; } || { echo "FAIL the template's OID was not recorded; $ZPG_TEMPLATE is kept (drop it by hand)"; exit 1; }
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 apply() { "${P[@]}" -f "$REPO/sql/zella_receptionist_problem_privacy.sql" 2>&1; }
 rollback() { "$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_receptionist_problem_privacy_rollback.sql" \
@@ -153,6 +164,7 @@ members() {
   colcheck "$1"
 }
 
+if ! zown_now; then   # ---- part 1 only, down to the second apply: production now has the file, and nothing is applied to it
 echo "== before the file (the gap: these member cases must fail)"
 # the gap's failures print as EXPECTED, never FAIL, so a search of a passing run's log for ^FAIL finds nothing; the
 # count below is taken from the raw results, as before
@@ -172,8 +184,18 @@ DRIFTED=$(state); out=$(apply); [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(state
 
 out=$(apply) && ok "applies" || { bad "applies: $out"; exit 1; }
 AFTER=$(state); out=$(apply) && [ "$(state)" = "$AFTER" ] && ok "applies again, no change (DB-2)" || bad "second apply: $out"
-echo "== after the file"; members after
+echo "== after the file"; WHEN=after
+else
+AFTER=$(state); echo "== production now (the file is applied: nothing is applied, changed or rolled back)"; WHEN="production now"
+fi
+# the applied state: the status function is this file's version, and production's original is what the archive holds
+# (stored md5 and text). A later file that replaces the function changes the first fingerprint here
+v=$("${P[@]}" -c "select md5(pg_get_functiondef($FN)) || ' ' || coalesce((select string_agg(definition_md5 || ' ' || md5(definition), ',') from public.zella_function_archive where migration = 'zella_receptionist_problem_privacy'), 'no archive row')")
+[ "$v" = "2964a23d5e746469b376dcd29cf3f73f ce9f2dd63654effb69ef7eb8f1a31621 ce9f2dd63654effb69ef7eb8f1a31621" ] \
+  && ok "$WHEN: the status function is this file's, production's original in the archive" || bad "$WHEN: the function and its archive: $v"
+members "$WHEN"
 
+if ! zown_now; then   # ---- part 1 only: production now is never rolled back or applied to
 "${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef($FN), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
 out=$(rollback); [[ "$out" == *ROLLBACK_DRIFT* ]] && ok "rollback refuses a changed function" || bad "rollback drift: $out"
 "${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef($FN), 'begin perform 1;', 'begin'); end \$\$" > /dev/null
@@ -187,6 +209,7 @@ out=$(rollback) && [ "$(state)" = "$BEFORE" ] && ok "rollback again, no change" 
 [ "$("${P[@]}" -c "select count(*) from public.zella_function_archive where migration = 'zella_receptionist_problem_privacy'")" = 0 ] \
   && ok "rollback leaves no archive row" || bad "archive row left"
 out=$(apply) && [ "$(state)" = "$AFTER" ] && ok "applies again after the rollback" || bad "reapply: $out"
+fi
 # the column checks catch one column taken away from members, or one given to anon (CodeAnt nitpicks on #291: members
 # were checked on five columns, anon on sync_error only); each grant is put back, and the state is exactly as before
 mutant() {   # $1 the change, $2 its undo, $3 the role whose check must fail, $4 what it is
@@ -199,6 +222,7 @@ mutant "revoke select (published_by) on public.agent_config_versions from authen
 mutant "grant select (id) on public.agent_config_versions to anon" "revoke select (id) on public.agent_config_versions from anon" anon "SELECT on id given to anon"
 mutant "grant select (agent_id) on public.agent_config_versions to anon" "revoke select (agent_id) on public.agent_config_versions from anon" anon "SELECT on agent_id given to anon"
 [ "$(state)" = "$AFTER" ] && ok "after the column mutations the applied state is exactly as before" || { bad "state after the column mutations"; diff <(echo "$AFTER") <(state); }
+if ! zown_now; then   # ---- part 1 only, to the end: what the file and its rollback did to the rows, then every refusal and rollback
 [ "$("${P[@]}" -c "select count(*) from public.agent_config_versions")" = 3 ] && [ "$("${P[@]}" -c "select count(*) from public.assistant_deliveries where business_id in ('$B1', '$B2')")" = 2 ] \
   && ok "no row changed or removed" || bad "rows"
 
@@ -300,6 +324,7 @@ for g in "grant update on $T to authenticated|revoke update on $T from authentic
 done
 [ "$(state)" = "$AFTER" ] && out=$(rollback) && [ "$(state)" = "$BEFORE" ] && ok "applied with exactly the file's grants: the rollback restores production exactly" || bad "rollback after the applied drift cases: $out"
 "${P[@]}" -c "drop role $R" > /dev/null && ZROLE_MADE=0 || bad "could not drop the test role $ZROLE"
+fi
 
 # the run's own databases are dropped before the summary, so a drop that fails is counted (CodeAnt nitpick on #291)
 zclaim_drops || bad "cleanup: a database this run made could not be dropped"
