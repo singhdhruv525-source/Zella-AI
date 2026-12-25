@@ -1036,7 +1036,7 @@ live switch, then the provider. Off means dry run: the message is logged as "wou
 | Email delivery, bounce and complaint events | Built |
 | Inbound email | Built, off |
 | Two-way AI replies by text and email with staff takeover | Planned (§14.3 of the architecture) |
-| Facebook, Instagram and WhatsApp (Meta) | Workers built; launch scope not decided (D-39) |
+| Facebook, Instagram and WhatsApp messaging (Meta) | Workers built; left out of launch (owner, 25 Dec 2026, D-39): switched off and offered on no page. Lead ads are a separate feature |
 | Staff alerts by text for staff who don't sign in | Built, off |
 | Customer texts go only from the business's own Zella Voice number, once its texting registration (10DLC) is approved; otherwise they are skipped and the reason is kept on the reminder or follow-up. They are never sent from another number or redirected to anyone. No notice to the owner is sent yet: owner decision D-263 adds one notice to the owner, not built. A STOP to the old shared number opts the person out of every business that texted that number in the last 90 days. A burst of texts to one number range pauses that range until an admin lifts it (owner decisions D1 and D8, `docs/admin/TEXTING_SENDER.md`) | Built, not applied (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`, `sql/zella_texting_inbound.sql`) |
 
@@ -1172,7 +1172,7 @@ With automatic payment on, the page says there is nothing to pay. More than 7 da
 | Google Calendar, Outlook | Two-way: busy times block booking; Zella Voice bookings appear in the calendar. The sign in is single use, valid 5 minutes, and finished in the app by the person who started it (`sql/zella_oauth_states.sql`, not applied) | Built, off (`calendar_sync_live`) |
 | Shopify | Order status for the receptionist, read-only scopes | Built |
 | Google Ads lead forms | Leads into the CRM | Built |
-| Meta (Facebook, Instagram, WhatsApp) | Leads and messages | Built, off |
+| Meta (Facebook, Instagram, WhatsApp) | Lead ads; messaging is left out of launch (D-39) | Built, off |
 | Website crawler | Reads the business's website for knowledge suggestions. Pages are read by the `website-fetch` edge function, which resolves the name and refuses private, loopback, link local, metadata and CGNAT addresses before it connects; wildcard DNS names such as nip.io are refused | Built, off (`website_crawl_live`); the new reader is not deployed |
 | Vapi | Voice calls | Built; real-call authentication open |
 | Telnyx | Texts and phone numbers | Built, off |
@@ -1234,7 +1234,7 @@ secrets, never in tables, code, logs or chat (`NN-2`).
 | Billing build (plans in the database, usage rules, Billing & Subscription page, Stripe) | Build, in steps (architecture §17); open billing decisions D-45 to D-51 |
 | Two-way AI messaging | Build (architecture §14.3) |
 | Voicemails page, AI agents beyond the receptionist, marketing campaigns | Build; hidden from the sidebar until they exist |
-| Meta channels in launch scope | Owner and counsel (D-39) |
+| Meta channels in launch scope | Decided 25 Dec 2026: left out of launch (D-39) |
 | Calendar providers at launch | Owner (D-08) |
 | Push notification provider | Owner (D-40) |
 | Phone: "call in progress" strip and unread inbox counts (need live call status and read state) | Later, its own task (D-57, owner 25 Nov 2026) |

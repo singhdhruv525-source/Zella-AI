@@ -25,7 +25,6 @@ import googleCalendar from "../assets/brands/google-calendar.svg";
 import hubspot from "../assets/brands/hubspot.svg";
 import instagram from "../assets/brands/instagram.svg";
 import outlook from "../assets/brands/outlook.svg";
-import whatsapp from "../assets/brands/whatsapp.svg";
 
 const BIZ = { name: "Example Salon", customers: "Clients", group: "Salon", items: [{ id: "cards", label: "Client cards", icon: "palette" }, { id: "memberships", label: "Memberships", icon: "card_membership" }] };
 const TABS = ["Business profile", "Hours", "Services", "Communication", "Leads", "Integrations", "Notifications", "Security"];
@@ -46,20 +45,20 @@ const APPS = [
   ["ads_click", "warning", "Leads", "Google Ads", "Leads from your lead forms", "on", "9 leads in 30 days"],
   ["language", "success", "Leads", "Website form", "Leads from the form on your website", "on", "14 leads in 30 days"],
   ["chat_bubble", "info", "Leads", "Website chat", "Leads from the chat box on your website", "on", "5 leads in 30 days"],
-  ["campaign", "coral", "Leads", "Facebook and Instagram", "Lead ads and messages", "ask", "Set up by Zella Voice"],
-  ["chat", "success", "Messages", "WhatsApp", "Customer messages in your inbox", "ask", "Set up by Zella Voice"],
+  ["campaign", "coral", "Leads", "Facebook and Instagram", "Leads from your lead ads", "ask", "Set up by Zella Voice"],
   ["star", "warning", "Reviews", "Google Business Profile", "Reviews and your replies", "on", "12 new reviews in 30 days"],
   ["download", "info", "Your data", "Export records", "Download your records as files", "open", "Clients, calls, appointments"],
   ["upload_file", "success", "Your data", "Import clients", "Your client list from a file", "soon", null],
   ["hub", "coral", "Other CRM", "HubSpot", "Calls, leads and bookings", "soon", null],
 ];
 // each service's own logo, unchanged, on a white tile (owner, 25 Dec 2026: "with their official logo"; web/src/assets/brands/README.md). Zella Voice's own features keep the app's icons.
-const LOGO = { "Google Calendar": [googleCalendar], "Outlook Calendar": [outlook], Gmail: [gmail], Outlook: [outlook], "Google Ads": [googleAds], "Facebook and Instagram": [facebook, instagram], WhatsApp: [whatsapp], "Google Business Profile": [googleBusiness], HubSpot: [hubspot] };
+const LOGO = { "Google Calendar": [googleCalendar], "Outlook Calendar": [outlook], Gmail: [gmail], Outlook: [outlook], "Google Ads": [googleAds], "Facebook and Instagram": [facebook, instagram], "Google Business Profile": [googleBusiness], HubSpot: [hubspot] };
 const Mark = ({ name, icon, tint, size = "tw:size-10" }) => { const l = LOGO[name];
   return l ? <span aria-hidden="true" className={cn("tw:flex tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg tw:border tw:border-border tw:bg-[var(--zella-paper)]", size)}>{l.length === 1 ? <img src={l[0]} alt="" className="tw:size-6 tw:object-contain" /> : <span className="tw:flex tw:gap-0.5">{l.map((src) => <img key={src} src={src} alt="" className="tw:size-4 tw:object-contain" />)}</span>}</span>
     : <span aria-hidden="true" className={cn("tw:flex tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg", size, TINT[tint])}><Icon name={icon} size="sm" /></span>; };
 const SHOW = { on: ["success", "Connected", "Manage"], bad: ["warning", "Action required", "Reconnect"], off: ["plain", "Not connected", "Connect"], ask: ["plain", "Not connected", "Request"], open: ["success", "Ready", "Open"], soon: ["plain", "Not available yet", null] };
-const KINDS = ["All", "Calendar", "Email", "Leads", "Messages", "Reviews", "Your data"];
+// no Messages kind: WhatsApp and Facebook or Instagram messaging are left out of launch (owner, 25 Dec 2026, D-39)
+const KINDS = ["All", "Calendar", "Email", "Leads", "Reviews", "Your data"];
 
 // one short row in a card (owner, 25 Dec 2026: "make smaller cards", then "integration card should be smaller"): as the kit's connections list, the icon carries the
 // status as a dot (green connected, amber action required), then the name with one line, then its one button. Three across on a wide screen.
@@ -88,14 +87,14 @@ const Page = ({ over }) => <Frame>
   </div>
   <div role="alert" className={cn("tw:flex tw:flex-wrap tw:items-center tw:gap-4 tw:rounded-xl tw:p-4 tw:text-sm", TINT.warning, "tw:text-foreground")}><Icon name="sync_problem" /><p className="tw:m-0 tw:min-w-0 tw:flex-1"><strong className="tw:font-semibold">Outlook Calendar needs you to sign in again.</strong> New appointments aren't being added to it since 9:12 AM.</p><Button className={H}>Reconnect</Button></div>
   <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2 tw:xl:grid-cols-4">
-    <Tile icon="link" tint="success" label="Connected" value="6" unit="of 11" note="4 more you can connect"><Line v={55} t="success" /></Tile>
+    <Tile icon="link" tint="success" label="Connected" value="6" unit="of 10" note="3 more you can connect"><Line v={60} t="success" /></Tile>
     <Tile icon="sync_problem" tint="warning" label="Needs attention" value="1" note="Outlook Calendar" />
     <Tile icon="person_add" tint="info" label="Leads received" value="28" unit="in 30 days" note="Website form 14, Google Ads 9, chat 5" />
     <Tile icon="schedule" tint="coral" label="Last sync" value="2 min" unit="ago" note="Google Calendar" />
   </div>
   <div className="tw:grid tw:gap-3 tw:sm:grid-cols-2 tw:xl:grid-cols-3">
     {APPS.map((a) => <App key={a[3]} a={a} />)}
-    <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-xl tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-3.5"><Dot icon="add_link" tint="coral" /><div className="tw:min-w-0 tw:flex-1"><p className="tw:m-0 tw:truncate tw:text-sm tw:font-semibold">Don't see yours?</p><p className={cn("tw:m-0 tw:truncate tw:text-xs", MUTED)}>Tell us what you need</p></div><Button variant="outline" className={cn(H, "tw:px-3")}>Request</Button></div>
+    <div className="tw:flex tw:items-center tw:gap-3 tw:rounded-xl tw:border tw:border-dashed tw:border-[var(--zella-border-strong)] tw:p-3.5 tw:xl:col-span-2"><Dot icon="add_link" tint="coral" /><div className="tw:min-w-0 tw:flex-1"><p className="tw:m-0 tw:truncate tw:text-sm tw:font-semibold">Don't see yours?</p><p className={cn("tw:m-0 tw:truncate tw:text-xs", MUTED)}>Tell us which service you need. The Zella Voice team reads every request.</p></div><Button variant="outline" className={cn(H, "tw:px-3")}>Request</Button></div>
   </div>
   <div className="tw:grid tw:items-start tw:gap-6 tw:lg:grid-cols-[minmax(0,1fr)_360px]">
     <Card className="tw:min-w-0 tw:gap-4"><CardHeader><Title>Recent activity</Title><p className={cn(NOTE, "tw:pt-1.5")}>What your connections did, newest first</p></CardHeader>
