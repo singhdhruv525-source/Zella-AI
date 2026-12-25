@@ -9,7 +9,7 @@ follow-up 3 (`zella_erase_customer_unkeyed_copies.sql`). Database only.
 - The customer's recurring plans end. Saving a relationship, charge, plan or consent for an erased customer is refused (`CUSTOMER_ERASED`).
 - A payment, a charge's status and ending a relationship or consent still go through, without their free text.
 - The customer's AI text replies lose their handover note and tool log; one still waiting is cancelled.
-- Check: the md5 of `pg_get_functiondef` is `f4965e65e7cceebd9705f6fd56083272` for `zella_erase_customer_records`.
+- Check: the md5 of `pg_get_functiondef` is `dd1e8ac8dd66ead9df96ee3a9ac960e8` for `zella_erase_customer_records`.
 
 Rollback: `sql/rollback/zella_erase_customer_other_refs_rollback.sql`, before follow-up 3's. It refuses (`ROLLBACK_BLOCKED`, nothing
 changed) while any erased customer exists, also one erased before this file: roll forward instead.

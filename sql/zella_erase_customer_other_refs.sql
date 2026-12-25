@@ -18,8 +18,8 @@
 --     customer's consent would harm that customer.
 --   - ai_text_replies (sql/zella_ai_texting.sql, newer than follow up 3) of the customer: the handover note and the tool log
 --     cleared; one still waiting or being written is cancelled and its claim ended, so no reply goes out.
--- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 3's version 9d639be02520aa544b2bcd27cdff4d2c
--- (-> f4965e65e7cceebd9705f6fd56083272) or this file's; otherwise VERSION_MISMATCH and nothing changes.
+-- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 3's version 110436fba1ef2e3e638cb45dedd801d5
+-- (-> dd1e8ac8dd66ead9df96ee3a9ac960e8) or this file's; otherwise VERSION_MISMATCH and nothing changes.
 -- LATE WRITERS (D-232: late details for an erased customer are thrown away; CodeAnt on #698): zella_relationship_save,
 -- zella_create_charge, zella_recurring_save and zella_consent_record (the subject, their record, or the giver) refuse a customer who was erased, or a record of one, with
 -- CUSTOMER_ERASED. They call the new server internal zella_refuse_erased_customer (no grants), which takes the named
@@ -74,12 +74,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('9d639be02520aa544b2bcd27cdff4d2c', 'f4965e65e7cceebd9705f6fd56083272') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('9d639be02520aa544b2bcd27cdff4d2c', 'f4965e65e7cceebd9705f6fd56083272')) k where k.value = v)) then
+  if not (jsonb_build_object('110436fba1ef2e3e638cb45dedd801d5', 'dd1e8ac8dd66ead9df96ee3a9ac960e8') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('110436fba1ef2e3e638cb45dedd801d5', 'dd1e8ac8dd66ead9df96ee3a9ac960e8')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('9d639be02520aa544b2bcd27cdff4d2c', 'f4965e65e7cceebd9705f6fd56083272') ? v then
+  if jsonb_build_object('110436fba1ef2e3e638cb45dedd801d5', 'dd1e8ac8dd66ead9df96ee3a9ac960e8') ? v then
     if (length(d) - length(replace(d, $o$
 end
 $function$$o$, ''))) / length($o$
@@ -123,9 +123,9 @@ $function$$o$, $n$
    where business_id = p_business_id and (customer_id = p_customer_id or conversation_id = any (v_convs));
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('9d639be02520aa544b2bcd27cdff4d2c', 'f4965e65e7cceebd9705f6fd56083272') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('110436fba1ef2e3e638cb45dedd801d5', 'dd1e8ac8dd66ead9df96ee3a9ac960e8') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('9d639be02520aa544b2bcd27cdff4d2c', 'f4965e65e7cceebd9705f6fd56083272') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('110436fba1ef2e3e638cb45dedd801d5', 'dd1e8ac8dd66ead9df96ee3a9ac960e8') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 
