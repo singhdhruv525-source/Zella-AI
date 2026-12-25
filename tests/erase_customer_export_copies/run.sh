@@ -113,6 +113,54 @@ fin=$(q -c "select public.zella_export_finish('$j', (select claim_token from pub
 st=$(q -c "select status from public.business_export_jobs where id = '$j'")
 out=$(q -f "$RB" 2>&1) && [ "$st" = expired ] && ok "once it has finished (ended by the trigger: $fin, stored $st), the rollback runs" || bad "rollback after the export finished: $st $(grep -m1 ERROR <<< "$out")"
 
+# the rollback puts production's file list back, which offers every stored object of a business: it refuses while a
+# record file that was removed (an erased customer's) or refused by the content check is still stored, waiting for the
+# clean up, and changes nothing; it runs once the clean up has deleted them (CodeAnt Security nitpick on #692, 25 Dec 2026).
+# A ready file never stops it, nor a removed one whose object is already gone
+zclaim_build > /dev/null && stack && q -f "$MIG" > /dev/null || bad "build for the waiting files"
+read -r erased refused <<< "$(q <<'SQL'
+create temp table wf (erased text, refused text) on commit preserve rows;
+do $$
+declare o uuid := gen_random_uuid(); biz uuid; t uuid; k uuid; r1 uuid; r2 uuid;
+begin
+  insert into auth.users (id, email, email_confirmed_at) values (o, 'ex-wait-' || o || '@example.com', now());
+  insert into public.businesses (name, industry_id, is_active) select 'Waiting files', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
+  insert into public.business_members (business_id, user_id, role, status) values (biz, o, 'owner', 'active');
+  insert into public.crm_record_types (business_id, key, singular, plural, statuses) values (biz, 'vehicle', 'Vehicle', 'Vehicles', '["open", "closed"]'::jsonb);
+  insert into public.customers (business_id, first_name, created_at) values (biz, 'WAITSECRET', now() - interval '1 day') returning id into t;
+  insert into public.customers (business_id, first_name, created_at) values (biz, 'WAITKEPT', now() - interval '1 day') returning id into k;
+  insert into public.crm_records (business_id, customer_id, type_key, title, status, data, unique_key) values (biz, t, 'vehicle', 'Erased car', 'open', '{}'::jsonb, 'wait692-a') returning id into r1;
+  insert into public.crm_records (business_id, customer_id, type_key, title, status, data, unique_key) values (biz, k, 'vehicle', 'Kept car', 'open', '{}'::jsonb, 'wait692-b') returning id into r2;
+  insert into public.crm_record_files (business_id, record_id, path, file_name, mime_type, size_bytes, kind, status)
+    values (biz, r1, biz || '/' || r1 || '/erased.jpg', 'erased.jpg', 'image/jpeg', 100, 'photo', 'ready'),
+           (biz, r2, biz || '/' || r2 || '/kept.jpg', 'kept.jpg', 'image/jpeg', 100, 'photo', 'ready'),
+           (biz, r2, biz || '/' || r2 || '/refused.jpg', 'refused.jpg', 'image/jpeg', 100, 'photo', 'rejected'),
+           -- removed long ago, its object already deleted by the clean up: nothing is stored, so nothing to wait for
+           (biz, r2, biz || '/' || r2 || '/gone.jpg', 'gone.jpg', 'image/jpeg', 100, 'photo', 'removed');
+  insert into storage.objects (bucket_id, name) values ('record-files', biz || '/' || r1 || '/erased.jpg'), ('record-files', biz || '/' || r2 || '/kept.jpg'),
+    ('record-files', biz || '/' || r2 || '/refused.jpg');
+  perform set_config('request.jwt.claims', json_build_object('sub', o, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  perform public.zella_erase_customer(biz, t);
+  if (select status from public.crm_record_files where record_id = r1) <> 'removed' then raise exception 'TEST_FAIL: the erasure did not remove the file'; end if;
+  insert into wf values (biz || '/' || r1 || '/erased.jpg', biz || '/' || r2 || '/refused.jpg');
+end $$;
+select erased || ' ' || refused from wf;
+SQL
+)"
+files_md5() { q -c "select md5(pg_get_functiondef('public.zella_export_files(uuid,uuid)'::regprocedure))"; }
+cleaned() { q -c "delete from storage.objects where bucket_id = 'record-files' and name = '$1'" -c "select public.zella_record_files_purged(array['$1'])" > /dev/null; }   # what the clean up does for one file
+before=$(snapshot); out=$(q -f "$RB" 2>&1)
+[[ "$out" == *"ROLLBACK_BLOCKED: 2 removed or refused record file(s) are still stored"* && "$(snapshot)" == "$before" \
+   && "$(q -c "select count(*) from pg_trigger where tgname = 'zella_export_erasure_end'")" = 1 ]] \
+  && ok "an erased customer's removed file and a refused file are still stored: the rollback refuses (ROLLBACK_BLOCKED, naming the count), nothing changes" || bad "rollback with waiting files: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out") files $(files_md5)"
+cleaned "$erased"; out=$(q -f "$RB" 2>&1)
+[[ "$out" == *"ROLLBACK_BLOCKED: 1 removed or refused record file(s) are still stored"* && "$(snapshot)" == "$before" ]] \
+  && ok "one of them cleaned up, the other still stored: the rollback still refuses, nothing changes" || bad "rollback with one waiting file: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out") files $(files_md5)"
+cleaned "$refused"; out=$(q -f "$RB" 2>&1) && [ "$(files_md5)" = 580156e5758c1d2fbbcae6e8387969c0 ] \
+  && [ "$(q -c "select count(*) from pg_trigger where tgname = 'zella_export_erasure_end'")" = 0 ] \
+  && ok "once the clean up has deleted them the rollback runs (a ready file and a removed one with nothing stored never stop it), and again" || bad "rollback after the clean up: $(grep -m1 -E 'ERROR|ROLLBACK' <<< "$out")"
+q -f "$RB" > /dev/null 2>&1 || bad "second rollback after the clean up"
+
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 zclaim_build > /dev/null || bad "build for the order check"
 before=$(snapshot)
