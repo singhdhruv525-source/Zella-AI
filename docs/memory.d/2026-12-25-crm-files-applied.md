@@ -1,7 +1,7 @@
 # 25 Dec 2026: fifteen CRM database files, owner-provision-business v48 and billing-api v19 (owner approved)
 
-The owner said "lets start deploying the pending things". Fifteen database files went into production, rehearsed on main `e913090a2`. Five were applied
-by migration and pasted by the owner where too big for the migration tool (each row in `docs/SCHEMA_STATUS.md` says which):
+The owner said "lets start deploying the pending things". Fifteen database files went into production, rehearsed on main `e913090a2`. Nine were applied
+through the migration tool, and six, too big for it, were pasted by the owner (each row in `docs/SCHEMA_STATUS.md` says which):
 1. `zella_support_identity_hidden`
 2. `zella_google_lead_key_replace`
 3. `zella_task_title_number`
