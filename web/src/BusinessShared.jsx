@@ -200,6 +200,10 @@ export const friendly = (error) => {
   // the database's or the API's own technical sentence ("JSON object requested, multiple (or no) rows returned",
   // "duplicate key value violates unique constraint") is never shown: plain words, the code kept for support (UX-1).
   // Zella Voice's own refusals are codes ("NOT_ALLOWED", "BAD_FIELD:Name") or plain raises (P0001): those pass as before.
+  // the database refusing this role (row security on a write, or no permission at all): said as that, in the words
+  // Settings already uses (settings/crm/settingsApi.js), not as a reference number
+  if (/row-level security/i.test(message)) return "Your role can't change this. Ask an owner or admin.";
+  if (/^permission denied\b/i.test(message.trim())) return "Your role doesn't allow this. Ask an owner or admin.";
   const code = String(error?.code ?? "");
   if (/^(PGRST\d+|(?!P000)[0-9A-Z]{5})$/.test(code) && !/^[A-Z][A-Z0-9_]{2,}(:|$)/.test(message.trim())) return `That didn't work. Try again, or contact Zella Voice support if it keeps happening. Reference: ${code}.`;
   return message;
