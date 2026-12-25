@@ -37,12 +37,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('dd1e8ac8dd66ead9df96ee3a9ac960e8', '110436fba1ef2e3e638cb45dedd801d5') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('dd1e8ac8dd66ead9df96ee3a9ac960e8', '110436fba1ef2e3e638cb45dedd801d5')) k where k.value = v)) then
+  if not (jsonb_build_object('71910c4dab40284f1dbbcc2f47b99831', 'c163796f071d51cfebe9b034f095f7ed') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('71910c4dab40284f1dbbcc2f47b99831', 'c163796f071d51cfebe9b034f095f7ed')) k where k.value = v)) then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('dd1e8ac8dd66ead9df96ee3a9ac960e8', '110436fba1ef2e3e638cb45dedd801d5') ? v then
+  if jsonb_build_object('71910c4dab40284f1dbbcc2f47b99831', 'c163796f071d51cfebe9b034f095f7ed') ? v then
     if (length(d) - length(replace(d, $o$
   -- other customers' rows that point to this customer or their records (D-139 follow up 4): the link ends; the other
   -- customer's own data stays. related_customer_id is NOT NULL, so a relationship naming this customer is revoked (it then
@@ -152,9 +152,9 @@ end
 $function$$o$, $n$
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('dd1e8ac8dd66ead9df96ee3a9ac960e8', '110436fba1ef2e3e638cb45dedd801d5') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('71910c4dab40284f1dbbcc2f47b99831', 'c163796f071d51cfebe9b034f095f7ed') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('dd1e8ac8dd66ead9df96ee3a9ac960e8', '110436fba1ef2e3e638cb45dedd801d5') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('71910c4dab40284f1dbbcc2f47b99831', 'c163796f071d51cfebe9b034f095f7ed') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 
