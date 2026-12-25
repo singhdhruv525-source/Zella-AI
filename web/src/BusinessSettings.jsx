@@ -19,6 +19,7 @@ import { IntegrationsPage, LeadSourcesPage, ReportsPage } from "./BusinessMore";
 import { AutomationsPage } from "./BusinessControls";
 import { TableSetup } from "./BusinessTables";
 import { BookingRules } from "./siva/BookingRules";
+import { transferWords } from "./siva/sivaModel.js";
 import { LanguagePanel } from "./settings/LanguagePanel";
 import { CrossSellPanel } from "./settings/CrossSellPanel";
 import { MessagesPage } from "./messages/MessagesPage";
@@ -158,7 +159,7 @@ function ConfigFacts({ w, onGo, pick }) {
 }
 
 const callHandling = (r) => [["After hours", { take_message: "Takes a message and creates a callback", book_only: "Only books appointments", info_only: "Only answers questions" }[r.after_hours_mode] ?? "Takes a message"],
-  ["Passing calls to a person", r.transfer_enabled === false || !r.transfer_number ? "Off" : `To ${r.transfer_number}${r.transfer_open_hours_only ? " during opening hours" : ""}`],
+  ["Passing calls to a person", transferWords(r)],
   ["Questions it can't answer", "Says it doesn't know, offers a callback, and logs the question for Knowledge"], ["Missed calls", "Become callbacks automatically"]];
 const escalation = (r, emergencyPolicy) => [["Emergencies", emergencyFact(r, emergencyPolicy)],
   ["Fallback number", r.fallback_number ?? "Not set"], ["Failed transfer", "Takes a message and creates a callback; never says it connected you"], ["Nobody available", "Creates a callback for the team"]];
