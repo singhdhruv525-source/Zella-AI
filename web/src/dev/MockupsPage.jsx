@@ -9,6 +9,7 @@ import { SIVA_PAGE } from "./KitSivaPage.jsx";
 import { STAFF_PAGE } from "./KitStaffPage.jsx";
 import { BILLING_PAGE } from "./KitBillingPage.jsx";
 import { SETTINGS_PAGE } from "./KitSettingsPage.jsx";
+import { INTEGRATIONS_PAGE, KitOpsIntegrationsNew } from "./KitIntegrationsPage.jsx";
 import { SIVA_TABS } from "./KitSivaTabs.jsx";
 import { CLIENTS_FULL } from "./KitClientsFull.jsx";
 import RenewPlanPreview, { PayNowPreview } from "./RenewPlanPreview.jsx";
@@ -527,6 +528,7 @@ const PAGES = {
   "ops-health": { crumbs: ["Platform", "Operations"], body: KitOpsHealth, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   "ops-golive": { crumbs: ["Platform", "Operations"], body: KitOpsGoLive, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   "ops-automations": { crumbs: ["Platform", "Operations"], body: KitOpsAutomations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
+  "integrations-admin": { crumbs: ["Platform", "Operations"], body: KitOpsIntegrationsNew, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   "ops-integrations": { crumbs: ["Platform", "Operations"], body: KitOpsIntegrations, nav: menuToday, current: "Operations", footer: <StatusFooter /> },
   ...Object.fromEntries([["", "health"], ["-golive", "go-live"], ["-automations", "automations"], ["-failed", "automations", "failed"], ["-integrations", "integrations"]].map(([suffix, tab, view]) => [`ops-built${suffix}`,
     { crumbs: ["Platform", "Operations"], body: () => <OperationsPage me={PREVIEW_ME} preview={{ tab, view: view ?? "directory" }} onNavigate={() => {}} onOpenBusiness={() => {}} />, nav: menuToday, current: "Operations", footer: <StatusFooter /> }])),
@@ -636,6 +638,7 @@ export default function MockupsPage() {
   if (STAFF_PAGE[key]) { const Screen = STAFF_PAGE[key]; return <Screen />; }   // the Staff page and one person
   if (BILLING_PAGE[key]) { const Screen = BILLING_PAGE[key]; return <Screen />; }   // the Billing page (D-379)
   if (SETTINGS_PAGE[key]) { const Screen = SETTINGS_PAGE[key]; return <Screen />; }   // Settings in tabs
+  if (INTEGRATIONS_PAGE[key]) { const Screen = INTEGRATIONS_PAGE[key]; return <Screen />; }   // Settings, Integrations, complete
   if (SIVA_TABS[key]) { const Screen = SIVA_TABS[key]; return <Screen />; }   // its call rules, knowledge base and versions
   if (CLIENTS_FULL[key]) { const Screen = CLIENTS_FULL[key]; return <Screen />; }   // Clients, Leads and one person
   if (CRM_COMMON[key]) { const Screen = CRM_COMMON[key]; return <Screen />; }   // the CRM common base

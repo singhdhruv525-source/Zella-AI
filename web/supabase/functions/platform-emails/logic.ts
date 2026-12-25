@@ -11,7 +11,7 @@
 // While email_live is off the database hands out nothing to send (rows become test mode). Without a sender address or
 // the provider key, step 2 is skipped and nothing is claimed.
 // @ts-ignore: plain JavaScript module shared with the web app
-import { renderEmail } from "../_shared/businessEmails.js";
+import { EXPORT_LINK_PLACEHOLDER, renderEmail } from "../_shared/businessEmails.js";
 // @ts-ignore: plain JavaScript module shared with the web app
 import { appPath } from "../_shared/pageKeys.js";
 import { queueBillingEmails } from "../_shared/billingEmails.ts";
@@ -25,6 +25,7 @@ export type Deps = {
   canSend: boolean;             // the provider key is set
   appUrl: string | null;        // ZELLA_APP_URL, for the button
   supportEmail: string | null;  // platform_settings.support_email
+  linkSecret?: string | null;   // the server key, for the export email's link code (never sent, stored or logged)
   legalAddress?: string | null; // platform_settings.legal_postal_address, the footer's postal address once set (AA30)
 };
 export type Stats = { notifications: number; queued: number; queueFailed: number; intentsQueued: number; intentsHeld: number; intentsFailed: number; sent: number; sendFailed: number; skippedSend: string | null; purgeSent?: number; purgeFailed?: number };
@@ -84,6 +85,50 @@ export function notificationEmail(n: Json, appUrl: string | null, supportEmail: 
 function fixedCode(e: unknown): string {
   const m = e instanceof Error ? e.message : "";
   return m.length <= 60 && /^[A-Z][A-Z0-9_]*(:[A-Za-z0-9_]+)*$/.test(m) ? m : "SEND_FAILED";
+}
+
+// D-92 (owner, 4 Dec 2026), D-84: the export email (V6) is stored with a dead placeholder where its link goes. As it is
+// sent, a 64 character code is made here from the server's key and the email's id (HMAC-SHA-256): nobody without the key
+// can work it out, and a retry of the same email is the same email, which the provider's idempotency key needs (CodeAnt on
+// #269: a new random code each try would be a changed email under the same key, refused by the provider). Then only its SHA-256 goes to the database (zella_export_link_mint), and
+// the link is put into this one send, in memory. The code is never written back, logged or returned, so no stored
+// email, log or admin view holds a working link. The link opens the app's /export page, which has a button; the job and
+// code ride in the fragment (#j=&t=), which never reaches the server's logs.
+async function sha256Hex(s: string): Promise<string> {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function hmacHex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(message)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+// The app address is a server setting, never a reader's input; it still goes into the email's HTML. So it must be a plain
+// https address (a path is fine): one with a quote, a bracket, &, ?, #, a backslash or a space could end the attribute,
+// add a parameter or carry a second fragment, and makes no link at all. And every character of the finished link is
+// escaped for the HTML copy (CodeAnt on #269, 25 Dec 2026).
+const APP_ADDRESS = /^https:\/\/[^\s/"'<>&?#`\\]+(\/[^\s"'<>&?#`\\]*)?$/;
+// and it must name its own host: "https://trusted.example@evil.example" is evil.example with a name in front, so an address
+// with an @, or one the URL parser reads with a user name or password, makes no link either (CodeAnt on #269)
+function appAddressOk(v: string | null | undefined): boolean {
+  if (!v || !APP_ADDRESS.test(v) || v.includes("@")) return false;
+  try { const u = new URL(v); return u.protocol === "https:" && u.username === "" && u.password === "" && u.hostname !== ""; } catch { return false; }
+}
+const escHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+async function withExportLink(e: Json, body: Json, d: Deps): Promise<boolean> {
+  const html = str(body.html), text = str(body.text);
+  if (!html.includes(EXPORT_LINK_PLACEHOLDER) && !text.includes(EXPORT_LINK_PLACEHOLDER)) return true;   // not an export link email
+  if (!appAddressOk(d.appUrl)) return false;
+  if (!d.linkSecret || !str(e.id)) return false;
+  const code = await hmacHex(d.linkSecret, `zella-export-link:${str(e.id)}`);
+  const minted = await d.rpc("zella_export_link_mint", { p_email: e.id, p_hash: await sha256Hex(code) });
+  const job = (minted.data as Json | null)?.job;
+  if (minted.error || typeof job !== "string" || !/^[0-9a-f-]{36}$/.test(job)) return false;
+  // in the fragment: a browser never sends it to the server, so no access log, proxy or referrer holds the code
+  const link = `${String(d.appUrl).replace(/\/+$/, "")}/export#j=${job}&t=${code}`;
+  body.html = html.split(EXPORT_LINK_PLACEHOLDER).join(escHtml(link));
+  body.text = text.split(EXPORT_LINK_PLACEHOLDER).join(link);
+  return true;
 }
 
 export async function runOnce(d: Deps): Promise<Stats> {
@@ -160,7 +205,10 @@ export async function runOnce(d: Deps): Promise<Stats> {
     if (reply) body.reply_to = reply;
     if (Array.isArray(e.cc) && e.cc.length) body.cc = e.cc;
     let r: { ok: boolean; status: number; id?: string; error?: string };
-    try { r = await d.send(body, `${str(e.business_id)}:${str(e.dedupe_key)}`); } catch { r = { ok: false, status: 0, error: "provider unreachable" }; }
+    let linked = false;
+    try { linked = await withExportLink(e, body, d); } catch { linked = false; }
+    if (!linked) r = { ok: false, status: 0, error: "EXPORT_LINK_UNAVAILABLE" };   // never sent without its link (nor with the placeholder)
+    else try { r = await d.send(body, `${str(e.business_id)}:${str(e.dedupe_key)}`); } catch { r = { ok: false, status: 0, error: "provider unreachable" }; }
     await d.rpc("zella_finish_platform_email", {
       p_id: e.id, p_claim_token: e.claim_token, p_ok: r.ok, p_provider_id: r.id ?? null, p_error: r.ok ? null : (r.error ?? `HTTP ${r.status}`),
     });

@@ -16,7 +16,7 @@ pass=0; ok() { echo "PASS $1"; pass=$((pass + 1)); }
 fail() { echo "FAIL $1"; exit 1; }
 
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "staff reached export content on production's schema"
-ok "a Zella Voice owner, a super admin, the admin who asked, the business's owner and another business's owner (code-verified sessions) read no export job, copied row or stored file and call no export function (40 probes)"
+ok "a Zella Voice owner, a super admin, the admin who asked, the business's owner and another business's owner (code-verified sessions) read no export job, copied row or stored file and call no export function (45 probes)"
 
 "${P[@]}" -c "begin; grant select on public.business_export_rows to authenticated;
   create policy zella_test_leak on public.business_export_rows for select to authenticated using (true); commit;" > /dev/null
@@ -36,6 +36,11 @@ for f in "zella_export_request(uuid, uuid, text)" "zella_export_decide(uuid, uui
 done
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "the copy was not put back"
 ok "the test fails when a read path is opened on purpose (copied rows, the export bucket, then a grant on the request and decide functions), and passes again once closed"
+# with D-88 applied (the owner's download): staff still reach nothing
+[ "$("${P[@]}" -c "select to_regprocedure('public.zella_export_left_out()') is null")" = f ] || "${P[@]}" -f "$REPO/sql/zella_export_list.sql" > /dev/null
+"${P[@]}" -f "$REPO/sql/zella_export_owner_delivery.sql" > /dev/null
+"${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "staff reached export content with D-88 applied"
+ok "with sql/zella_export_owner_delivery.sql applied, the same 45 probes still reach nothing"
 # its deploy steps (#258, step 2), run exactly as written: it counts the exports that could still have a
 # link the old export_download signed (ready and not expired), and says when the last ends. A fixture, rolled back.
 SEC=$(cat "${DOC:-$REPO/docs/admin/deploy-steps/202612231100-exports-staff-cannot-download.md}" | tr '\n' ' ' | sed 's/  */ /g')

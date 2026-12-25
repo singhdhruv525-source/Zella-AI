@@ -75,3 +75,11 @@ export const plainLabel = (row) => PLAIN_LABEL[row?.key] ?? row?.label ?? "";
 // Who sees a change button (owner, 20 Dec 2026): an admin whose role has the permission, or a Zella Voice owner, who
 // always passes in the database too. Hiding is not forbidding (UX-3): the database checks every change again.
 export const may = (me, permission) => me?.platform_owner === true || Boolean(me?.permissions?.includes(permission));
+
+// Operations, Integrations (D-387): what zella_admin_integration_asks answered, as the two cards draw it.
+// Only what reads as a name and a count is drawn; a request without its ticket has nothing to open and is left out.
+export const crmRows = (data) => (Array.isArray(data?.other_crms) ? data.other_crms : []).filter((c) => c && typeof c.name === "string" && c.name.trim() && Number.isFinite(Number(c.businesses)) && Number(c.businesses) > 0)
+  .map((c) => ({ name: c.name.trim(), businesses: Number(c.businesses) })).sort((a, b) => b.businesses - a.businesses || a.name.localeCompare(b.name));
+export const requestRows = (data) => (Array.isArray(data?.requests) ? data.requests : []).filter((r) => r && r.ticket_id);
+// the notes are support tickets: the server sends them only to an admin with Support access, and says so when it leaves them out, so the card never says "no requests" then
+export const requestsHidden = (data) => data?.requests_hidden === true || !Array.isArray(data?.requests);

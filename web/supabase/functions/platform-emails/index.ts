@@ -40,6 +40,7 @@ Deno.serve(async (req: Request) => {
     from: await setting("email_from_address"),
     canSend: resendKey.length > 0,
     appUrl: Deno.env.get("ZELLA_APP_URL") ?? null,
+    linkSecret: key,
     supportEmail: await setting("support_email"),
     legalAddress: await setting("legal_postal_address"),
   });
