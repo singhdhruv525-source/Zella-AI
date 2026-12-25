@@ -72,9 +72,10 @@ zclaim_build > /dev/null && stack && q -f "$MIG" > /dev/null || bad "build for t
 out=$(bash "$REPO/tests/erase_customer_export_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "an export copying or finishing during the erasure goes on and is ended, never ready (the jobs are locked first)" || bad "race: $out"
 
 # an export made after the erasure, or approved before it with nothing copied yet, never lists the erased customer's
-# removed record files while their objects wait for the clean up (CodeAnt Majors on #692): files.sql
+# removed record files while their objects wait for the clean up (CodeAnt Majors on #692), nor a record file the
+# content check refused or has not passed yet (only ready files, review of 25 Dec 2026): files.sql
 zclaim_build > /dev/null && stack && q -f "$MIG" > /dev/null || bad "build for the files check"
-out=$(q -f "$REPO/tests/erase_customer_export_copies/files.sql" 2>&1) && ok "an export never lists the erased customer's removed record files; the business's other files stay listed" || bad "files: $(grep -m1 -o 'TEST_FAIL.*' <<< "$out" | cut -c1-200)"
+out=$(q -f "$REPO/tests/erase_customer_export_copies/files.sql" 2>&1) && ok "an export never lists the erased customer's removed record files, nor a file the content check refused or has not passed yet; the business's other files stay listed" || bad "files: $(grep -m1 -o 'TEST_FAIL.*' <<< "$out" | cut -c1-200)"
 # an erasure that runs while the rollback is under way never leaves a marked export with no trigger to end it
 # (CodeAnt Major on #692): the rollback takes the customers lock an erasure takes first (rollback_race.sh)
 zclaim_build > /dev/null && stack && q -f "$MIG" > /dev/null || bad "build for the rollback race"

@@ -51,8 +51,11 @@ begin
   insert into public.automation_events (business_id, event_type, source, idempotency_key, payload, status)
     values (biz, 'sms.received', 'telnyx', 'evt-sms-' || who, jsonb_build_object('customer_id', cust, 'from', phone, 'text', m || ' hello', 'status', 'received'), 'received') returning id into ev;
   insert into fx values ('automation_events', ev, who, true);
-  insert into public.workflow_executions (business_id, workflow_key, event_id, status, steps, error_message)
-    values (biz, 'sms_reply', ev, 'succeeded', jsonb_build_array(jsonb_build_object('step', 'reply', 'text', m || ' reply', 'to', phone)), m || ' failed once') returning id into x;
+  -- the step it stopped at and the provider references are whatever the workflow wrote (zella_finish_execution takes
+  -- them as given), so they can carry the customer's words or number too (review of 25 Dec 2026)
+  insert into public.workflow_executions (business_id, workflow_key, event_id, status, steps, error_message, current_step, provider_refs)
+    values (biz, 'sms_reply', ev, 'succeeded', jsonb_build_array(jsonb_build_object('step', 'reply', 'text', m || ' reply', 'to', phone)), m || ' failed once',
+            'reply to ' || m, jsonb_build_object('sms', m || '-ref', 'telnyx', jsonb_build_object('to', phone, 'message_id', 'mid-' || who))) returning id into x;
   insert into fx values ('workflow_executions', x, who, true);
   insert into public.meta_events (event_key, kind, page_id, business_id, payload, status)
     values ('msg:' || who, 'message', 'page-1', biz, jsonb_build_object('channel', 'messenger', 'sender_id', psid, 'text', m || ' dm', 'message_id', 'mid-' || who), 'pending') returning id into x;
@@ -168,6 +171,13 @@ begin
   if exists (select 1 from public.audit_logs l join before_rows b on b.id = l.id where b.who = 'target' and b.tbl = 'audit_logs'
                and (l.ip_address is not null or l.user_agent is not null or l.new_data::text like '%true%')) then
     raise exception 'TEST_FAIL: an audit record kept an address, a browser or a true/false answer';
+  end if;
+  -- a workflow run: the step it stopped at is cleared; the provider references keep their shape and keys (which
+  -- provider was called stays known, and the run still counts as one a provider received), never their values
+  if not exists (select 1 from public.workflow_executions w join before_rows b on b.id = w.id where b.who = 'target'
+                   and w.current_step is null and w.provider_refs = '{"sms": "[removed]", "telnyx": {"to": "[removed]", "message_id": "[removed]"}}'::jsonb) then
+    raise exception 'TEST_FAIL: the workflow run kept its step or a provider reference''s value, or lost the references'' keys: %',
+      (select jsonb_build_object('current_step', w.current_step, 'provider_refs', w.provider_refs) from public.workflow_executions w join before_rows b on b.id = w.id where b.who = 'target');
   end if;
   if exists (select 1 from public.sms_messages m join before_rows b on b.id = m.id where b.who = 'target' and m.status = 'queued') then
     raise exception 'TEST_FAIL: a staff text about the erased customer is still queued';
