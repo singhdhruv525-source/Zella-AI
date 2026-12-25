@@ -238,3 +238,21 @@ test("an admin without Support access is told why the requests aren't shown, nev
   const tab = readFileSync(new URL("../src/admin/opsKit/IntegrationsTab.jsx", import.meta.url), "utf8");
   assert.match(tab, /requestsHidden\(load\.data\) \? <Muted>You need Support access to see integration requests\.<\/Muted> : requests\.length \?/);
 });
+
+// CodeAnt on #1021, the other half: a business's page (business_detail) listed ticket subjects with businesses.view alone, and an
+// integration request's subject holds the start of its note
+test("a business's Support tab names a ticket by its category when the server left the subject out, and says why", async () => {
+  const { ticketTitle } = await import("../src/supportLabels.js");
+  assert.equal(ticketTitle({ subject: "Integration request: Zapier", category: "other" }, true), "Integration request: Zapier");
+  assert.equal(ticketTitle({ subject: "", category: "other" }, true), "No subject");
+  assert.notEqual(ticketTitle({ subject: "Integration request: Zapier", category: "billing" }, false), "Integration request: Zapier");
+  assert.doesNotMatch(ticketTitle({ subject: "Integration request: Zapier", category: "billing" }, false), /Zapier/);
+  assert.equal(ticketTitle({ category: null }, false), "Support ticket");
+  const tab = read("business/SupportTab.jsx");
+  assert.match(tab, /const words = data\.ticketSubjectsShown !== false;/);
+  assert.match(tab, /You need Support access to see what a ticket says\./);
+  assert.doesNotMatch(tab, /t\.subject \|\| "No subject"/, "the subject is shown only through ticketTitle");
+  const detail = readFileSync(new URL("../supabase/functions/owner-provision-business/detail.ts", import.meta.url), "utf8");
+  assert.match(detail, /const ticketWords = can\.has\("support\.manage"\);/);
+  assert.match(detail, /ticketSubjectsShown: ticketWords/);
+});

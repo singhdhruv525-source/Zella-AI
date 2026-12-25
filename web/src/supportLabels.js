@@ -27,3 +27,7 @@ const kindText = (t) => ALL_KINDS.find(([k]) => k === (t.kind ?? t.metadata?.kin
 export const requestType = (t) => kindText(t) || categoryText(t.category) || EMPTY;
 // for the support team: the kind, and the category too unless it only says Other
 export const ticketTopic = (t) => [kindText(t), kindText(t) && t.category === "other" ? "" : categoryText(t.category)].filter(Boolean).join(". ");
+
+// A ticket's subject is the business's own words: the server sends it only to an admin with Support access (business_detail's
+// ticketSubjectsShown). Without it a ticket is named by its category, and its list says why (CodeAnt on #1021)
+export const ticketTitle = (t, words) => (words ? t?.subject || "No subject" : categoryText(t?.category) || "Support ticket");

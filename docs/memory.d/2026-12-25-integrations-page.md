@@ -45,3 +45,10 @@ support tickets, which Support shows only with `support.manage`. Now the CRM cou
 admin who also has `support.manage`; anyone else gets `requests_hidden: true` and nothing of any request, and the card says so in place of "No
 integration requests yet". Tested with made-up roles: one with businesses only, one with both (three checks failed first). Lesson: a new read
 over an existing table asks for what that table's own screens ask for.
+
+**The other half of that point (the lead and the audit, 25 Dec 2026).** A business's page did the same with one more step: `business_detail`
+(`owner-provision-business/detail.ts`, `businesses.view`) returned the newest ten tickets with their subjects, and an integration request's subject
+holds the first 80 characters of its note. It now reads and returns the subject only with `support.manage` (`ticketSubjectsShown`); the Support tab
+names a ticket by its category and says "You need Support access to see what a ticket says." So this change now needs `owner-provision-business`
+deployed (deploy steps, step 4). Still open, for the live fixes pull request: the same subject is in the audit record of the request
+(`new_data.subject`) and in urgent tickets' platform alerts, which admins without Support access can read.

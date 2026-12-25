@@ -22,10 +22,17 @@ The first three are for the business's owner or Admin only; the fourth for a Zel
    gives `f` and `f`.
 3. It changes nobody's access to anything that exists, moves no money and sends nothing: a request makes a support ticket, which sends no email, text
    or alert (as a feature request from Settings today). Until the web app with the new tab is deployed, nothing calls these functions.
-4. Then deploy the web app that shows the tab and Operations, Integrations: its own step with its own approval. No edge function changes with it.
-5. Record it: the row to `docs/SCHEMA_STATUS.md`, the name to `sql/MANIFEST`, the order file deleted, production's fingerprint captured again, and
+4. Deploy the edge function `owner-provision-business` (its own step with its own approval), before the web app: its `business_detail` reads and
+   returns a support ticket's subject only for an admin with `support.manage`, and says so with `ticketSubjectsShown` (CodeAnt on #1021: the subject
+   of an integration request holds the start of its note, and the page showed subjects with `businesses.view` alone). It does not depend on the SQL
+   file and may go first. Check after: as an admin without Support access, one business's Support tab names tickets by category and says "You need
+   Support access to see what a ticket says."; as one with it, subjects show as before.
+5. Then deploy the web app that shows the tab and Operations, Integrations: its own step with its own approval. An older web app with the new
+   function shows "No subject" for an admin without Support access, which is safe; the new web app with the older function shows subjects as before.
+6. Record it: the row to `docs/SCHEMA_STATUS.md`, the name to `sql/MANIFEST`, the order file deleted, production's fingerprint captured again, and
    the two lines of `tests/permission_matrix/writes.txt` that end "after zella_integrations_page" start to count.
 
-Rollback: the web app first (the tab asks for these functions), then `sql/rollback/zella_integrations_page_rollback.sql` (exact, safe to run twice).
+Rollback: the web app first (the tab asks for these functions), then the edge function to its earlier version only if it must go back (that shows
+subjects again to admins without Support access), then `sql/rollback/zella_integrations_page_rollback.sql` (exact, safe to run twice).
 It removes the four functions and nothing else. No data is touched: a CRM a business named stays in its settings and the requests it sent stay
 support tickets.

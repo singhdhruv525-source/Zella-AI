@@ -82,6 +82,20 @@ Deno.test("business_detail: without audit.view, no activity is read and no actor
   assertEquals(out.permissions, ["businesses.view"]);
 });
 
+// CodeAnt on #1021: a ticket's subject is the business's own words, which Support shows only with support.manage
+Deno.test("business_detail: a ticket's subject is read and returned only with support.manage", async () => {
+  const rows = { ...ROWS, support_tickets: [{ id: "t1", status: "open", priority: "normal", category: "other", created_at: "2026-12-25" }] };
+  for (const [perms, shown] of [[["businesses.view"], false], [["businesses.view", "audit.view"], false], [["businesses.view", "support.manage"], true]] as const) {
+    const { client, queries } = fakeAdmin(rows);
+    const out = await businessDetail(client, BIZ, new Set(perms), deps);
+    const read = queries.find((q) => q.table === "support_tickets")?.select ?? "";
+    assertEquals(/\bsubject\b/.test(read), shown, `the subject column with ${perms.join(" and ")}: ${read}`);
+    assertEquals(out.ticketSubjectsShown, shown);
+    assertEquals((out.tickets as unknown[]).length, 1, "the ticket still counts");
+    for (const col of ["id", "status", "priority", "category", "created_at"]) assert(read.includes(col), `${col} is still read`);
+  }
+});
+
 Deno.test("business_detail: with audit.view, activity and actors are returned", async () => {
   const { client } = fakeAdmin(ROWS);
   const out = await businessDetail(client, BIZ, new Set(["businesses.view", "audit.view"]), deps);

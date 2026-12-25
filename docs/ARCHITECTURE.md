@@ -5655,6 +5655,8 @@ reads are the exception, below).
       integration requests still open or in progress, each with its business and ticket, never who sent it. The counts need `businesses.view`. The
       requests are support tickets, so they are sent only to an admin who also has `support.manage`, as Support itself asks; anyone else gets
       `requests_hidden: true` and no request, and the card says "You need Support access to see integration requests." (CodeAnt on #1021).
+      A business's own page follows the same rule: `business_detail` returns a ticket's subject only with `support.manage`
+      (`ticketSubjectsShown`), and the Support tab names a ticket by its category otherwise.
 
     Each fails on its own: its box says it didn't load, with Try again, and the rest of the page works. "Saved" and "sent" are said only after the server answers (`UX-2`).
   - **Admin, Operations, Integrations** shows "Other CRMs businesses use" and "Integration requests" above its tables; Open goes to that ticket in Support
