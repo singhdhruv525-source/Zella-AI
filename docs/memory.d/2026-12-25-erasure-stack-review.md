@@ -46,7 +46,8 @@ reviewer, was a real gap and is fixed too. Each change has a test that failed fi
 - **#692, its rollback (CodeAnt Security nitpick).** The rollback puts production's `zella_export_files` back, which
   lists every stored object. An erased customer's removed file, or one the content check refused, whose object still
   waits for the clean up would be offered to an export again. The rollback now refuses (`ROLLBACK_BLOCKED`) while such a
-  file is still stored and runs once the clean up has deleted them. A refusal while any export is being made was
+  file is still stored and runs once the clean up has deleted them (replaced the same day by one complete condition, and
+  the clean up runs on no schedule: see the fourth round below). A refusal while any export is being made was
   considered and left out: it adds nothing once no such file is stored, and the rollback race test needs the rollback
   to go ahead beside a running export that no erasure marked (`tests/erase_customer_export_copies/run.sh`, red first).
 - **Seen, not changed:** `zella_admin_run_reviewed` sets a dead letter's status to `resolved`, which the table's check
@@ -70,3 +71,32 @@ reviewer, was a real gap and is fixed too. Each change has a test that failed fi
   ended in the same step, so the screen never shows a time that an erasure breaks. The email promised "works for 24 hours", which an
   erasure can cut short: it now says "works for up to 24 hours" (#269), and a link that ended earlier opens the page's own sentence
   ("This link has stopped working, because the export it opened has ended.").
+
+**Fourth round, 25 Dec 2026 (the audit's ruling on #692's rollback, and main's fifteen applied files).**
+
+- **#692's rollback, one complete condition.** The guard counted only removed and refused rows whose object was stored. The
+  audit showed on copies that the rollback then ran with an upload not checked yet (`pending`, `checking`) or an object with
+  no row stored, and production's file list, which the rollback puts back, offers those to an export. It now refuses
+  (`ROLLBACK_BLOCKED`, with the count) while any object in the `record-files` bucket has no `crm_record_files` row that is
+  `ready`, matched by path as `zella_export_files` matches: exactly what the restored list offers and this file's does
+  not. No guard about exports approved or running was added. Tests: one case per state (checking, pending, purged with
+  the object still stored, rejected, removed, no row), each on its own copy; red first against the old guard (58 passed,
+  6 failed on the isolated PostgreSQL 16 server: the rollback ran with a checking file, a pending file and an object
+  with no row; the other three were the old message), then 64 passed on both isolated servers.
+- **The record-files clean-up is not scheduled in production yet.** No cron job and no workflow calls the `cleanup`
+  action of the `record-files` function (`zella_record_file_cleanup`). So the rollback's message, its header and the
+  deploy steps no longer say a clean-up will delete the files. They name what a person does before the rollback: delete
+  the listed objects from storage, by running the clean-up by hand, and by a manual delete for an object whose row has
+  `purged_at` set but which is still stored (the clean-up never lists those), then run the rollback again. A separate
+  change will add the schedule, off until the owner approves it.
+- **The suites' two earlier states.** After main recorded fifteen files as applied (25 Dec 2026), five suites were red in
+  their "#728 rolled back" and "zella_staff_own_work rolled back" cases: `erase_customer_call_metadata` (6),
+  `erase_customer_export_copies` (4), `erase_customer_unkeyed_copies` (4), `erase_customer_other_refs` (4) and
+  `export_file_purge` (1). Not a product fault: the cases ran `zella_merge_keeps_opt_out_rollback.sql` and
+  `zella_staff_own_work_rollback.sql` on production now, and both refuse now (`ROLLBACK_DRIFT`), because the new files
+  replaced `zella_merge_customers` and `zella_complete_task`. Each case is now built as production just before the file
+  (`tests/lib/build_live.sh --until`), with every check kept. One expected value changed: #255 came before #728, so the
+  state before #255 has `zella_erase_customer` before #728 too (`a278daab` after the files, where the old case had
+  `e41f3d8b`). Each suite was fixed on the branch where it first exists (#692: the first two; #696; #698; #700).
+- **Lesson:** a test that reaches an earlier state by running an applied file's rollback breaks as soon as a later file
+  replaces what that rollback checks. Build the state before the file instead.
