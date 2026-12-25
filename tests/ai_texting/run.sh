@@ -308,7 +308,7 @@ checks() {
   t "nothing is called while the n8n master switch is off" switched_off "$(q "begin; insert into public.platform_settings (key, value) values ('n8n_dispatch_enabled', 'false') on conflict (key) do update set value = excluded.value; select public.zella_dispatch_ai_text_replies(); rollback")"
   # one worker run per waiting text, at most 10 at once, since each run claims one text (CodeAnt on #851). Inside a
   # transaction that is rolled back: the test copy's net.http_post only records the request, nothing is sent.
-  if [ "$(q "select to_regclass('net.http_requests') is not null and to_regprocedure('vault.create_secret(text,text,text)') is not null")" = t ]; then
+  if [ "$(q "select to_regclass('net.http_requests') is not null and exists (select 1 from pg_proc where pronamespace = to_regnamespace('vault') and proname = 'create_secret')")" = t ]; then
     t "three texts due: three worker runs asked for" "called 3" "$(q "begin; select vault.create_secret('zt-secret', 'zella_n8n_secret');
       update public.ai_text_replies set status = 'done', claim_token = null, claim_expires_at = null where status in ('pending', 'claimed');
       update public.ai_text_replies set status = 'pending', due_at = now() - interval '1 minute' where id in (select id from public.ai_text_replies order by created_at limit 3);

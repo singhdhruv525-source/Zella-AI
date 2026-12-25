@@ -74,9 +74,9 @@ M1=$(md)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md)" = "$M1" ] && [ "$(q "select count(*) from cron.job where jobname = 'zella_payment_stop_notify'")" = 1 ] \
   && ok "applies again (one job)" || bad "twice"
 [ "$(job)" = "false|* * * * *|select public.zella_payment_stop_notify_due(50)" ] && ok "the job is created switched off, every minute, batch 50" || bad "job $(job)"
-q "update cron.job set active = true where jobname = 'zella_payment_stop_notify'" > /dev/null
+q "select cron.alter_job(jobid, active := true) from cron.job where jobname = 'zella_payment_stop_notify'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [[ "$(job)" == true\|* ]] && ok "a re-run keeps the owner's choice for the job" || bad "rerun job $(job)"
-q "update cron.job set active = false where jobname = 'zella_payment_stop_notify'" > /dev/null
+q "select cron.alter_job(jobid, active := false) from cron.job where jobname = 'zella_payment_stop_notify'" > /dev/null
 fi
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_payment_stop_notify_due(50)" 2>&1)" == *"permission denied"* ]] \
   && [[ "$("${P[@]}" -c "set role anon" -c "select public.zella_payment_stop_notify_due(50)" 2>&1)" == *"permission denied"* ]] \

@@ -59,7 +59,7 @@ D6=$(mk 'Due 6' "now() - interval '1 minute'")
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$before" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null && [ "$(batch)" = t ] && [ "$(job)" = "false|*/15 * * * *|select public.zella_cancel_due_batch(200)" ] && ok "applies again after the rollback, the job off again" || bad "re-apply"
 # the owner's switch survives a re-run: a job switched on stays on
-q "update cron.job set active = true where jobname = 'zella_cancellations_due'" > /dev/null
+q "select cron.alter_job(jobid, active := true) from cron.job where jobname = 'zella_cancellations_due'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null && [ "$(job | cut -d'|' -f1)" = true ] && ok "re-running the file never switches the job off again" || bad "re-run reset the switch"
 # drift
 q "create or replace function public.zella_cancel_due_batch(p_limit integer) returns integer language sql as \$\$ select 0 \$\$" > /dev/null
