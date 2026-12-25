@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Zella Voice: zella_erase_customer_unkeyed_copies on the isolated build of production's schema (QA-1; never production). Each case applies the
 # files it stacks on first (the earlier follow ups). The flow (flow.sql) fails before this file (QA-3) and
-# passes after it; #686's flow (tests/erase_customer_everything/flow.sql) still passes. The rollback restores every
+# passes after it; #686's flow (tests/erase_customer_everything/flow.sql) still passes. retry.sql: no event of an
+# erased customer is ever run again, by any of the three ways back. The rollback restores every
 # changed function exactly (definition, owner, grants). Run-unique database and template names, claimed for the whole
 # run; only what the run made is dropped, by its OID.
 set -uo pipefail
@@ -23,16 +24,16 @@ pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $*"; }
 bad() { fail=$((fail + 1)); echo "FAIL $*"; }
 q() { "${P[@]}" -d "$DB" "$@"; }
-snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_key_is_name', 'zella_erase_name_words', 'zella_erase_redact_json') order by p.proname, p.pronargs" \
+snapshot() { q -c "select pg_get_functiondef(p.oid), p.proowner, p.proacl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_key_is_name', 'zella_erase_name_words', 'zella_erase_redact_json', 'zella_erased_event_final') order by p.proname, p.pronargs" \
   || zclaim_fail "the functions' fingerprint could not be read"; }
-md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname, p.pronargs) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_key_is_name', 'zella_erase_name_words', 'zella_erase_redact_json')" \
+md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname, p.pronargs) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_customer', 'zella_erase_customer_records', 'zella_erase_key_is_name', 'zella_erase_name_words', 'zella_erase_redact_json', 'zella_erased_event_final')" \
   || zclaim_fail "the functions' md5s could not be read"; }
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||e41f3d8ba1385e7e376ba2392f088f36 110436fba1ef2e3e638cb45dedd801d5 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105"
-  "#728 rolled back|sql/rollback/zella_merge_keeps_opt_out_rollback.sql|a278daabcdd89449c3eacaff4f68accf 110436fba1ef2e3e638cb45dedd801d5 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105"
-  "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|e41f3d8ba1385e7e376ba2392f088f36 110436fba1ef2e3e638cb45dedd801d5 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105"
+  "production||e41f3d8ba1385e7e376ba2392f088f36 c163796f071d51cfebe9b034f095f7ed 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105 bc2863bd3b701c8e495c0a1b21342cae"
+  "#728 rolled back|sql/rollback/zella_merge_keeps_opt_out_rollback.sql|a278daabcdd89449c3eacaff4f68accf c163796f071d51cfebe9b034f095f7ed 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105 bc2863bd3b701c8e495c0a1b21342cae"
+  "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|e41f3d8ba1385e7e376ba2392f088f36 c163796f071d51cfebe9b034f095f7ed 0f8262f27cba5629a1f96d84f8cce922 c990eefc633d811fa435c2b36749bf33 7a7e7efc28dda49c2f20de1bf10bbf70 2d0876fe91b0ee190ee0c9529fa74105 bc2863bd3b701c8e495c0a1b21342cae"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -41,7 +42,7 @@ for c in "${cases[@]}"; do
   before=$(snapshot)
   out=$(q -f "$FLOW" 2>&1)
   [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file the flow fails" || bad "$label: flow before the file: $out"
-  for t in names unlinked_copies; do
+  for t in names unlinked_copies retry; do
     out=$(q -f "$REPO/tests/erase_customer_unkeyed_copies/$t.sql" 2>&1)
     [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file $t.sql fails" || bad "$label: $t before the file: $out"
   done
@@ -50,19 +51,23 @@ for c in "${cases[@]}"; do
   # the uuid columns are compared as uuids, so their indexes can be used (staff_notifications and audit_logs entity_id)
   [ "$(q -c "select pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure) ~ 'entity_id::text'")" = f ] \
     && ok "$label: entity_id is compared as a uuid, never cast to text" || bad "$label: an entity_id is cast to text"
-  [ "$(q -c "select bool_or(has_function_privilege(r, p.oid, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_key_is_name', 'zella_erase_name_words', 'zella_erase_redact_json')")" = f ] && ok "$label: nobody but its owner can call zella_erase_redact_json" || bad "$label: redact grants"
+  [ "$(q -c "select bool_or(has_function_privilege(r, p.oid, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_erase_key_is_name', 'zella_erase_name_words', 'zella_erase_redact_json', 'zella_erased_event_final')")" = f ] && ok "$label: nobody but its owner can call zella_erase_redact_json or the trigger function" || bad "$label: redact grants"
   out=$(q -f "$FLOW" 2>&1) && ok "$label: rows carrying the customer's ids are redacted (alerts, notifications, events, workflow runs, Meta events, usage problems, audit values); pending ones stopped; untied rows, other customer and business untouched; staff refused" || bad "$label: flow: $out"
   out=$(q -f "$REPO/tests/erase_customer_unkeyed_copies/names.sql" 2>&1) && ok "$label: the person's own name as a JSON key goes (any case, accents, spacing, inside a longer key); ordinary words and our own keys stay" || bad "$label: names: $out"
   out=$(q -f "$REPO/tests/erase_customer_unkeyed_copies/unlinked_copies.sql" 2>&1) && ok "$label: the copies made from a call not linked to anyone yet go too" || bad "$label: unlinked copies: $out"
+  # no event of the erased customer is ever run again, by any of the three ways back (review of 25 Dec 2026): retry.sql
+  out=$(q -f "$REPO/tests/erase_customer_unkeyed_copies/retry.sql" 2>&1) && ok "$label: an erased customer's failed or waiting event is refused by zella_retry_event, zella_admin_run_retry and zella_retry_dead_letter and never claimed, its status and attempts unchanged; a customer who was not erased is retried as before" || bad "$label: retry: $(grep -A8 -m1 'TEST_FAIL' <<< "$out" | cut -c1-200 | tr '\n' ' ')"
   out=$(q -f "$EVERYTHING" 2>&1) && ok "$label: #686's erasure flow still passes" || bad "$label: #686 flow: $out"
   q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && ok "$label: rolls back, and again" || bad "$label: rollback"
   [ "$(snapshot)" = "$before" ] && ok "$label: rollback restores definitions, owner and grants exactly and drops the new functions" || bad "$label: rollback drift"
+  [ "$(q -c "select (to_regprocedure('public.zella_erased_event_final()') is null and not exists (select 1 from pg_trigger where tgname = 'zella_erased_event_final'))::text")" = true ] \
+    && ok "$label: rollback drops the trigger zella_erased_event_final and its function" || bad "$label: trigger left after rollback"
   q -f "$MIG" > /dev/null && [ "$(md5s)" = "$want" ] && ok "$label: applies again after the rollback" || bad "$label: reapply"
 done
 
 # a workflow run finishing late never writes the erased customer's details back (race.sh, D-232)
 zclaim_build > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
-out=$(bash "$REPO/tests/erase_customer_unkeyed_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a workflow run finishing during or after the erasure is ignored (the erasure ends it under its row lock); one finishing before is redacted" || bad "race: $out"
+out=$(bash "$REPO/tests/erase_customer_unkeyed_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a workflow run finishing during or after the erasure is ignored (the erasure ends it under its row lock); one finishing before is redacted; a retry of the customer's failed event during the erasure is refused, each of the three ways" || bad "race: $out"
 
 # CodeAnt Majors on #696 (9 Dec): a person's id under a longer key (sender_customer_id, from_contact_id, to_id) is
 # removed too, and only a full date and time is kept under a *_at key: a date alone (a birth date) is removed

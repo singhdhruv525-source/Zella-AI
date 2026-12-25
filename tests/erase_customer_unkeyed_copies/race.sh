@@ -8,6 +8,10 @@
 #   finish first: session A finishes the run and holds its transaction open; session B erases. B waits for A, then
 #            redacts the steps and the provider references A wrote and clears the step it stopped at.
 #   after:   a finish that arrives after the erasure committed is ignored too.
+#   retry during: session A erases and holds its transaction open; session B sends the customer's failed event back to
+#            run, each of the three ways (zella_retry_event, zella_admin_run_retry, zella_retry_dead_letter). B read
+#            the event as it was before the erasure, waits for the erasure's lock, and is then refused: the event stays
+#            as the erasure left it (review of 25 Dec 2026).
 # Synchronized on the locks themselves, never on timing: A holds its transaction open until B is seen waiting on a lock
 # in pg_locks (the activity snapshot cleared before every look). A also holds a run-unique advisory lock that B takes
 # last, so B is always seen waiting: on the race itself, or, when it did not wait for A at all, on that last lock (then
@@ -77,4 +81,42 @@ r=$(race "$(finish_sql "$run")" "begin; $(erase_sql "$biz" "$cust" "$owner") com
 read -r biz cust owner run <<< "$(setup)"
 "${P[@]}" -c "begin" -c "$(erase_sql "$biz" "$cust" "$owner")" -c "commit" > /dev/null || out="$out after: the erasure failed;"
 [ "$("${P[@]}" -c "$(finish_sql "$run")")" = 'finish=false' ] && [ "$(leaked "$run")" = 0 ] || out="$out after: a finish after the erasure wrote details back;"
+# retry during the erasure: a failed event with a clean failed run and an open dead letter; a Zella Voice admin (a, b)
+# or the business's owner (c) sends it back while the erasure holds its locks
+setup_failed() {   # "biz cust owner admin event run dead_letter"
+  "${P[@]}" <<SQL
+with i as (select id from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1),
+     b as (insert into public.businesses (name, industry_id, is_active) select 'Retry race test', id, true from i returning id),
+     u as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'race-owner-' || gen_random_uuid() || '@example.com', now()) returning id),
+     a as (insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), 'race-admin-' || gen_random_uuid() || '@example.com', now()) returning id, email),
+     ai as (insert into auth.identities (user_id, provider, email, identity_data) select a.id, 'email', a.email, jsonb_build_object('sub', a.id, 'email', a.email, 'email_verified', true) from a returning user_id),
+     pa as (insert into public.platform_admins (user_id, role) select user_id, 'zella_owner' from ai returning user_id),
+     m as (insert into public.business_members (business_id, user_id, role, status) select b.id, u.id, 'owner', 'active' from b, u returning business_id),
+     c as (insert into public.customers (business_id, first_name, phone, created_at) select id, 'Race', '+15555550152', now() - interval '1 day' from b returning id, business_id),
+     e as (insert into public.automation_events (business_id, event_type, source, idempotency_key, payload, status, attempts, error_category, processed_at)
+           select c.business_id, 'sms.received', 'telnyx', 'race-retry-' || gen_random_uuid(), jsonb_build_object('customer_id', c.id, 'text', 'hello'), 'failed', 5, 'invalid_input', now() from c
+           returning id, business_id),
+     w as (insert into public.workflow_executions (business_id, workflow_key, event_id, status, steps, error_category, finished_at)
+           select e.business_id, 'sms_reply', e.id, 'failed', '[{"step": "route", "status": "failed"}]'::jsonb, 'invalid_input', now() from e returning id),
+     d as (insert into public.automation_dead_letters (business_id, source_table, source_id, event_id, reason, error_category)
+           select e.business_id, 'automation_events', e.id, e.id, 'Failed', 'invalid_input' from e returning id)
+select c.business_id || ' ' || c.id || ' ' || u.id || ' ' || pa.user_id || ' ' || e.id || ' ' || w.id || ' ' || d.id from c cross join u cross join m cross join pa cross join e cross join w cross join d;
+SQL
+}
+retry_sql() {   # <person> <aal> <call>: the call as that person; its answer or its refusal is printed as retry=...
+  echo "begin; select set_config('request.jwt.claims', json_build_object('sub', '$1', 'role', 'authenticated', 'aal', '$2')::text, true); set local role authenticated;
+  do \$r\$ declare v text; begin begin execute \$c\$select ($3)::text\$c\$ into v; exception when others then v := sqlerrm; end; raise notice 'retry=%', v; end \$r\$; commit;"; }
+for way in a b c; do
+  read -r biz cust owner admin ev run dl <<< "$(setup_failed)"
+  case $way in
+    a) call="public.zella_retry_event('$ev', 'Race test')"; who=$admin; aal=aal2; want='NOT_RETRYABLE' ;;
+    b) call="public.zella_admin_run_retry('workflow', '$run', 'Race test')"; who=$admin; aal=aal2; want='NOT_RETRYABLE' ;;
+    c) call="public.zella_retry_dead_letter('$dl')"; who=$owner; aal=aal1; want='ALREADY_RESOLVED' ;;
+  esac
+  r=$(race "$(erase_sql "$biz" "$cust" "$owner")" "$(retry_sql "$who" "$aal" "$call")") || out="$out retry during ($way): $r;"
+  got=$(grep -o 'retry=.*' "$BLOG" | head -1)
+  [[ "$got" == "retry=$want"* ]] || out="$out retry during ($way): the retry was not refused ($got);"
+  st=$("${P[@]}" -c "select status || ' ' || coalesce(error_category, '') || ' ' || attempts from public.automation_events where id = '$ev'")
+  [ "$st" = "rejected customer_erased 5" ] || out="$out retry during ($way): the event is '$st', not as the erasure left it;"
+done
 [ -z "$out" ] && echo RACE_OK || echo "RACE_FAIL$out"

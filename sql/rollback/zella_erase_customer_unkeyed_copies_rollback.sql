@@ -1,5 +1,6 @@
 -- Zella Voice: undoes sql/zella_erase_customer_unkeyed_copies.sql exactly: zella_erase_customer_records goes back to
--- follow up 2's version, with its owner and grants, and the four functions it added are dropped. No row changes. Refuses
+-- follow up 2's version, with its owner and grants, and the four functions it added, the trigger zella_erased_event_final
+-- and its function are dropped. No row changes. Refuses
 -- (ROLLBACK_DRIFT) if either changed since; safe to run twice. Run it before
 -- sql/rollback/zella_erase_customer_export_copies_rollback.sql, with the owner's approval. Rules: DB-4, NN-10.
 begin;
@@ -27,6 +28,10 @@ do $zdo$ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_key_is_name(text,text[],text[])'))) <> '0f8262f27cba5629a1f96d84f8cce922' then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_key_is_name(text,text[],text[]) changed';
   end if;
+  if to_regprocedure('public.zella_erased_event_final()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erased_event_final()'))) <> 'bc2863bd3b701c8e495c0a1b21342cae' then
+    raise exception 'ROLLBACK_DRIFT: public.zella_erased_event_final() changed';
+  end if;
 end $zdo$;
 do $zdo$
 declare d text; v text;
@@ -34,12 +39,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('110436fba1ef2e3e638cb45dedd801d5', 'f5575f4fa9f8b20cbc0442d0d0318687') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('110436fba1ef2e3e638cb45dedd801d5', 'f5575f4fa9f8b20cbc0442d0d0318687')) k where k.value = v)) then
+  if not (jsonb_build_object('c163796f071d51cfebe9b034f095f7ed', 'f5575f4fa9f8b20cbc0442d0d0318687') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('c163796f071d51cfebe9b034f095f7ed', 'f5575f4fa9f8b20cbc0442d0d0318687')) k where k.value = v)) then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('110436fba1ef2e3e638cb45dedd801d5', 'f5575f4fa9f8b20cbc0442d0d0318687') ? v then
+  if jsonb_build_object('c163796f071d51cfebe9b034f095f7ed', 'f5575f4fa9f8b20cbc0442d0d0318687') ? v then
     if (length(d) - length(replace(d, $o$  -- copies in tables with no customer key (D-139 follow up 3), done first, while the customer's Meta ids still exist:
   -- only rows that carry one of the customer's ids are touched; a row with no such id is never guessed at
   declare
@@ -105,11 +110,21 @@ begin
        and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
+    -- No event of the customer is ever run again, whatever its redacted steps say (the retries read the steps'
+    -- statuses, which are '[removed]' now): an event that failed is rejected too, each marked customer_erased; its
+    -- failed runs are ended as its running ones are; its open dead letters are dismissed (first, in the order the dead
+    -- letter retry locks) and their reason, a copy of the event's error, goes. So zella_retry_event (only a failed
+    -- event), zella_admin_run_retry (only a failed run) and zella_retry_dead_letter (only an open one) all refuse it
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
      where e.business_id = p_business_id
        and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all));
+    update public.automation_dead_letters d set reason = '[removed]',
+           status = case when d.status = 'open' then 'dismissed' else d.status end,
+           resolved_at = case when d.status = 'open' then now() else d.resolved_at end
+     where d.business_id = p_business_id and (d.event_id = any (v_events) or (d.source_table = 'automation_events' and d.source_id = any (v_events)));
     update public.automation_events set payload = public.zella_erase_redact_json(payload, v_names, v_common), error_message = null,
-           status = case when status in ('received', 'processing') then 'rejected' else status end
+           error_category = case when status in ('received', 'processing', 'failed') then 'customer_erased' else error_category end,
+           status = case when status in ('received', 'processing', 'failed') then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
     -- a run still going is ended here, under this row lock (D-232): zella_finish_execution acts only on a running run,
     -- so a late finish waits for the erasure, is then ignored (false) and writes nothing back; a cancelled run is never retried
@@ -117,8 +132,9 @@ begin
     -- cleared and the references redacted (same shape and keys, so which provider was called stays known)
     update public.workflow_executions set steps = public.zella_erase_redact_json(steps, v_names, v_common), error_message = null,
            current_step = null, provider_refs = public.zella_erase_redact_json(provider_refs, v_names, v_common),
-           status = case when status = 'running' then 'cancelled' else status end,
-           error_category = case when status = 'running' then 'customer_erased' else error_category end,
+           status = case when status in ('running', 'failed') then 'cancelled' else status end,
+           error_category = case when status in ('running', 'failed') then 'customer_erased' else error_category end,
+           needs_manual = case when status in ('running', 'failed') then false else needs_manual end,
            finished_at = case when status = 'running' then now() else finished_at end
      where event_id = any (v_events) and business_id = p_business_id;
     update public.meta_events m set payload = public.zella_erase_redact_json(m.payload, v_names, v_common), last_error = null,
@@ -199,11 +215,21 @@ $o$, ''))) / length($o$  -- copies in tables with no customer key (D-139 follow 
        and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
+    -- No event of the customer is ever run again, whatever its redacted steps say (the retries read the steps'
+    -- statuses, which are '[removed]' now): an event that failed is rejected too, each marked customer_erased; its
+    -- failed runs are ended as its running ones are; its open dead letters are dismissed (first, in the order the dead
+    -- letter retry locks) and their reason, a copy of the event's error, goes. So zella_retry_event (only a failed
+    -- event), zella_admin_run_retry (only a failed run) and zella_retry_dead_letter (only an open one) all refuse it
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
      where e.business_id = p_business_id
        and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all));
+    update public.automation_dead_letters d set reason = '[removed]',
+           status = case when d.status = 'open' then 'dismissed' else d.status end,
+           resolved_at = case when d.status = 'open' then now() else d.resolved_at end
+     where d.business_id = p_business_id and (d.event_id = any (v_events) or (d.source_table = 'automation_events' and d.source_id = any (v_events)));
     update public.automation_events set payload = public.zella_erase_redact_json(payload, v_names, v_common), error_message = null,
-           status = case when status in ('received', 'processing') then 'rejected' else status end
+           error_category = case when status in ('received', 'processing', 'failed') then 'customer_erased' else error_category end,
+           status = case when status in ('received', 'processing', 'failed') then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
     -- a run still going is ended here, under this row lock (D-232): zella_finish_execution acts only on a running run,
     -- so a late finish waits for the erasure, is then ignored (false) and writes nothing back; a cancelled run is never retried
@@ -211,8 +237,9 @@ $o$, ''))) / length($o$  -- copies in tables with no customer key (D-139 follow 
     -- cleared and the references redacted (same shape and keys, so which provider was called stays known)
     update public.workflow_executions set steps = public.zella_erase_redact_json(steps, v_names, v_common), error_message = null,
            current_step = null, provider_refs = public.zella_erase_redact_json(provider_refs, v_names, v_common),
-           status = case when status = 'running' then 'cancelled' else status end,
-           error_category = case when status = 'running' then 'customer_erased' else error_category end,
+           status = case when status in ('running', 'failed') then 'cancelled' else status end,
+           error_category = case when status in ('running', 'failed') then 'customer_erased' else error_category end,
+           needs_manual = case when status in ('running', 'failed') then false else needs_manual end,
            finished_at = case when status = 'running' then now() else finished_at end
      where event_id = any (v_events) and business_id = p_business_id;
     update public.meta_events m set payload = public.zella_erase_redact_json(m.payload, v_names, v_common), last_error = null,
@@ -294,11 +321,21 @@ $o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_reco
        and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
+    -- No event of the customer is ever run again, whatever its redacted steps say (the retries read the steps'
+    -- statuses, which are '[removed]' now): an event that failed is rejected too, each marked customer_erased; its
+    -- failed runs are ended as its running ones are; its open dead letters are dismissed (first, in the order the dead
+    -- letter retry locks) and their reason, a copy of the event's error, goes. So zella_retry_event (only a failed
+    -- event), zella_admin_run_retry (only a failed run) and zella_retry_dead_letter (only an open one) all refuse it
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
      where e.business_id = p_business_id
        and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all));
+    update public.automation_dead_letters d set reason = '[removed]',
+           status = case when d.status = 'open' then 'dismissed' else d.status end,
+           resolved_at = case when d.status = 'open' then now() else d.resolved_at end
+     where d.business_id = p_business_id and (d.event_id = any (v_events) or (d.source_table = 'automation_events' and d.source_id = any (v_events)));
     update public.automation_events set payload = public.zella_erase_redact_json(payload, v_names, v_common), error_message = null,
-           status = case when status in ('received', 'processing') then 'rejected' else status end
+           error_category = case when status in ('received', 'processing', 'failed') then 'customer_erased' else error_category end,
+           status = case when status in ('received', 'processing', 'failed') then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
     -- a run still going is ended here, under this row lock (D-232): zella_finish_execution acts only on a running run,
     -- so a late finish waits for the erasure, is then ignored (false) and writes nothing back; a cancelled run is never retried
@@ -306,8 +343,9 @@ $o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_reco
     -- cleared and the references redacted (same shape and keys, so which provider was called stays known)
     update public.workflow_executions set steps = public.zella_erase_redact_json(steps, v_names, v_common), error_message = null,
            current_step = null, provider_refs = public.zella_erase_redact_json(provider_refs, v_names, v_common),
-           status = case when status = 'running' then 'cancelled' else status end,
-           error_category = case when status = 'running' then 'customer_erased' else error_category end,
+           status = case when status in ('running', 'failed') then 'cancelled' else status end,
+           error_category = case when status in ('running', 'failed') then 'customer_erased' else error_category end,
+           needs_manual = case when status in ('running', 'failed') then false else needs_manual end,
            finished_at = case when status = 'running' then now() else finished_at end
      where event_id = any (v_events) and business_id = p_business_id;
     update public.meta_events m set payload = public.zella_erase_redact_json(m.payload, v_names, v_common), last_error = null,
@@ -325,12 +363,16 @@ $o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_reco
   -- the customer's own rows
 $o$, $n$  -- the customer's own rows
 $n$);
-    if md5(d) <> jsonb_build_object('110436fba1ef2e3e638cb45dedd801d5', 'f5575f4fa9f8b20cbc0442d0d0318687') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('c163796f071d51cfebe9b034f095f7ed', 'f5575f4fa9f8b20cbc0442d0d0318687') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('110436fba1ef2e3e638cb45dedd801d5', 'f5575f4fa9f8b20cbc0442d0d0318687') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('c163796f071d51cfebe9b034f095f7ed', 'f5575f4fa9f8b20cbc0442d0d0318687') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 set local client_min_messages = warning;
+-- the trigger that keeps an event the erasure ended as it is, and its function. Events ended in between stay ended
+-- (rejected, customer_erased, their failed runs cancelled, their dead letters dismissed)
+drop trigger if exists zella_erased_event_final on public.automation_events;
+drop function if exists public.zella_erased_event_final();
 drop function if exists public.zella_erase_redact_json(jsonb, text[], text[]), public.zella_erase_redact_json(jsonb, boolean, boolean, text[], text[]),
   public.zella_erase_key_is_name(text, text[], text[]), public.zella_erase_name_words(text);
 commit;

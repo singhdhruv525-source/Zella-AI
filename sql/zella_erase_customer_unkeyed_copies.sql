@@ -17,6 +17,16 @@
 --     references are whatever the workflow wrote, as the steps are; review of 25 Dec 2026); a run still going is ended (status cancelled, error_category
 --     customer_erased) under its row lock, so a late zella_finish_execution waits, then finds it no longer running and
 --     is ignored (false): nothing is written back (D-232; tests/erase_customer_unkeyed_copies/race.sh).
+--     No event of the customer is ever run again (review of 25 Dec 2026): with the steps redacted, the retries' check
+--     "a step already succeeded" counted none, so a failed event whose run had already sent a text could be sent back.
+--     An event that failed is rejected too, each rejected one marked customer_erased; its failed runs are ended as its
+--     running ones are (cancelled, customer_erased, needs_manual off); its automation_dead_letters lose their reason (a
+--     copy of the event's error) and the open ones are dismissed. So each way back refuses it by its own first check:
+--     zella_retry_event (only a failed event), zella_admin_run_retry (only a failed run), zella_retry_dead_letter (only
+--     an open one); zella_claim_events never takes a rejected event (tests/erase_customer_unkeyed_copies/retry.sql).
+--     And such an event stays as it is: new trigger zella_erased_event_final (before update on automation_events, only
+--     for an event that is rejected and customer_erased) refuses a change of its status with NOT_RETRYABLE, so a retry
+--     that read the event before the erasure and waited for its lock is refused too (race.sh, retry during).
 --   - meta_events (by the customer's Meta sender id, read from meta_contacts before #686's erasure replaces it):
 --     payload redacted; a pending one is ignored.
 --   - usage_processing_issues (by call_id): detail redacted, last_error cleared.
@@ -32,9 +42,10 @@
 --     A name that is also a word of our own table or column names (Price, Page) goes only when the key does not start with
 --     a small letter, as our own keys do: "Price" goes, "price" and "price_note" stay. "zeldas" is not Zelda.
 -- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 2's version f5575f4fa9f8b20cbc0442d0d0318687
--- (-> 110436fba1ef2e3e638cb45dedd801d5) or this file's; each of the four new functions absent or this file's: zella_erase_redact_json
+-- (-> c163796f071d51cfebe9b034f095f7ed) or this file's; each of the four new functions absent or this file's: zella_erase_redact_json
 -- (jsonb,text[],text[]) 7a7e7efc28dda49c2f20de1bf10bbf70 and (jsonb,boolean,boolean,text[],text[]) 2d0876fe91b0ee190ee0c9529fa74105,
--- zella_erase_name_words c990eefc633d811fa435c2b36749bf33, zella_erase_key_is_name 0f8262f27cba5629a1f96d84f8cce922.
+-- zella_erase_name_words c990eefc633d811fa435c2b36749bf33, zella_erase_key_is_name 0f8262f27cba5629a1f96d84f8cce922;
+-- the trigger function zella_erased_event_final absent or this file's (bc2863bd3b701c8e495c0a1b21342cae).
 -- Otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_export_copies.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
@@ -167,12 +178,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('f5575f4fa9f8b20cbc0442d0d0318687', '110436fba1ef2e3e638cb45dedd801d5') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('f5575f4fa9f8b20cbc0442d0d0318687', '110436fba1ef2e3e638cb45dedd801d5')) k where k.value = v)) then
+  if not (jsonb_build_object('f5575f4fa9f8b20cbc0442d0d0318687', 'c163796f071d51cfebe9b034f095f7ed') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('f5575f4fa9f8b20cbc0442d0d0318687', 'c163796f071d51cfebe9b034f095f7ed')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('f5575f4fa9f8b20cbc0442d0d0318687', '110436fba1ef2e3e638cb45dedd801d5') ? v then
+  if jsonb_build_object('f5575f4fa9f8b20cbc0442d0d0318687', 'c163796f071d51cfebe9b034f095f7ed') ? v then
     if (length(d) - length(replace(d, $o$  -- the customer's own rows
 $o$, ''))) / length($o$  -- the customer's own rows
 $o$) <> 1 then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) block not found once'; end if;
@@ -242,11 +253,21 @@ $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done fir
        and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed (received or processing) is rejected
+    -- No event of the customer is ever run again, whatever its redacted steps say (the retries read the steps'
+    -- statuses, which are '[removed]' now): an event that failed is rejected too, each marked customer_erased; its
+    -- failed runs are ended as its running ones are; its open dead letters are dismissed (first, in the order the dead
+    -- letter retry locks) and their reason, a copy of the event's error, goes. So zella_retry_event (only a failed
+    -- event), zella_admin_run_retry (only a failed run) and zella_retry_dead_letter (only an open one) all refuse it
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
      where e.business_id = p_business_id
        and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "string")') t where t #>> '{}' = any (v_all));
+    update public.automation_dead_letters d set reason = '[removed]',
+           status = case when d.status = 'open' then 'dismissed' else d.status end,
+           resolved_at = case when d.status = 'open' then now() else d.resolved_at end
+     where d.business_id = p_business_id and (d.event_id = any (v_events) or (d.source_table = 'automation_events' and d.source_id = any (v_events)));
     update public.automation_events set payload = public.zella_erase_redact_json(payload, v_names, v_common), error_message = null,
-           status = case when status in ('received', 'processing') then 'rejected' else status end
+           error_category = case when status in ('received', 'processing', 'failed') then 'customer_erased' else error_category end,
+           status = case when status in ('received', 'processing', 'failed') then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
     -- a run still going is ended here, under this row lock (D-232): zella_finish_execution acts only on a running run,
     -- so a late finish waits for the erasure, is then ignored (false) and writes nothing back; a cancelled run is never retried
@@ -254,8 +275,9 @@ $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done fir
     -- cleared and the references redacted (same shape and keys, so which provider was called stays known)
     update public.workflow_executions set steps = public.zella_erase_redact_json(steps, v_names, v_common), error_message = null,
            current_step = null, provider_refs = public.zella_erase_redact_json(provider_refs, v_names, v_common),
-           status = case when status = 'running' then 'cancelled' else status end,
-           error_category = case when status = 'running' then 'customer_erased' else error_category end,
+           status = case when status in ('running', 'failed') then 'cancelled' else status end,
+           error_category = case when status in ('running', 'failed') then 'customer_erased' else error_category end,
+           needs_manual = case when status in ('running', 'failed') then false else needs_manual end,
            finished_at = case when status = 'running' then now() else finished_at end
      where event_id = any (v_events) and business_id = p_business_id;
     update public.meta_events m set payload = public.zella_erase_redact_json(m.payload, v_names, v_common), last_error = null,
@@ -272,9 +294,37 @@ $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done fir
 
   -- the customer's own rows
 $n$);
-    if md5(d) <> jsonb_build_object('f5575f4fa9f8b20cbc0442d0d0318687', '110436fba1ef2e3e638cb45dedd801d5') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('f5575f4fa9f8b20cbc0442d0d0318687', 'c163796f071d51cfebe9b034f095f7ed') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('f5575f4fa9f8b20cbc0442d0d0318687', '110436fba1ef2e3e638cb45dedd801d5') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('f5575f4fa9f8b20cbc0442d0d0318687', 'c163796f071d51cfebe9b034f095f7ed') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
+-- An event the erasure ended stays ended (review of 25 Dec 2026): a retry that read the event before the erasure and
+-- then waited for its row lock would otherwise put the rejected event back (zella_admin_run_retry also takes a
+-- rejected event). The function: absent or exactly this file's version
+do $$ begin
+  if to_regprocedure('public.zella_erased_event_final()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erased_event_final()'))) <> 'bc2863bd3b701c8e495c0a1b21342cae' then
+    raise exception 'VERSION_MISMATCH: public.zella_erased_event_final() exists with another definition';
+  end if;
+end $$;
+create or replace function public.zella_erased_event_final()
+ returns trigger
+ language plpgsql
+ set search_path to ''
+as $function$
+-- D-139 follow up 3, D-232: an event the customer erasure ended (rejected, customer_erased) never changes its status
+-- again, whoever asks: an admin's retry, a dead letter retry, a worker. A BEFORE UPDATE trigger runs after the row
+-- lock, so a retry that waited for the erasure is refused here, in words the admin page shows as they are. The
+-- trigger fires only for such an event (its WHEN), so no other event pays for it.
+begin
+  raise exception 'NOT_RETRYABLE: This event is about a customer who was erased, so it is never run again.';
+end
+$function$;
+revoke all on function public.zella_erased_event_final() from public, anon, authenticated, service_role;
+drop trigger if exists zella_erased_event_final on public.automation_events;
+create trigger zella_erased_event_final before update on public.automation_events
+  for each row when (old.status = 'rejected' and old.error_category = 'customer_erased'
+                     and (new.status is distinct from old.status or new.error_category is distinct from old.error_category))
+  execute function public.zella_erased_event_final();
 commit;
