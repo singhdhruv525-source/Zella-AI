@@ -38,9 +38,10 @@ const ALERTS = [
 // every table answers with its rows whatever is asked of it; each read is recorded with the columns it asked for
 function fake(rows: Record<string, unknown[]>) {
   const reads: { table: string; select?: string }[] = [];
+  const rpcs: string[] = [];   // every database function asked for; each answers as one that is not there
   const client = {
     auth: { admin: { getUserById: (id: string) => Promise.resolve({ data: { user: { id, email: `${id}@people.test`, factors: [] } }, error: null }) } },
-    rpc: () => Promise.resolve({ data: null, error: { code: "PGRST202", message: "missing" } }),
+    rpc: (name: string) => { rpcs.push(name); return Promise.resolve({ data: null, error: { code: "PGRST202", message: "missing" } }); },
     from(table: string) {
       const read = { table, select: undefined as string | undefined };
       reads.push(read);
@@ -57,7 +58,7 @@ function fake(rows: Record<string, unknown[]>) {
       return chain;
     },
   };
-  return { client: client as unknown as SupabaseClient, reads };
+  return { client: client as unknown as SupabaseClient, reads, rpcs };
 }
 
 // One admin, one set of permissions at a time. The role is a restricted one whose permissions are made up for the check, read as index.ts reads them.
@@ -170,6 +171,33 @@ Deno.test("alerts_list: the detail of an alert that may hold a ticket's words on
   const e = await settingsHandlers(fake({ platform_alerts: ALERTS }).client, {}, { userId: "me", role: "zella_owner", platformOwner: true, aal: "aal2", mfa: true, ticketWords: () => Promise.resolve(true) },
     { ...kit, ticketAlertFor: undefined } as never).handlers.alerts_list().catch((x) => x);
   assert(e instanceof Error && /ticketAlertFor/.test(e.message));
+});
+
+// The landing order is this function, then the web app, then sql/zella_ticket_subjects.sql. So it must be right against the database as it is before
+// that file: no zella_alert_ticket_words, no zella_admin_alerts_left_out, the old trigger still writing the subject, and no alert marked as holding no words.
+Deno.test("before sql/zella_ticket_subjects.sql: no read calls a function of that file, and an alert the old trigger writes today is one that may hold words", async () => {
+  const NEW = ["zella_alert_ticket_words", "zella_admin_alerts_left_out"];
+  const today = [   // as the trigger in production writes them: the subject in the detail, only the ticket's id in meta
+    { id: "n1", kind: "support_urgent_ticket", severity: "urgent", business_id: BIZ, title: "Urgent support request", detail: "Maple Test Salon: Freezer broke QUOKKA7", meta: { ticket_id: "t9" }, status: "open", occurrences: 1 },
+    { id: "n2", kind: "provider_down", severity: "urgent", business_id: null, title: "Telnyx is not responding", detail: "Two checks in a row failed", meta: {}, status: "open", occurrences: 1 },
+  ];
+  for (const words of [false, true]) {
+    const db = fake({ platform_alerts: today, audit_logs: AUDIT, businesses: [{ id: BIZ, name: "Maple Test Salon" }], platform_admins: [], industries: [{ id: "ind", name: "Salon" }] });
+    // deno-lint-ignore no-explicit-any
+    const alerts: any = await settingsHandlers(db.client, {}, { userId: "me", role: "support_admin", platformOwner: false, aal: "aal2", mfa: true, ticketWords: () => Promise.resolve(words) }, kit as never).handlers.alerts_list();
+    assertEquals(db.rpcs, [], "alerts_list calls no database function at all");
+    assertEquals(alerts.rows.map((a: { detail: string }) => a.detail), [words ? today[0].detail : TICKET_WORDS_HIDDEN, today[1].detail]);
+    assertEquals(WORDS.test(text(alerts)), words);
+    await auditLogList(db.client, {}, "support_admin", words);
+    await accessHandlers(db.client, {}, "me", kit, "super_admin", null, () => Promise.resolve(words)).handlers.audit_export();
+    assertEquals(db.rpcs, [], "nor do the audit log and its export");
+    await businessDetail(db.client, BIZ, new Set(words ? ["businesses.view", "audit.view", "support.manage"] : ["businesses.view", "audit.view"]), deps);
+    assertEquals(db.rpcs.filter((n) => NEW.includes(n)), [], "a business's page calls its own functions, none of that file's");
+  }
+  for (const f of ["index.ts", "access.ts", "detail.ts", "settings.ts", "ticket_words.ts"]) {
+    const src = await Deno.readTextFile(new URL(`./${f}`, import.meta.url));
+    for (const n of NEW) assertFalse(new RegExp(`rpc\\(\\s*["']${n}["']`).test(src), `${f} must not call ${n}`);
+  }
 });
 
 Deno.test("which audit rows and which alerts are about a ticket", () => {

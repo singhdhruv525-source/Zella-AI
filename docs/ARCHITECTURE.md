@@ -5806,8 +5806,11 @@ every place those words are copied to asks for the same permission, and says so 
 | A platform alert of kind `support_urgent_ticket`, `support_cancellation_request` or `support_plan_change_request` | the bell (it reads `platform_alerts` itself), `alerts_list`, the alert email | since `sql/zella_ticket_subjects.sql` the trigger writes the business and the ticket's reference and marks the alert `meta.words = 'none'`, for every admin. An alert from before it (`zella_alert_ticket_words(kind, meta)` is true) is not rewritten: the policy `zella_ticket_alert_words` keeps it from a direct read, `zella_admin_alerts_left_out()` gives the bell the number kept back, `alerts_list` replaces its detail, and `zella_claim_admin_alert_email` hands its detail to no email |
 | The business page's ticket list, Operations' integration requests | `business_detail`, `zella_admin_integration_asks` | `claude/crm-integrations`: `ticketSubjectsShown`, `requests_hidden` |
 
-The screens say "You need Support access to see what a ticket says." (`web/src/copy/ticketWords.js`). `zella_admin_call_detail` reads a
-callback's reason through `zella_hide_phone_numbers` like its outcome (D-292; the reason is one of nine fixed words, so no answer changes).
+The screens say "You need Support access to see what a ticket says." (`web/src/copy/ticketWords.js`). The parts land in the order edge
+function, web app, SQL file: the policy keeps alerts from the bell, and only the new bell says how many, so it is there first and takes
+the missing function as nothing left out; it says "All systems calm" only once that count has come and is zero (`bellPanelLeftOut`, `NN-11`).
+`zella_admin_call_detail` sends a callback's reason as stored beside an outcome that goes through `zella_hide_phone_numbers` (D-292): the
+reason is one of nine fixed words (`callbacks_reason_check`), and `tests/ticket_subjects/run.sh` fails if that check is ever loosened.
 
 Owner decisions of 16 Nov 2026 on platform admin pages (§23.1a):
 - **Growth (REQ-ADM-18): later**, not before launch.

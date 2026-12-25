@@ -3,7 +3,7 @@ import { Icon } from "./BusinessUI";
 import { supabase } from "./supabase";
 import { formatRelative } from "./lib/format.js";
 import { chime, deviceAlerts, desktopAlert, tabCount, unlockAlerts } from "./liveAlerts";
-import { alertTotal, bellCount, bellPanelState, bellRetry, countBadge } from "./admin/honestNumbers.js";
+import { alertTotal, bellCount, bellLeftOut, bellPanelLeftOut, bellPanelState, bellRetry, countBadge } from "./admin/honestNumbers.js";
 import { Popup } from "./ui/Popup";
 import { Alert, Done, Tag, Timeline, TimelineItem } from "./ui/PopupParts";
 import { TICKET_WORDS_NEED_SUPPORT, alertsLeftOutText } from "./copy/ticketWords.js";
@@ -34,8 +34,8 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const seen = useRef(null);
   const bell = useRef(null);
   // open alerts the database keeps from this admin: one from before sql/zella_ticket_subjects.sql may hold what a support ticket says, which needs Support
-  // access. The bell says how many, so an empty list is never read as "all calm" over one
-  const [leftOut, setLeftOut] = useState(0);
+  // access. The bell says how many, so an empty list is never read as "all calm" over one. Kept with the refresh it belongs to, like the counts
+  const [leftOut, setLeftOut] = useState(null);
 
   async function load() {
     const gen = ++refresh.current;
@@ -57,9 +57,9 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
     seen.current = new Set(list.map((a) => a.id));
     setListGen(gen);
     setRows(list);   // the list shows now; the counts follow and never hold it back
-    // a database without the function yet, or a read that failed: nothing is said, and the bell works as before
+    // a database without the function yet, or a read that failed: none left out, said quietly (bellLeftOut), and the bell works as before
     Promise.resolve(supabase.rpc("zella_admin_alerts_left_out")).then((r) => r, (err) => ({ error: err })).then((r) => {
-      if (gen === refresh.current) setLeftOut(!r.error && Number.isInteger(r.data) && r.data > 0 ? r.data : 0);
+      if (gen === refresh.current) setLeftOut({ gen, n: bellLeftOut(r) });
     });
     // the true counts, from count queries (row security applies as for the list), never the length of the 40 rows
     const count = (q) => q.then((r) => r, (err) => ({ error: err }));
@@ -98,6 +98,9 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
     retries.current = next.tries;
     if (next.reload) load();
   }, [panel, counts]);
+  // the count of the refresh that read this list; null while it is on its way, and "calm" waits for it
+  const kept = leftOut && leftOut.gen === listGen ? leftOut.n : null;
+  const view = bellPanelLeftOut(panel, kept);
   const full = list.length >= LIST_LIMIT;   // a full list may not be every open alert
   const loudTotal = alertTotal(counts?.loud, list.filter((a) => a.severity !== "info").length, full);
   const loud = loudTotal.value;
@@ -125,16 +128,16 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
           </>}>
           {error && <Alert tone="d" title="Not acknowledged">{error}</Alert>}
           {loadFailed && <Alert tone="d" title="Couldn't load">Alerts couldn&apos;t be loaded, so this list may be out of date. <button type="button" className="zp-link" onClick={load}>Try again</button></Alert>}
-          {leftOut > 0 && <div className="zp-box" role="status"><span className="zp-muted">{alertsLeftOutText(leftOut)} {TICKET_WORDS_NEED_SUPPORT}</span></div>}
-          {panel === "loading" ? (
+          {kept > 0 && <div className="zp-box" role="status"><span className="zp-muted">{alertsLeftOutText(kept)} {TICKET_WORDS_NEED_SUPPORT}</span></div>}
+          {view === "loading" ? (
             <div className="zp-box" role="status"><Tag>Loading</Tag><span className="zp-muted">Loading alerts…</span></div>
-          ) : panel === "failed" ? null : panel === "calm" ? (leftOut > 0 ? null : (
+          ) : view === "failed" || view === "left_out" ? null : view === "calm" ? (
             <Done title="All systems calm."><p className="zp-muted">Nothing needs you right now.</p></Done>
-          )) : panel === "updating" ? (
+          ) : view === "updating" ? (
             <div className="zp-box" role="status"><span className="zp-muted">New alerts are coming in. Updating the list…</span></div>
-          ) : panel === "checking" ? (
+          ) : view === "checking" ? (
             <div className="zp-box" role="status"><span className="zp-muted">Checking for alerts…</span></div>
-          ) : panel === "uncounted" ? (
+          ) : view === "uncounted" ? (
             <Alert tone="w" title="Not counted">No alerts in the list, but they couldn&apos;t be counted, so a new one may not show yet. <button type="button" className="zp-link" onClick={load}>Try again</button></Alert>
           ) : (
             <Timeline label="Open alerts">

@@ -39,7 +39,7 @@ Two more reads of the same family are fixed on `claude/crm-integrations` (`zella
 | --- | --- | --- |
 | `alerts_list` (the Providers page reads it; it shows only alerts named after a provider, so the subject was in the answer, not on a screen) | Yes, to `businesses.view` | Yes: new alerts hold no subject; old ones are masked by the function |
 | The bell, and the desktop notification it raises | Yes, to every active admin | Yes: new alerts hold no subject; old ones are kept back by the policy, and the bell says how many |
-| The alert email (n8n "Zella Voice - Admin Alerts", through Resend) | Only if `email_live` was on; per the 20 Dec 2026 read it was not | Yes for new alerts and for old ones not yet sent. A digest frozen earlier and sent again (`admin_alert_email_sends`) goes as it was; only server code reads that table |
+| The alert email (n8n "Zella Voice - Admin Alerts", through Resend) | Only if `email_live` was on; per the 20 Dec 2026 read it was not | Yes for new alerts and for old ones not yet sent. A digest frozen earlier and sent again (`admin_alert_email_sends`) goes as it was; only server code reads that table, and the deploy steps count such digests before email goes live |
 | `zella_claim_platform_alerts` (the whole row, with the admins' addresses) | No: server only, and no workflow calls it | Not changed |
 | The admin phone's count, Monitoring's counts, the weekly report | No: counts only | Nothing to stop |
 | A business's page and the Businesses list (alert kind, title, severity) | No: no detail is read | Nothing to stop |
@@ -47,9 +47,22 @@ Two more reads of the same family are fixed on `claude/crm-integrations` (`zella
 | The audit record of acknowledging or resolving an alert | No: title and note, not the detail | Nothing to stop |
 | Texts | No: no alert is sent as a text | Nothing to stop |
 
-**Checked and not a leak.** `zella_admin_call_detail` returned a callback's reason without `zella_hide_phone_numbers`. The reason is one of
-nine fixed words (`callbacks_reason_check`, in the schema since the baseline), so no number could be in it. The file passes it through the
-same function as the outcome all the same (D-292), which changes no answer today.
+**Checked and not a leak.** `zella_admin_call_detail` returns a callback's reason without `zella_hide_phone_numbers`. The reason is one of
+nine fixed words (`callbacks_reason_check`, in the schema since the baseline), so no number can be in it. The function is left alone:
+replacing a live function would change no answer. `tests/ticket_subjects/run.sh` fails instead if that check is ever loosened or dropped
+(its allowed values are exactly the nine words, and a reason with a phone number in it is refused), and says the reason then has to go
+through `zella_hide_phone_numbers` in the same change.
+
+**The landing order: edge function, web app, SQL file** (`docs/admin/deploy-steps/202612261400-ticket-subjects.md`). The SQL file's policy
+keeps an old alert from the bell, and only the new web app's bell says so. An older bell would say "All systems calm" over an alert it
+may not list, which is not true even for a short while (`NN-11`). So the new bell is there first: against today's database it finds no
+`zella_admin_alerts_left_out`, takes that as nothing left out and shows no error, which is right because nothing is kept from anybody
+yet. It also waits for that count before it says calm. The price of this order: until the SQL file lands the trigger still writes subjects
+and the bell still shows them to every admin, as today, so the SQL file follows soon.
+
+**Alert emails frozen earlier.** A digest put together before the SQL file and never answered by the provider is sent again as it was. The
+deploy steps hold a read only count of such digests that carry an old support alert's detail, to run before `email_live` is switched on:
+0 needs nothing more, anything else is the owner's decision. The suite runs that same select (0 on the copy, 1 after one is added).
 
 **What else was read (nothing found).** Every database function that names `support_tickets` (10) or reads `audit_logs` (41), every edge
 function read of `support_tickets`, `support_ticket_messages`, `support_ticket_notes`, `audit_logs` and `platform_alerts`, the views, and the
@@ -63,6 +76,7 @@ sensitive data). The ticket itself holds the subject, and the record names the t
 `ticket_create` would write `subject_length` instead. Not done here for two reasons: `sql/zella_integrations_page.sql` (pending on
 `claude/crm-integrations`) is built on `zella_business_request` by its md5 and would refuse to apply after such a change, so it belongs after
 that file; and it is a change to what is recorded, which is the owner's call. Rows written before would stay as they are, masked on reading.
+It goes to the owner as its own later change (lead, 25 Dec 2026); nothing of it is built.
 
 **Lesson.** A permission on a screen protects that screen only. Words copied into another table (an audit record, an alert, an email) carry
 the same rule with them, and each read of that table has to ask for it. When a function writes somebody's words anywhere but their own row,

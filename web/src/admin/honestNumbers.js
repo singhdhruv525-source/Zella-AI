@@ -63,6 +63,21 @@ export function bellPanelState({ loaded, loadFailed, shown, counts }) {
   return "uncounted";
 }
 
+// How many open alerts the database keeps from this admin, from what zella_admin_alerts_left_out answered (sql/zella_ticket_subjects.sql: an alert from
+// before it may hold what a support ticket says, which needs Support access). A database without the function yet, a refusal, a read that failed or anything
+// but a whole number above zero is none: said quietly, never as an error, because without the function no alert is kept from anybody.
+export function bellLeftOut(result) {
+  return result && !result.error && Number.isInteger(result.data) && result.data > 0 ? result.data : 0;
+}
+
+// The panel once that count is known. "calm" is said only when this refresh's answer has come and nothing is left out: while it is on its way (null) the
+// bell is still "checking", and with an alert left out it is "left_out" (the bell then says how many and why), never "All systems calm".
+export function bellPanelLeftOut(panel, leftOut) {
+  if (panel !== "calm") return panel;
+  if (leftOut === null || leftOut === undefined) return "checking";
+  return leftOut > 0 ? "left_out" : "calm";
+}
+
 // The bell's re-reads after "updating": at most `max` in a row. Only a load that agrees (the list, or calm) resets the
 // count, and the 30 second refresh does too (AdminAlertsBell). "checking", which every re-read passes through while its
 // counts are on their way, keeps the count, as do "uncounted", "loading" and "failed".

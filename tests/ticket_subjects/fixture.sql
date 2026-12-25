@@ -18,8 +18,7 @@ insert into public.platform_admins (user_id, role, is_active) values ((:'Z' || '
   ((:'Z' || '23')::uuid, 'super_admin', true), ((:'Z' || '24')::uuid, 'support_admin', false);
 delete from public.platform_role_permissions where role = 'support_admin';
 
--- a call with two callbacks: one as the database allows them (a fixed word), one whose reason holds a number, which only a database whose list of reasons was
--- opened could hold (run.sh drops that check in this throwaway copy to show the function hides it)
+-- a call with a callback as the database allows them: a fixed word as its reason, and an outcome somebody typed
 insert into public.calls (id, business_id, direction, status, from_number, to_number, created_at) values ((:'Z' || 'c1')::uuid, :'A', 'inbound', 'completed', '+15555550141', '+15555550100', now() - interval '1 hour');
 insert into public.callbacks (id, business_id, call_id, reason, status, outcome, created_at) values
   ((:'Z' || 'd1')::uuid, :'A', (:'Z' || 'c1')::uuid, 'missed_call', 'new', 'Left a message, call 555-010-4477 back', now() - interval '50 minutes');

@@ -1,11 +1,8 @@
--- Zella Voice: what a support ticket says reaches only an admin with Support access (support.manage), and a callback's reason is read like its outcome (D-292).
+-- Zella Voice: what a support ticket says reaches only an admin with Support access (support.manage).
 -- Audit of 25 Dec 2026 (TEN-6, SUP-1). A ticket's subject is the business's own words; Support shows a ticket only with support.manage.
--- WHY, the database's part:
---   1. zella_support_ticket_alert_trg wrote "<business>: <the first 160 characters of the subject>" into the platform alert of an urgent, a cancellation or a plan change
---      request. An alert's detail is read by every Zella Voice admin (the bell reads platform_alerts itself; the policy asks only for an admin role), is listed with
---      businesses.view (alerts_list) and is put into the alert email to the active admins (zella_claim_admin_alert_email).
---   2. zella_admin_call_detail sent a callback's reason as stored, beside an outcome that goes through zella_hide_phone_numbers. The reason is one of nine fixed words
---      today (callbacks_reason_check), so no number was in it: this keeps it so if that list is ever opened.
+-- WHY, the database's part: zella_support_ticket_alert_trg wrote "<business>: <the first 160 characters of the subject>" into the platform alert of an urgent, a
+--   cancellation or a plan change request. An alert's detail is read by every Zella Voice admin (the bell reads platform_alerts itself; the policy asks only for an admin
+--   role), is listed with businesses.view (alerts_list) and is put into the alert email to the active admins (zella_claim_admin_alert_email).
 -- WHAT:
 --   zella_support_ticket_alert_trg()        replaced: the alert says the business and the ticket's reference ("ZV" and 8 characters, as the business's emails write it), never
 --                                           the subject, and marks itself meta.words = 'none'. The kind, title, severity, dedupe key and meta.ticket_id are as before.
@@ -16,15 +13,17 @@
 --   zella_admin_alerts_left_out()           new: how many open alerts that policy keeps from the signed in admin (0 with support.manage), so the bell can say so instead of
 --                                           "all calm". A number only.
 --   zella_claim_admin_alert_email(integer)  one edit: the detail of such an alert is not handed to the email. Who gets the email, the order and the claims are as before.
---   zella_admin_call_detail(uuid, boolean)  one edit: callbacks[].reason through zella_hide_phone_numbers.
 -- WHAT IS THERE: no row is changed or deleted. An alert written before this file keeps its detail in the table; it is hidden on reading.
--- NOT HERE, on purpose: zella_business_request still writes the subject into the audit record (audit_logs.new_data.subject). No audit row is rewritten; the subject is
+-- NOT HERE, on purpose: zella_admin_call_detail sends a callback's reason as stored, beside an outcome that goes through zella_hide_phone_numbers (D-292). The reason is one
+--   of nine fixed words (callbacks_reason_check), so no number can be in it, and replacing a live function would change no answer: tests/ticket_subjects/run.sh fails
+--   instead if that check is ever loosened or dropped. And zella_business_request still writes the subject into the audit record (audit_logs.new_data.subject). No audit row is rewritten; the subject is
 --   left out on reading in owner-provision-business, and row security lets no admin read audit_logs directly. Whether a new row should hold the subject at all is the
 --   owner's to decide (docs/memory.d/2026-12-25-ticket-subjects.md); that function is also what sql/zella_integrations_page.sql (pending) is built on, by its md5.
 -- VERSION GUARD (DB-3): each replaced function is production's version (md5 of pg_get_functiondef, kept in zella_function_archive) or this file's; each new one is absent or
 --   this file's; each edit matches exactly once. Otherwise VERSION_MISMATCH and nothing changes. No other pending file replaces these functions (checked 25 Dec 2026).
 -- Safe to run twice (DB-2). TESTS: tests/ticket_subjects/run.sh (isolated Postgres only). ROLLBACK: sql/rollback/zella_ticket_subjects_rollback.sql (exact).
--- DEPLOY: with the owner's approval (NN-4), before owner-provision-business and the web app of the same change (docs/admin/deploy-steps/202612261400-ticket-subjects.md).
+-- DEPLOY: with the owner's approval (NN-4), LAST of the three parts: after owner-provision-business and the web app of the same change, and soon after them
+--   (docs/admin/deploy-steps/202612261400-ticket-subjects.md). The bell of that web app says how many alerts this file's policy keeps back; an older one would say "all calm".
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -38,8 +37,7 @@ set local client_min_messages = warning;
 -- replaced (sig, production's md5, this file's md5) and new (sig, this file's md5)
 create or replace function pg_temp.zts_replaced() returns table (sig text, old text, new text) language sql as $$ select * from (values
   ('public.zella_support_ticket_alert_trg()', '7c1e68b078a07f8f175eaf593ec52eb2', 'd514cb683156b026123b1a2e61cbd6df'),
-  ('public.zella_claim_admin_alert_email(integer)', '224ecd27748d6316b3902750ef74b8f6', '87e07a45f0e4b1fd806c62ca612c32db'),
-  ('public.zella_admin_call_detail(uuid,boolean)', '46b664673910a9f7a5af58ec6bd34b79', 'c3c58e29eac01c24169d0ae36c32f464')) x $$;
+  ('public.zella_claim_admin_alert_email(integer)', '224ecd27748d6316b3902750ef74b8f6', '87e07a45f0e4b1fd806c62ca612c32db')) x $$;
 create or replace function pg_temp.zts_new() returns table (sig text, new text) language sql as $$ select * from (values
   ('public.zella_alert_ticket_words(text,jsonb)', '6bc2edaf22a1bd97238e46abe6d9370f'),
   ('public.zella_admin_alerts_left_out()', 'e19060f981fa7d9e5573be7e76cde3cc')) x $$;
@@ -54,7 +52,7 @@ end $$;
 do $do$
 declare r record; v text; v_gone text;
 begin
-  select string_agg(x, ', ') into v_gone from unnest(array['public.zella_hide_phone_numbers(text)', 'public.zella_admin_can(text)', 'public.zella_admin_role()', 'public.zella_mfa_satisfied()',
+  select string_agg(x, ', ') into v_gone from unnest(array['public.zella_admin_can(text)', 'public.zella_admin_role()', 'public.zella_mfa_satisfied()',
     'public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)']) x where to_regprocedure(x) is null;
   if to_regclass('public.zella_function_archive') is null or v_gone is not null then raise exception 'VERSION_MISMATCH: zella_function_archive or % is missing', coalesce(v_gone, 'nothing else'); end if;
   select string_agg(x.c, ', ') into v_gone from (values ('kind'), ('meta'), ('detail'), ('status')) x(c)
@@ -110,7 +108,7 @@ begin
 end $$;
 
 ---------------------------------------------------------------------------------------------------------------------
--- 3. The two edits, each on production's version only (this file's version is left as it is).
+-- 3. The one edit, on production's version only (this file's version is left as it is).
 do $do$
 begin
   if md5(pg_get_functiondef(to_regprocedure('public.zella_claim_admin_alert_email(integer)'))) = (select old from pg_temp.zts_replaced() where sig = 'public.zella_claim_admin_alert_email(integer)') then
@@ -118,11 +116,6 @@ begin
     perform pg_temp.zts_edit('public.zella_claim_admin_alert_email(integer)',
       'returning a.id, a.kind, a.severity, a.title, a.detail, a.occurrences,',
       'returning a.id, a.kind, a.severity, a.title, case when public.zella_alert_ticket_words(a.kind, a.meta) then null else a.detail end as detail /* zella_ticket_subjects */, a.occurrences,');
-  end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_call_detail(uuid,boolean)'))) = (select old from pg_temp.zts_replaced() where sig = 'public.zella_admin_call_detail(uuid,boolean)') then
-    perform pg_temp.zts_edit('public.zella_admin_call_detail(uuid,boolean)',
-      '''status'', k.status, ''reason'', k.reason, ''due_at'', k.due_at,',
-      '''status'', k.status, ''reason'', public.zella_hide_phone_numbers(k.reason) /* D-292, zella_ticket_subjects */, ''due_at'', k.due_at,');
   end if;
 end $do$;
 

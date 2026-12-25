@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# sql/zella_ticket_subjects.sql (audit of 25 Dec 2026): what a support ticket says reaches only a Zella Voice admin with support.manage, and a callback's reason is read like its
-# outcome (D-292). On an ISOLATED copy of production now and the pending files before it (tests/lib/pending_cycle.sh), never production (QA-1). Made up people, businesses,
+# sql/zella_ticket_subjects.sql (audit of 25 Dec 2026): what a support ticket says reaches only a Zella Voice admin with support.manage. On an ISOLATED copy of production now and the pending files before it (tests/lib/pending_cycle.sh), never production (QA-1). Made up people, businesses,
 # tickets and alerts only (SEC-4: fixture.sql). BEFORE=1 runs the same checks without the file: they must fail (QA-3).
 # Checks: a new urgent, cancellation or plan change request's alert holds the business and the ticket's reference, never the subject; an alert from before the file is
 # untouched in the table and hidden on reading; one admin with one set of permissions at a time (businesses.view only, support.manage only, audit.view only, both views,
-# all three, none) reads the alerts, the count of what is left out and a call's detail, and every answer is searched for the seeded words; the alert email; who may call
-# what; the database functions that read the audit record or support tickets for an admin; twice, exact rollback, drift.
+# all three, none) reads the alerts and the count of what is left out, and every answer is searched for the seeded words; the alert email, and the count of digests
+# frozen with a ticket's words (the select of the deploy steps); who may call what; the database functions that read the audit record or support tickets for an admin;
+# a callback's reason stays one of nine fixed words; twice, exact rollback, drift.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; DB=${DB:-zticketsubj_$$}
 . "$REPO/tests/lib/pending_cycle.sh"; pcy_start zella_ticket_subjects; pcy_cycle
@@ -69,14 +69,34 @@ is "the alert from before the file is in it without its detail; every other aler
   "provider_down=Two checks in a row failed | queue_backlog=12 messages have waited more than 10 minutes | support_cancellation_request=Maple Test Salon. Ticket $(ref "$T2"), in Support. | support_plan_change_request=Maple Test Salon. Ticket $(ref "$T3"), in Support. | support_urgent_ticket=Maple Test Salon. Ticket $(ref "$T1"), in Support. | support_urgent_ticket=none"
 is "and its detail is still in the table" "$(q "select detail from public.platform_alerts where id = '${Z}f1'")" "Maple Test Salon: Old words BILBY5 before the change"
 
-echo "-- a call's detail: a callback's reason is read like its outcome"
-# the database allows nine fixed words as a reason (callbacks_reason_check), so no number can be in one today. This throwaway copy drops that check to hold one
-q "alter table public.callbacks drop constraint callbacks_reason_check; insert into public.callbacks (id, business_id, call_id, reason, status, outcome, created_at) values ('${Z}d2', '$A', '${Z}c1', 'Call back on 555-010-4477 please', 'new', null, now())" > /dev/null
+echo "-- digests frozen before the file (the count the deploy steps run before email goes live)"
+# the select is read from the deploy steps, so what the owner runs is what is tested here
+STEPS="$REPO/docs/admin/deploy-steps/202612261400-ticket-subjects.md"; FROZEN=$(sed -n '/^```sql frozen-digests$/,/^```$/p' "$STEPS" | sed '1d;$d')
+[ -n "$FROZEN" ] && ok "the deploy steps hold the select" || bad "no select between \`\`\`sql frozen-digests and \`\`\` in $STEPS"
+is "no digest is frozen with a ticket's words on the copy" "$(q "$FROZEN")" 0
+# three digests as zella_admin_alert_email_begin freezes them: one answered (its text is erased), one waiting that lists only other alerts, one waiting with the old alert's detail
+q "insert into public.admin_alert_email_sends (id, alert_ids, request, status, finished_at) values
+  ('${Z}71', array['${Z}f1']::uuid[], null, 'sent', now()),
+  ('${Z}72', array['${Z}f3', '$(new "$T1" id)']::uuid[], jsonb_build_object('to', jsonb_build_array('person22@tickets.test'), 'subject', '[Zella Voice] 2 alerts', 'text', 'Here is what needs your attention on Zella Voice:' || chr(10) || '- URGENT: Telnyx is not responding' || chr(10) || '  Two checks in a row failed' || chr(10) || '- URGENT: Urgent support request (Maple Test Salon)' || chr(10) || '  Maple Test Salon. Ticket $(ref "$T1"), in Support.'), 'sending', null)" > /dev/null
+is "a digest that was answered, and one waiting without a ticket's words, don't count" "$(q "$FROZEN")" 0
+q "insert into public.admin_alert_email_sends (id, alert_ids, request, status) values ('${Z}73', array['${Z}f3', '${Z}f1']::uuid[], jsonb_build_object('to', jsonb_build_array('person22@tickets.test'), 'subject', '[Zella Voice] 2 alerts (2 urgent)',
+  'text', 'Here is what needs your attention on Zella Voice:' || chr(10) || '- URGENT: Urgent support request (Maple Test Salon)' || chr(10) || '  Maple Test Salon: Old words BILBY5 before the change'), 'sending')" > /dev/null
+is "one waiting with an old alert's detail in its text counts" "$(q "$FROZEN")" 1
+q "delete from public.admin_alert_email_sends where id in ('${Z}71', '${Z}72', '${Z}73')" > /dev/null
+
+echo "-- a callback's reason: one of nine fixed words, so no number can be in it"
+# zella_admin_call_detail sends a callback's reason as stored, beside an outcome that goes through zella_hide_phone_numbers (D-292). That is right only while the
+# database allows nothing but these words as a reason; sql/zella_ticket_subjects.sql leaves the function alone for that reason. If this check is ever loosened or
+# dropped, these fail, and the reason has to go through zella_hide_phone_numbers in the same change
+is "callbacks_reason_check allows exactly the nine words" "$(q "select string_agg(m[1], ' ' order by m[1]) from regexp_matches((select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = 'public.callbacks'::regclass and c.conname = 'callbacks_reason_check' and c.contype = 'c' and c.convalidated), '''([^'']*)''::text', 'g') m")" \
+  "after_hours appointment_request booking_failed missed_call needs_human new_lead other requested transfer_failed"
+o=$(q "insert into public.callbacks (business_id, call_id, reason, status) values ('$A', '${Z}c1', 'Call back on 555-010-4477 please', 'new')")
+has "a reason with a phone number in it is refused" "$o" "callbacks_reason_check"
+o=$(q "update public.callbacks set reason = '555-010-4477' where id = '${Z}d1'"); has "also when a callback is changed" "$o" "callbacks_reason_check"
+is "and no callback holds one" "$(q "select count(*) from public.callbacks where reason !~ '^[a-z_]+\$'")" 0
 perms "businesses.view"; o=$(ask 21 "public.zella_admin_call_detail('${Z}c1', false)")
-is "the reason's number is hidden, a fixed word stays, the outcome as before" "$(jq -c '[.callbacks[] | [.reason, .outcome]]' <<< "$o" 2>&1)" '[["missed_call","Left a message, call [number hidden] back"],["Call back on [number hidden] please",null]]'
-is "no customer number anywhere in the answer" "$(grep -oE '4477|0141' <<< "$o" | sort -u | xargs)" ""
-perms "support.manage audit.view"; is "without businesses.view the call is not read at all" "$(ask 21 "public.zella_admin_call_detail('${Z}c1', false)")" "NOT_ALLOWED"
-q "delete from public.callbacks where id = '${Z}d2'; alter table public.callbacks add constraint callbacks_reason_check check (reason = any (array['missed_call', 'new_lead', 'requested', 'needs_human', 'transfer_failed', 'appointment_request', 'booking_failed', 'after_hours', 'other']))" > /dev/null
+is "a call's detail: the reason is its word, the outcome's number is hidden, no customer number in the answer" "$(jq -c '[.callbacks[] | [.reason, .outcome]]' <<< "$o" 2>&1) $(grep -oE '4477|0141' <<< "$o" | sort -u | xargs)" '[["missed_call","Left a message, call [number hidden] back"]] '
+is "the file leaves zella_admin_call_detail as production has it" "$(q "select md5(pg_get_functiondef('public.zella_admin_call_detail(uuid,boolean)'::regprocedure))")" "46b664673910a9f7a5af58ec6bd34b79"
 
 echo "-- what else reads the audit record or a ticket for an admin (every permission but support.manage)"
 perms "businesses.view businesses.manage businesses.lifecycle plans.manage billing.view billing.manage ai.configure telephony.manage integrations.manage comms.manage security.view security.manage calls.content audit.view analytics.view reports.view legal.manage platform.configure platform.on_call"
@@ -92,8 +112,8 @@ is "none of them answers with a word of a ticket" "$(words "$sweep")" ""
 [ "$real" -ge 9 ] && ok "and $real of them answered for real, not with a refusal" || bad "only $real of the functions answered: $(head -c 600 <<< "$sweep")"
 
 echo "-- grants, as before"
-is "who may call the three replaced functions is as before" "$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ' ') from unnest(array['public.zella_support_ticket_alert_trg()', 'public.zella_claim_admin_alert_email(integer)', 'public.zella_admin_call_detail(uuid,boolean)']) f, unnest(array['anon', 'authenticated', 'service_role']) r")" \
-  "false false false false false true false true true"
+is "who may call the two replaced functions is as before" "$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ' ') from unnest(array['public.zella_support_ticket_alert_trg()', 'public.zella_claim_admin_alert_email(integer)']) f, unnest(array['anon', 'authenticated', 'service_role']) r")" \
+  "false false false false false true"
 is "the two new ones: no one signed out" "$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ' ') from unnest(array['public.zella_alert_ticket_words(text,jsonb)', 'public.zella_admin_alerts_left_out()']) f, unnest(array['anon', 'authenticated', 'service_role']) r")" "false true true false true false"
-pcy_drift "create or replace function public.zella_admin_call_detail(p_call_id uuid, p_with_content boolean default false) returns jsonb language sql security definer set search_path = 'public' as \$\$ select '{}'::jsonb \$\$"
+pcy_drift "create or replace function public.zella_support_ticket_alert_trg() returns trigger language plpgsql security definer set search_path = '' as \$\$ begin return new; end \$\$"
 pcy_end

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { TICKET_WORDS_HIDDEN, TICKET_WORDS_NEED_SUPPORT, alertsLeftOutText, auditLinesFor, exportLeftOutText, ticketWordsHidden } from "../src/copy/ticketWords.js";
 import { activityLines } from "../src/business/sectionKit.js";
+import { bellLeftOut, bellPanelLeftOut, bellPanelState } from "../src/admin/honestNumbers.js";
 
 const read = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const fn = (p) => readFileSync(new URL(`../supabase/functions/owner-provision-business/${p}`, import.meta.url), "utf8");
@@ -67,10 +68,37 @@ test("a business's activity list reads its lines through the one helper", () => 
 test("the bell asks how many alerts it may not list, says so, and never says all calm over one", () => {
   const bell = read("AdminAlertsBell.jsx");
   assert.match(bell, /supabase\.rpc\("zella_admin_alerts_left_out"\)/);
-  // a database without the function (before sql/zella_ticket_subjects.sql) or a failed read: nothing is said, and the bell works as before
-  assert.match(bell, /setLeftOut\(!r\.error && Number\.isInteger\(r\.data\) && r\.data > 0 \? r\.data : 0\)/);
-  assert.match(bell, /leftOut > 0 && <div className="zp-box" role="status"><span className="zp-muted">\{alertsLeftOutText\(leftOut\)\} \{TICKET_WORDS_NEED_SUPPORT\}<\/span><\/div>/);
-  assert.match(bell, /panel === "calm" \? \(leftOut > 0 \? null : \(/, "no 'All systems calm' while an alert is left out");
+  assert.match(bell, /setLeftOut\(\{ gen, n: bellLeftOut\(r\) \}\)/, "what the database answered goes through the one helper, with the refresh it belongs to");
+  assert.match(bell, /const kept = leftOut && leftOut\.gen === listGen \? leftOut\.n : null;/, "only the count of the refresh that read the list shown");
+  assert.match(bell, /const view = bellPanelLeftOut\(panel, kept\);/);
+  assert.match(bell, /kept > 0 && <div className="zp-box" role="status"><span className="zp-muted">\{alertsLeftOutText\(kept\)\} \{TICKET_WORDS_NEED_SUPPORT\}<\/span><\/div>/);
+  assert.match(bell, /view === "failed" \|\| view === "left_out" \? null : view === "calm" \? \(\s*<Done title="All systems calm\.">/, "calm is said from the view, never from the panel alone");
+  assert.doesNotMatch(bell, /panel === "calm"/);
+});
+
+// The landing order is the edge function, the web app, then sql/zella_ticket_subjects.sql: this bell runs against a database that has no
+// zella_admin_alerts_left_out yet and keeps no alert from anybody. It must take the missing function as "none left out", quietly
+test("the bell against a database without the function: none left out, no error state, and calm is still said when it is true", () => {
+  // PostgREST's answer for a function that isn't there, and the other ways the read can go wrong
+  const missing = { data: null, error: { code: "PGRST202", message: "Could not find the function public.zella_admin_alerts_left_out without parameters in the schema cache" }, status: 404 };
+  for (const r of [missing, { data: null, error: { code: "42883", message: "function public.zella_admin_alerts_left_out() does not exist" } }, { error: new Error("Failed to fetch") },
+    { data: null, error: { message: "NOT_ALLOWED" } }, { data: null, error: { message: "MFA_REQUIRED" } }, { data: null, error: null }, { data: "2", error: null }, { data: 1.5, error: null },
+    { data: -1, error: null }, { data: 0, error: null }, { data: { n: 2 }, error: null }, null, undefined]) {
+    assert.equal(bellLeftOut(r), 0, JSON.stringify(r));
+    assert.equal(bellPanelLeftOut("calm", bellLeftOut(r)), "calm", "nothing is kept from anybody without the function, so calm is true");
+  }
+  assert.equal(bellLeftOut({ data: 2, error: null }), 2);
+  assert.equal(bellLeftOut({ data: 1, error: null, status: 200 }), 1);
+  // the same panel states as before for everything but calm, whatever the count
+  for (const p of ["list", "failed", "loading", "updating", "checking", "uncounted"]) for (const n of [null, 0, 3]) assert.equal(bellPanelLeftOut(p, n), p);
+  // an empty list with exact zero counts (bellPanelState "calm")
+  const calm = bellPanelState({ loaded: true, loadFailed: false, shown: 0, counts: { all: { count: 0 }, loud: { count: 0 }, urgent: { count: 0 } } });
+  assert.equal(calm, "calm");
+  assert.equal(bellPanelLeftOut(calm, null), "checking", "the answer is still on its way: not calm yet, not even for a moment");
+  assert.equal(bellPanelLeftOut(calm, undefined), "checking");
+  assert.equal(bellPanelLeftOut(calm, 0), "calm");
+  assert.equal(bellPanelLeftOut(calm, 1), "left_out", "an alert is kept back: never 'All systems calm'");
+  assert.equal(bellPanelLeftOut(calm, 40), "left_out");
 });
 
 test("the server: each read says whether a ticket's words were left out", () => {
