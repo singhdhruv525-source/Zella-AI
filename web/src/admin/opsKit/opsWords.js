@@ -81,3 +81,11 @@ export const may = (me, permission) => me?.platform_owner === true || Boolean(me
 // is no "resolved" state, so the old test for it offered the button again on a run that was already reviewed.
 export const mayReviewRun = (kind, run, deadLetter) =>
   Boolean(run) && kind === "workflow" && run.status === "failed" && (!deadLetter || deadLetter.status === "open" || Boolean(run.needs_manual));
+
+// Operations, Integrations (D-387): what zella_admin_integration_asks answered, as the two cards draw it.
+// Only what reads as a name and a count is drawn; a request without its ticket has nothing to open and is left out.
+export const crmRows = (data) => (Array.isArray(data?.other_crms) ? data.other_crms : []).filter((c) => c && typeof c.name === "string" && c.name.trim() && Number.isFinite(Number(c.businesses)) && Number(c.businesses) > 0)
+  .map((c) => ({ name: c.name.trim(), businesses: Number(c.businesses) })).sort((a, b) => b.businesses - a.businesses || a.name.localeCompare(b.name));
+export const requestRows = (data) => (Array.isArray(data?.requests) ? data.requests : []).filter((r) => r && r.ticket_id);
+// the notes are support tickets: the server sends them only to an admin with Support access, and says so when it leaves them out, so the card never says "no requests" then
+export const requestsHidden = (data) => data?.requests_hidden === true || !Array.isArray(data?.requests);

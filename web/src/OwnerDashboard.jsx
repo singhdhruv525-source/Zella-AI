@@ -306,6 +306,7 @@ export default function OwnerDashboard({ onSignOut }) {
   }, [path, clearListFilters, setListFilters]);
   const [supportReset, setSupportReset] = useState(0);
   const [ticketToStart, setTicketToStart] = useState(null);   // Live chat's "Create ticket from this chat" opens Support
+  const [ticketToOpen, setTicketToOpen] = useState(null);   // Operations, Integrations: a business's integration request opens its ticket in Support (D-387)
   // the chat Live chat opens comes from the address only: the waiting toast goes to /help-assistant/chat[/<id>] (#931)
   const chatFromRoute = activePage === "Help assistant" ? openChatOf(sub, itemId) : null;
   const helpAssistantProps = {
@@ -316,6 +317,7 @@ export default function OwnerDashboard({ onSignOut }) {
     onOpenSignup: (id) => navigate(`/signups/${id}`),
     onCreateTicket: (t) => { setTicketToStart({ ...t, key: Date.now() }); goTo("Support"); },
   };
+  const openTicket = allowed(navItem("Support")) ? (id) => { setTicketToStart(null); setTicketToOpen({ id }); goTo("Support"); } : null;
   const overviewLink = (label, href = pathFor(label), onClick = () => navigate(href)) =>
     allowed(navItem(label)) ? { href, onClick } : null;
   const overviewLinks = {
@@ -469,8 +471,8 @@ export default function OwnerDashboard({ onSignOut }) {
         approvedId={approvedSignup}
         onOpenSignups={allowed(navItem("Signups")) ? () => goTo("Signups") : null}
       />
-    ) : label === "Support" ? <SupportPage onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} startTicket={ticketToStart} />
-      : label === "Platform operations" ? <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
+    ) : label === "Support" ? <SupportPage onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} refreshRef={supportRefresh} startTicket={ticketToStart} openTicket={ticketToOpen} onTicketTaken={() => setTicketToOpen(null)} />
+      : label === "Platform operations" ? <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} onOpenTicket={openTicket} />
         : label === "Verification" ? <VerificationDesk onOpenBusiness={setDetailId} />
         : label === "Signups" ? <SignupsPage itemId={itemId} tab={sub} onOpenBusiness={setDetailId} onCrumb={setSignupCrumb} />
           : label === "Help assistant" ? <HelpAssistantPage {...helpAssistantProps} />
@@ -708,11 +710,11 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : activePage === "Help assistant" ? (
             <HelpAssistantPage {...helpAssistantProps} />
           ) : activePage === "Support" ? (
-            <SupportPage onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} startTicket={ticketToStart} />
+            <SupportPage onOpenBusiness={setDetailId} myEmail={email} statusReset={supportReset} startTicket={ticketToStart} openTicket={ticketToOpen} onTicketTaken={() => setTicketToOpen(null)} />
           ) : activePage === "Plans & subscriptions" || activePage === "Offers & promotions" ? (
             <PlansOffersPage key={activePage} onOpenBusiness={setDetailId} />
           ) : activePage === "Platform operations" ? (
-            <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} />
+            <OperationsPage me={me} onNavigate={goTo} onOpenBusiness={setDetailId} onOpenTicket={openTicket} />
           ) : activePage === "AI and phone" ? (
             <AiPhonePage me={me} sub={sub} itemId={itemId} onOpenBusiness={setDetailId} />
           ) : activePage === "Messaging" ? (

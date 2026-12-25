@@ -524,26 +524,39 @@ Deno.test("retry_step: only internal steps, with the admin as actor; database an
   await assertRejects(() => lifecycleHandlers(ok, { businessId: "x", step: "modules" }, kit).handlers.retry_step(), InputError, "valid business");
 });
 
-// SET-DL-EXPORT: the request and approve actions
-Deno.test("export_request and export_decide: who may, and the database's answers in words", async () => {
-  const calls: Call[] = [];
-  const ok = rpcAdmin((c) => ({ data: c.fn === "zella_export_request" ? "job-1" : "approved", error: null }), calls);
-  assertEquals(await lifecycleHandlers(ok, { businessId: A, reason: "Owner asked for a copy" }, kit, "admin-1", "support_admin").handlers.export_request(), { id: "job-1", businessId: A, status: "requested" });
-  assertEquals(calls[0], { fn: "zella_export_request", args: { p_business: A, p_actor: "admin-1", p_reason: "Owner asked for a copy" } });
-  await assertRejects(() => lifecycleHandlers(ok, { businessId: A, reason: "x" }, kit, "admin-1").handlers.export_request(), InputError, "reason");
-  for (const role of ["super_admin", "support_admin", null]) {
-    const c: Call[] = [];
-    const err = await assertRejects(() => lifecycleHandlers(rpcAdmin(() => ({ data: "approved", error: null }), c), { id: B, approve: true }, kit, "u", role).handlers.export_decide(), InputError);
-    assertEquals([(err as InputError).status, c.length], [403, 0]);
+// D-88, D-175: only the business's owner asks for an export, in the business app, and nobody here approves it
+Deno.test("exports: no Zella Voice admin can ask for one or decide on one", () => {
+  for (const name of ["export_request", "export_decide"]) {
+    assertEquals(name in LIFECYCLE_PERMISSIONS, false, `${name} must not be an admin action`);
+    for (const role of ["zella_owner", "super_admin", "support_admin", null]) {
+      assertEquals(name in lifecycleHandlers(rpcAdmin(() => ({ data: null, error: null }), []), {}, kit, "u", role).handlers, false, `${name} ${role}`);
+    }
   }
-  assertEquals(await lifecycleHandlers(ok, { id: B, approve: true }, kit, "owner-2", "zella_owner").handlers.export_decide(), { id: B, status: "approved" });
-  await assertRejects(() => lifecycleHandlers(ok, { id: B, approve: "yes" }, kit, "owner-2", "zella_owner").handlers.export_decide(), InputError, "approve or reject");
-  for (const [message, status] of [["OWN_REQUEST", 403], ["EXPORT_OPEN", 409], ["NOT_REQUESTED", 409], ["REASON_REQUIRED", 400]] as const) {
-    const bad = rpcAdmin(() => ({ data: null, error: { message } }), []);
-    const fn = message === "EXPORT_OPEN" ? lifecycleHandlers(bad, { businessId: A, reason: "a reason" }, kit, "u", "zella_owner").handlers.export_request
-      : lifecycleHandlers(bad, { id: B, approve: false, reason: "r" }, kit, "u", "zella_owner").handlers.export_decide;
-    assertEquals(((await assertRejects(fn, InputError)) as InputError).status, status);
-  }
+});
+
+Deno.test("export_status: who asked and when, never the reason, the contents or where the files are (D-88)", async () => {
+  const job = { id: A, business_id: B, business_name: "Glow Dental", status: "requested", requested_by: "owner-of-b", request_reason: "Asked by the business owner",
+    progress: { parts: [`${A}/tables/calls/0001.json`] }, manifest_path: `${A}/manifest.json`, created_at: "2026-12-04T10:00:00Z" };
+  const admin = { from: () => { const c: Record<string, unknown> = {}; for (const m of ["select", "order", "limit"]) c[m] = () => c;
+    c.then = (r: (v: unknown) => unknown) => r({ data: [job], error: null }); return c; } } as unknown as SupabaseClient;
+  const out = await lifecycleHandlers(admin, {}, kit, "zv-owner", "zella_owner").handlers.export_status() as { jobs: Record<string, unknown>[] };
+  const text = JSON.stringify(out);
+  assertEquals(["request_reason", "manifest", "tables/calls"].some((x) => text.includes(x)), false, text);
+  assertEquals([out.jobs[0].business_name, out.jobs[0].created_at, out.jobs[0].asked_by], ["Glow Dental", "2026-12-04T10:00:00Z", "The business's owner"]);
+});
+
+// Review of 25 Dec 2026 (#269): the reason typed when an export was rejected is free text from before owners asked for
+// their own exports, so it can name a person or a stored file. The list never returns it, as it never returns the
+// reason for asking; who decided and when stay (D-88, PRV-7).
+Deno.test("export_status: the reason typed with a decision is never returned", async () => {
+  const job = { id: A, business_id: B, business_name: "Glow Dental", status: "rejected", requested_by: "admin-1", request_reason: "Support ticket 12",
+    decided_by: "zv-owner", decided_at: "2026-12-04T11:00:00Z", decision_reason: "Rejected: it holds 9f/customers/ana-lopez-passport.jpg", created_at: "2026-12-04T10:00:00Z" };
+  const admin = { from: () => { const c: Record<string, unknown> = {}; for (const m of ["select", "order", "limit"]) c[m] = () => c;
+    c.then = (r: (v: unknown) => unknown) => r({ data: [job], error: null }); return c; } } as unknown as SupabaseClient;
+  const out = await lifecycleHandlers(admin, {}, kit, "someone-else", "read_only_admin").handlers.export_status() as { jobs: Record<string, unknown>[] };
+  const text = JSON.stringify(out);
+  assertEquals(["decision_reason", "passport", "Rejected:"].some((x) => text.includes(x)), false, text);
+  assertEquals([out.jobs[0].status, out.jobs[0].decided_by, out.jobs[0].decided_at], ["rejected", "zv-owner", "2026-12-04T11:00:00Z"]);
 });
 
 // Owner decision, 4 Dec 2026: a business's export is its own; Zella Voice staff never open or download it, whatever
