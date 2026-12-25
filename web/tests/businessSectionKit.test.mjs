@@ -513,7 +513,11 @@ test("Closing a location is a kit page flow with the same steps, gates, typed co
   assert.match(c, /<Button type="button" variant="destructive" onClick=\{closeIt\} disabled=\{busy \|\| !canManage\}>/);
   assert.match(c, /disabled=\{busy \|\| \(n === 1 && blocked1\)\}/);
   // a figure that didn't load says so, never "?"
-  assert.match(c, /const tile = \(v, bad\) => \(v === null \? \(bad \? "Not available" : "…"\) : v\);/);
+  assert.match(c, /const tile = \(v, bad, none = false\) => \(v === null \? \(bad \? \(none \? EMPTY : "Not available"\) : "…"\) : v\);/);
+  // with no other live location nothing was read: both tiles show the empty value and say why (owner, 25 Dec 2026)
+  assert.match(c, /value=\{tile\(tiles\.future, preview === null, !to\)\} note=\{tileNote\}/);
+  assert.match(c, /value=\{tile\(tiles\.callbacks, preview === null, !to\)\} note=\{tileNote\}/);
+  assert.match(c, /value=\{tile\(tiles\.peopleOnly, card === null\)\}/);
   assert.match(c, /role="complementary" aria-label="What happens"/);
   assert.doesNotMatch(c, /className="lc-|owner-primary-button|owner-secondary-button|bd-danger-button/);
 });

@@ -187,7 +187,7 @@ function Workers({ health }) {
           <DataTable error={health.error} rows={s.dispatch} rowKey={(d) => d.workflow} empty="Nothing has been handed to n8n yet."
             columns={[["Workflow", (d) => words(d.workflow)], ["Last handed over", (d) => whenText(d.last_triggered_at)], ["Waiting then", (d) => numText(d.waiting), "num"],
               ["n8n's answer", (d) => { const a = dispatchAnswer(byWorkflow.get(d.workflow));
-                return a ? <span data-answer={a.kind}><Pill tone={a.tone}>{a.label}</Pill>{byWorkflow.get(d.workflow)?.answered_at ? <span className="tw:text-xs tw:text-muted-foreground"> {whenText(byWorkflow.get(d.workflow).answered_at)}</span> : ""}</span> : <span className="tw:text-muted-foreground">Not available</span>; }],
+                return a ? <span data-answer={a.kind}><Pill tone={a.tone}>{a.label}</Pill>{byWorkflow.get(d.workflow)?.answered_at ? <span className="tw:text-xs tw:text-muted-foreground"> {whenText(byWorkflow.get(d.workflow).answered_at)}</span> : ""}</span> : <span className="tw:text-muted-foreground">{answers.loading ? "…" : "Not available"}</span>; }],
               ["Total", (d) => numText(d.total), "num"], ["Attention", (d) => (d.stuck ? <Pill tone="warning">Looks stuck</Pill> : null)]]} />
         </Panel>
       )}
@@ -240,10 +240,10 @@ function AutomationSummary({ health }) {
       {o && (
         <div className="tw:grid tw:grid-cols-2 tw:gap-3 tw:lg:grid-cols-4">
           <Metric label="Automations" value={numText(o.automations?.total)} note={`${numText(o.automations?.active)} active, ${numText(o.automations?.paused)} paused, ${numText(o.automations?.disabled)} archived`} />
-          <Metric label="Workflow runs succeeded" value={numText(o.workflows?.succeeded)} note={`Success rate ${pct(o.success_rate)}`} />
+          <Metric label="Workflow runs succeeded" value={numText(o.workflows?.succeeded)} note={o.workflows && o.success_rate == null ? "No finished runs yet" : `Success rate ${pct(o.success_rate)}`} />
           <Metric label="Workflow runs failed" value={numText(o.workflows?.failed)} tone={o.workflows?.failed ? "danger" : null} />
           <Metric label="Running now" value={numText((o.workflows?.running ?? 0) + (o.runs?.running ?? 0))} />
-          <Metric label="Average run time" value={durationText(o.workflows?.avg_seconds)} />
+          <Metric label="Average run time" value={o.workflows && o.workflows.avg_seconds == null ? "No finished runs yet" : durationText(o.workflows?.avg_seconds)} />
           <Metric label="Need a person" value={numText(o.workflows?.needs_manual)} tone={o.workflows?.needs_manual ? "warning" : null} />
           <Metric label="Waiting in queue" value={numText((o.waiting?.followups ?? 0) + (o.waiting?.reminders ?? 0) + (o.waiting?.events ?? 0))} note={`${numText(o.waiting?.reminders)} reminders, ${numText(o.waiting?.followups)} follow ups, ${numText(o.waiting?.events)} events`} />
           <Metric label="Unresolved dead letters" value={numText(o.dead_letters_open)} tone={o.dead_letters_open ? "warning" : null} />

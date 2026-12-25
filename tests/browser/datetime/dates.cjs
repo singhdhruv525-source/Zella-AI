@@ -68,10 +68,10 @@ async function signIn(p, email) {
     check(`[${tag}] Today shows the business's Sunday 14 Mar, with the 21:00 visit`, /Evening check/.test(today) && !/Morning cleaning/.test(today), today.slice(0, 400));
     if (viewer !== biz) check(`[${tag}] Today: the visit's time has the viewer's own time beside it (AA23)`, /9:00 PM[\s\S]{0,40}\d{1,2}:00 [AP]M( on [A-Z][a-z]{2} \d{1,2})? your time/.test(today), today.match(/9:00 PM[^\n]*/)?.[0]);
     if (viewer === "America/Los_Angeles") await p.screenshot({ path: `${SHOTS}/today-${viewer.split("/")[1]}-1280.png`, fullPage: true });
-    // Money: the invoice due day is 15 Mar, never the 14th (F11)
+    // Customer payments (Billing, D-379): the invoice due day is 15 Mar, never the 14th (F11)
     await p.goto(APP + "/app/money"); await p.waitForTimeout(2500);
     const money = await p.locator("main").innerText();
-    check(`[${tag}] invoice "Due" reads Mon, Mar 15 (F11)`, /Mon, Mar 15/.test(money) && !/Sun, Mar 14/.test(money), money.slice(0, 300));
+    check(`[${tag}] invoice "Due" reads Mar 15 (F11)`, /Mar 15/.test(money) && !/Mar 14/.test(money), money.slice(0, 300));
     // My profile: tells the truth about whose time is shown (F13, AA23)
     await p.goto(APP + "/app/settings/me/profile"); await p.waitForTimeout(2500);
     const prof = await p.locator("main").innerText();

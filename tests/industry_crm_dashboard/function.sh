@@ -2,17 +2,22 @@
 # The CRM tab's server side through the real owner-provision-business (Deno, local stand in, ISOLATED database, test data
 # only): before the migration the industries still list and the tab says it isn't installed; after it an admin reads it,
 # one with platform.configure changes the dashboard and a part, everyone else is refused, and a copied industry takes both.
+# The file is applied (sql/MANIFEST), so the run has two parts (tests/lib/own_state.sh): production just before the file, as
+# above, then production now, where nothing is applied and everything from "after it" on runs again. Part 1 only: the two
+# answers before the migration (production now has it).
 #   tests/industry_crm_dashboard/function.sh        (env: BPORT=54343 FPORT=54442)
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zt_industry_crm_fn_$$}
+. "$REPO/tests/lib/own_state.sh" zella_industry_crm_dashboard   # applied (sql/MANIFEST): the state before it, then production now
 BPORT=${BPORT:-54343}; FPORT=${FPORT:-54442}; B=http://localhost:$BPORT
 command -v deno > /dev/null || { echo "FAIL deno isn't installed"; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 LOG=$(mktemp -d); BPID=""; FPID=""
-trap 'kill $BPID $FPID 2>/dev/null; rm -rf "$LOG"; "${P[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
-"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# (waits for both stand ins to end, so the next part finds their ports free)
+trap 'kill $BPID $FPID 2>/dev/null; wait $BPID $FPID 2>/dev/null; rm -rf "$LOG"; "${P[@]}" -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" ${zown_until:+--until "$zown_until"} > /dev/null || { echo "FAIL build"; exit 1; }
 "${P[@]}" -d "$DB" -c "delete from public.industries" > /dev/null && "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
@@ -40,12 +45,18 @@ call() { curl -s -o "$LOG/out" -w '%{http_code}' "$B/functions/v1/owner-provisio
 js() { python3 -c "import json; d=json.load(open('$LOG/out')); print($1)" 2>&1 | tail -1; }
 is() { [ "$1" = "$2" ] && ok "$3" || bad "$3: got '$1', want '$2' ($(cut -c1-200 "$LOG/out"))"; }
 CONFIG=$(token config@zella.test); VIEW=$(token viewer@zella.test); OWNER=$(token owner@pipes.test)
-PLU=$(q "select id from public.industries where slug = 'plumbing'"); D="next(i for i in d['industries'] if i['slug'] == 'plumbing')['crmDashboard']"
+PLU=$(q "select id from public.industries where slug = 'plumbing'")
+# production now: the file gave each industry it found its dashboard once, when the copy was built; the reference industries
+# loaded above came after it and start with CRM, so plumbing gets by hand what the file gives it in part 1 (ARCHITECTURE 18.4a.3)
+if zown_now; then q "update public.industry_configurations set crm_dashboard = 'logistics' where industry_id = '$PLU'" > /dev/null || { echo "FAIL plumbing's dashboard"; exit 1; }; fi
+D="next(i for i in d['industries'] if i['slug'] == 'plumbing')['crmDashboard']"
 
+if ! zown_now; then   # production now has the migration: nothing is applied there
 s=$(call "$VIEW" '{"action":"industries_list"}'); is "$s $(js "$D")" "200 None" "before the migration the industries still list, the dashboard not known"
 s=$(call "$VIEW" "{\"action\":\"industry_crm_get\",\"industryId\":\"$PLU\"}"); is "$s $(js "d['error']")" "503 This isn't installed on the database yet, so nothing was changed." "and the tab says it isn't installed"
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_industry_crm_dashboard.sql" > /dev/null 2>&1 || { bad "apply"; exit 1; }
 kill $BPID; wait $BPID 2>/dev/null; backend
+fi
 s=$(call "$VIEW" '{"action":"industries_list"}'); is "$s $(js "$D")" "200 logistics" "after it the list names the dashboard"
 s=$(call "$VIEW" "{\"action\":\"industry_crm_get\",\"industryId\":\"$PLU\"}"); is "$s $(js "d['dashboard'], d['businesses'], d['can_edit']")" "200 logistics 1 False" "an admin with businesses.view reads the tab"
 V=$(js "d['version']")

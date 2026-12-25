@@ -298,7 +298,9 @@ test("balances: Telnyx credit in words, no ElevenLabs (D-335), low ones flagged;
   assert.deepEqual(balanceFacts("telnyx", { telnyx: { available: true, ownersOnly: true, low: false } })[0].slice(0, 2), ["Balance", "Owners only"]);
   assert.deepEqual(balanceFacts("elevenlabs", b), []);
   assert.equal(balanceFacts("cartesia", b)[0][1], "Can't be read: Cartesia has no read only credits address");
-  assert.equal(balanceFacts("telnyx", { telnyx: { available: false, reason: "key not added" } })[0][1], "Can't be read: key not added");
+  // a key that was never added is setup still to do, not a failed read (owner, 25 Dec 2026)
+  assert.equal(balanceFacts("telnyx", { telnyx: { available: false, reason: "key not added" } })[0][1], "Not set up");
+  assert.equal(balanceFacts("telnyx", { telnyx: { available: false, reason: "key rejected (401)" } })[0][1], "Can't be read: key rejected (401)");
   assert.deepEqual(balanceFacts("stripe", b), []);
   assert.equal(balanceFacts("telnyx", null)[0][1], "Not available");
 });

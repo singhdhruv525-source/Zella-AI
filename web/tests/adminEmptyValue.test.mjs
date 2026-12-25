@@ -52,7 +52,7 @@ const ALLOWED = [
   ["admin/planDiscount.js", 'if (!Number.isSafeInteger(bp) || bp < 0) return "Not set";', "a discount's words, also used in sentences and the wizard (bpText)"],
   ["admin/planDiscount.js", 'if (bp === 0) return "None";', "a zero discount"],
   ["admin/priceList.js", 'if (v === 0) return "None";', "an allowance of zero"],
-  ["admin/priceList.js", 'const GREY = new Set(["Not stated", "Set in the contract", "Not available", "Priced in the contract", "Not set"]);', "the price list's grey words"],
+  ["admin/priceList.js", 'const GREY = new Set(["Not stated", "Set in the contract", NOT_IN_PLAN, "Priced in the contract", "Not set"]);', "the price list's grey words"],
   ["admin/priceList.js", 'return cell("Not set");', "the price list's own words for a cell (priceList tests)"],
   ["admin/priceList.js", 'if (t !== "Not set") return', "reads the price list's own words"],
   ["admin/plans.js", 'if (price === "Not set") return "Price not set";', "reads the price list's own words"],

@@ -124,7 +124,7 @@ export function createFakeBillingApi({ scenario = "", delay = 120, schedule = (f
     cardSummary: async (id) => {
       await wait(delay); owner(id);
       if (scenario === "cardfail" && !st.cardAsked) { st.cardAsked = true; throw refuse("ERROR", "Something went wrong"); }   // the first lookup fails
-      return scenario === "nocard" ? null : { brand: CARD.brand, last4: CARD.last4 };   // as card_summary: brand and last 4 only
+      return scenario === "nocard" ? null : { brand: CARD.brand, last4: CARD.last4, exp_month: 12, exp_year: 2028 };   // as card_summary: brand, last 4 and the end date only
     },
     cardUpdateStart: async (id) => {
       await wait(delay); owner(id);

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { supabase } from "../supabase";
 import { friendly } from "../BusinessShared";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, Table, useAsync, when, words } from "./SettingsKit";
+import { EMPTY } from "../lib/format.js";
 import { dayRangeOf, pickedRange, viewerZone, zoneName } from "../lib/time";
 import { useZoneDay } from "../lib/useZoneDay";
 import { countingLine, notCountedWords, roundingWords, rowStatus } from "./callingUsage.js";
@@ -62,7 +63,7 @@ function Allowance({ a }) {
   }
   return (
     <Facts rows={[["Included this period", mins(a.included_minutes)], ["Used", mins(a.consumed_minutes)], ["Remaining", mins(a.remaining_minutes)],
-      ["Used so far", a.percent_used == null ? "Not available" : `${a.percent_used}%`], ["Period", `${when(a.period_from)} to ${when(a.period_to)}`],
+      ["Used so far", a.percent_used == null ? EMPTY : `${a.percent_used}%`], ["Period", `${when(a.period_from)} to ${when(a.period_to)}`],
       ["Allowance", a.exhausted ? <Pill tone="warning">Used up</Pill> : <Pill tone="success">Available</Pill>]]} />
   );
 }

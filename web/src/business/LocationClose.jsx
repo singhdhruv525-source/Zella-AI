@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { cn } from "@/lib/utils";
 import { Notice, StatCard } from "./kit";
-import { formatPhone } from "../lib/format.js";
+import { EMPTY, formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { BeforeAfter, CheckRow, Field, TypedConfirm, What } from "../ui/PopupParts";
 import "../ui/popup.css";
@@ -128,7 +128,9 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   // closing holds active numbers only (zella_location_close), so only those are shown as held
   const held = nums.filter((x) => x?.status === "active");
   const tiles = closeTiles(preview, card?.staff, nums.length);
-  const tile = (v, bad) => (v === null ? (bad ? "Not available" : "…") : v);
+  // no other live location: nothing to compare with and no read was made, so the value is empty, not "Not available"
+  const tile = (v, bad, none = false) => (v === null ? (bad ? (none ? EMPTY : "Not available") : "…") : v);
+  const tileNote = preview === null ? (to ? "Couldn't load" : "No live location to compare") : undefined;
   const bookings = preview?.bookings ?? [];
   const clashes = bookings.filter((x) => !x.fits);
   // past 500 bookings the preview is partial (complete: false) and the move refuses to cancel any (TOO_MANY_TO_PREVIEW)
@@ -161,10 +163,10 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   if (n === 1) body = <>
     <Notice tone="warning" icon="person">You're closing this for the business. Only the business's owner can ask for it. Say who asked, in the reason on the last step.</Notice>
     <div className="tw:grid tw:grid-cols-2 tw:gap-3 tw:xl:grid-cols-4">
-      <StatCard label={`Future ${terms.appointments}`} value={tile(tiles.future, preview === null)} note={preview === null ? (to ? "Couldn't load" : "No live location to compare") : undefined} />
+      <StatCard label={`Future ${terms.appointments}`} value={tile(tiles.future, preview === null, !to)} note={tileNote} />
       <StatCard label="Numbers" value={nums.length} />
       <StatCard label="People only here" value={tile(tiles.peopleOnly, card === null)} note={card === null ? "Couldn't load" : undefined} />
-      <StatCard label="Open callbacks" value={tile(tiles.callbacks, preview === null)} />
+      <StatCard label="Open callbacks" value={tile(tiles.callbacks, preview === null, !to)} note={tileNote} />
     </div>
     {l.is_main && open.length > 1 && <>
       <Pick label="Choose the new main location first">
