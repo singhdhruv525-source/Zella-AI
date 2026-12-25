@@ -1,4 +1,5 @@
--- Zella Voice: a dead letter's retry can't run an event twice, and "Mark as reviewed" works on a run that has a dead letter (AUT-3, AUT-4, NN-6). Audit of 25 Dec 2026.
+-- Zella Voice: a dead letter's retry can't run an event twice, "Mark as reviewed" works on a run that has a dead letter, and the Health tab counts only open dead letters
+-- (AUT-3, AUT-4, NN-6, NN-11). Audit of 25 Dec 2026.
 -- WHY 1: zella_retry_dead_letter (a business's owner, admin or manager) looked only at the dead letter's own status. It sent the event back to 'received' whatever the event and its
 --   runs said: an event that was processed, whose run had sent a message, ran again and the message went out twice. A dead letter stays open after an admin's retry
 --   (zella_retry_event, zella_admin_run_retry), so a processed event with an open dead letter is an ordinary state.
@@ -13,10 +14,13 @@
 -- WHAT 2: the run's open dead letters become 'dismissed', with who and when (resolved_by, resolved_at), as zella_dismiss_dead_letter leaves them: closed by a person without a retry.
 --   One that was retried or dismissed before keeps its own who and when. The table's check is not widened: no reader knows a fourth state, and the "Needs you" count reads "open".
 --   The answer, the audit record (automation.failure_reviewed, with the note and the count) and the needs_manual switch stay as they are.
--- WHO CAN DO WHAT AFTER: unchanged. zella_retry_dead_letter: an active owner, admin or manager of the dead letter's business. zella_admin_run_reviewed: a Zella Voice admin with
+-- WHY 3: zella_admin_automation_overview counted dead_letters_open as every dead letter whose status is not 'resolved'. No dead letter is ever 'resolved', so the Health tab's
+--   "Unresolved dead letters" was every dead letter there has been, the retried and dismissed ones too (the same mistake as WHY 2).
+-- WHAT 3: it counts the open ones. Nothing else in its answer changes.
+-- WHO CAN DO WHAT AFTER: unchanged. zella_admin_automation_overview: a Zella Voice admin with businesses.view. zella_retry_dead_letter: an active owner, admin or manager of the dead letter's business. zella_admin_run_reviewed: a Zella Voice admin with
 --   integrations.manage, with a note. Two step sign in is checked for every request already (zella_pre_request). Grants are kept (create or replace).
 -- WHAT IS THERE: no row changes. A dead letter left open on an event that has since been handled stays open until a manager dismisses it or an admin marks its run reviewed.
--- WITH sql/zella_erase_customer_unkeyed_copies.sql (pending, either order): that file replaces neither function; it adds a trigger on automation_events that refuses a change to an
+-- WITH sql/zella_erase_customer_unkeyed_copies.sql (pending, either order): that file replaces none of the three functions; it adds a trigger on automation_events that refuses a change to an
 --   erased customer's event with NOT_RETRYABLE. Nothing here catches an error, so that refusal reaches the caller as it is.
 -- VERSION GUARD (DB-3): each function is production's version (kept in zella_function_archive) or this file's; zella_retry_event is the version the rule was copied from; the status
 --   check is the one 'dismissed' was chosen for. Otherwise VERSION_MISMATCH and nothing changes.
@@ -48,7 +52,8 @@ begin
      is distinct from $c$CHECK ((status = ANY (ARRAY['open'::text, 'retried'::text, 'dismissed'::text])))$c$ then
     raise exception 'VERSION_MISMATCH: automation_dead_letters_status_check is not the check this file was written for';
   end if;
-  for r in select * from (values ('public.zella_retry_dead_letter(uuid)', '105644f8f8ef2967df706687e2d8d71a', '3650ab4eb18d876fc0f14137cfc95966'), ('public.zella_admin_run_reviewed(text,uuid,text)', 'bf8c049cf183522c82e3cffb05bd7fd7', 'd5f4b5c98194a13bc3fd07c58d411467')) x(sig, old, new) loop
+  for r in select * from (values ('public.zella_retry_dead_letter(uuid)', '105644f8f8ef2967df706687e2d8d71a', '3650ab4eb18d876fc0f14137cfc95966'), ('public.zella_admin_run_reviewed(text,uuid,text)', 'bf8c049cf183522c82e3cffb05bd7fd7', 'd5f4b5c98194a13bc3fd07c58d411467'),
+                              ('public.zella_admin_automation_overview(timestamp with time zone,timestamp with time zone)', 'a70eb26fdbedbbc9eacf3ee4d8e976a6', '5c2b889619d5486aa2996b268a3ec93a')) x(sig, old, new) loop
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     if v is null or v not in (r.old, r.new) then raise exception 'VERSION_MISMATCH: % is not the version this file replaces', r.sig; end if;
     if v = r.new and not exists (select 1 from public.zella_function_archive where migration = 'zella_dead_letter_retry' and signature = r.sig and definition_md5 = r.old) then
@@ -112,8 +117,37 @@ begin
   return jsonb_build_object('reviewed', true, 'dead_letters_resolved', v_n);
 end $function$;
 
+-- The Health tab's numbers. Its dead letter count is the open ones: those nobody has retried, dismissed or reviewed yet.
+create or replace function public.zella_admin_automation_overview(p_from timestamptz, p_to timestamptz)
+returns jsonb language plpgsql stable security definer set search_path = 'public' as $function$
+declare v_from timestamptz := coalesce(p_from, now() - interval '30 days'); v_to timestamptz := coalesce(p_to, now()); w jsonb; r jsonb;
+begin
+  perform public.zella_admin_require('businesses.view');
+  select jsonb_build_object('succeeded', count(*) filter (where status = 'succeeded'), 'failed', count(*) filter (where status = 'failed'),
+      'running', count(*) filter (where status = 'running'), 'avg_seconds', round(avg(extract(epoch from finished_at - started_at)) filter (where finished_at is not null)::numeric, 1),
+      'needs_manual', count(*) filter (where needs_manual))
+    into w from public.workflow_executions where started_at >= v_from and started_at < v_to;
+  select jsonb_build_object('completed', count(*) filter (where status = 'completed'), 'failed', count(*) filter (where status = 'failed'),
+      'running', count(*) filter (where status in ('running', 'queued', 'waiting')))
+    into r from public.automation_runs where created_at >= v_from and created_at < v_to;
+  return jsonb_build_object('from', v_from, 'to', v_to,
+    'automations', (select jsonb_build_object('total', count(*), 'active', count(*) filter (where status = 'active'), 'paused', count(*) filter (where status = 'paused'),
+                                              'disabled', count(*) filter (where status = 'disabled')) from public.automations),
+    'workflows', w, 'runs', r,
+    'waiting', jsonb_build_object('followups', (select count(*) from public.followup_tasks where status = 'pending'),
+                                  'reminders', (select count(*) from public.appointment_reminders where status = 'pending'),
+                                  'events', (select count(*) from public.automation_events where status in ('received', 'processing'))),
+    'success_rate', case when (w ->> 'succeeded')::int + (w ->> 'failed')::int > 0
+                         then round(100.0 * (w ->> 'succeeded')::int / ((w ->> 'succeeded')::int + (w ->> 'failed')::int), 1) end,
+    'latest_failure', (select jsonb_build_object('at', started_at, 'workflow', workflow_key, 'error', left(error_message, 200))
+                         from public.workflow_executions where status = 'failed' order by started_at desc limit 1),
+    -- zella_dead_letter_retry: only the open ones ('resolved' is not a state, so status <> 'resolved' counted every dead letter, the retried and dismissed too)
+    'dead_letters_open', (select count(*) from public.automation_dead_letters where status = 'open'));
+end $function$;
+
 do $do$ declare r record; begin
-  for r in select * from (values ('public.zella_retry_dead_letter(uuid)', '105644f8f8ef2967df706687e2d8d71a', '3650ab4eb18d876fc0f14137cfc95966'), ('public.zella_admin_run_reviewed(text,uuid,text)', 'bf8c049cf183522c82e3cffb05bd7fd7', 'd5f4b5c98194a13bc3fd07c58d411467')) x(sig, old, new) loop
+  for r in select * from (values ('public.zella_retry_dead_letter(uuid)', '105644f8f8ef2967df706687e2d8d71a', '3650ab4eb18d876fc0f14137cfc95966'), ('public.zella_admin_run_reviewed(text,uuid,text)', 'bf8c049cf183522c82e3cffb05bd7fd7', 'd5f4b5c98194a13bc3fd07c58d411467'),
+                              ('public.zella_admin_automation_overview(timestamp with time zone,timestamp with time zone)', 'a70eb26fdbedbbc9eacf3ee4d8e976a6', '5c2b889619d5486aa2996b268a3ec93a')) x(sig, old, new) loop
     if md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.new then raise exception 'VERSION_MISMATCH: % is not this file''s version', r.sig; end if;
   end loop;
 end $do$;

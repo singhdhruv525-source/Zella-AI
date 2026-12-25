@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# sql/zella_dead_letter_retry.sql (AUT-3, AUT-4, audit of 25 Dec 2026): a dead letter's retry sends an event back only when zella_retry_event would, and "Mark as reviewed" works on
-# a run that has a dead letter. On an ISOLATED copy of production now and the pending files before it (tests/lib/pending_cycle.sh), never production (QA-1). Made up people,
-# businesses, events and runs only (SEC-4). BEFORE=1 runs it without the file: the event that already ran must then go back, and the review of a run with a dead letter must fail.
+# sql/zella_dead_letter_retry.sql (AUT-3, AUT-4, audit of 25 Dec 2026): a dead letter's retry sends an event back only when zella_retry_event would, "Mark as reviewed" works on
+# a run that has a dead letter, and the Health tab's count is the open dead letters only. On an ISOLATED copy of production now and the pending files before it (tests/lib/pending_cycle.sh), never production (QA-1). Made up people,
+# businesses, events and runs only (SEC-4). BEFORE=1 runs it without the file: the event that already ran must then go back, the review of a run with a dead letter must fail, and the count must be every dead letter.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; DB=${DB:-zdeadletter_$$}
 . "$REPO/tests/lib/pending_cycle.sh"; pcy_start zella_dead_letter_retry; pcy_cycle; applied=$(fp)
 RETRY='public.zella_retry_dead_letter(uuid)'; REVIEWED='public.zella_admin_run_reviewed(text,uuid,text)'; EVENT_RETRY='public.zella_retry_event(uuid,text)'
+OVERVIEW='public.zella_admin_automation_overview(timestamp with time zone,timestamp with time zone)'
 Z=6d1e0000-0000-4000-8000-0000000000; A=${Z}a1; B=${Z}b1; NONE='{}'
 # the business's people: e1 owner, e2 admin, e3 manager, e4 staff, e5 viewer, e6 a suspended manager, e7 a manager with a second sign-in step set up; e9 owns another business.
 # Zella Voice admins: f1 the owner, f2 platform operations (integrations.manage), f3 support (without it), f4 platform operations, suspended
@@ -43,6 +44,17 @@ event() { q "select status || ':' || attempts || ':' || coalesce(next_attempt_at
 letter() { q "select status || ':' || coalesce(resolved_by::text, 'nobody') || ':' || (resolved_at is not null) from public.automation_dead_letters where id = '$1'"; }
 would_claim() { q "begin; select count(*) from public.zella_claim_events(100) c where c.id = '$1'; rollback"; }   # what the worker's next claim takes, undone again
 
+# ---- the Health tab's count (zella_admin_automation_overview): the open dead letters, not every dead letter ----
+overview() { ans "${1:-$F1}" "${2:-aal2}" "select public.zella_admin_automation_overview(null, null) ->> 'dead_letters_open'"; }
+is "the copy starts with no dead letter" "$(q "select count(*) from public.automation_dead_letters") $(overview)" "0 0"
+q "insert into public.automation_dead_letters (business_id, source_table, source_id, reason, status, resolved_by, resolved_at) values ('$A', 'made_up_table', gen_random_uuid(), 'Made up failure', 'open', null, null),
+     ('$A', 'made_up_table', gen_random_uuid(), 'Made up failure', 'retried', '$E3', now()), ('$B', 'made_up_table', gen_random_uuid(), 'Made up failure', 'dismissed', '${Z}e9', now())" > /dev/null
+is "one open, one retried and one dismissed dead letter count as 1" "$(overview)" 1
+is "the rest of the answer has the parts it had" "$(ans "$F1" aal2 "select string_agg(k, ' ' order by k) from jsonb_object_keys(public.zella_admin_automation_overview(null, null)) k")" "automations dead_letters_open from latest_failure runs success_rate to waiting workflows"
+for p in e1:"the business's owner" f3:"an admin without businesses.view" f4:"a suspended admin"; do is "${p#*:} can't read the Health numbers" "$(overview "${Z}${p%:*}")" NOT_ALLOWED; done
+has "signed out: no" "$(q "begin; set local role anon; select public.zella_admin_automation_overview(null, null); commit")" "permission denied"; has "an admin before giving the code: no" "$(overview "$F1" aal1)" MFA_REQUIRED
+q "delete from public.automation_dead_letters where source_table = 'made_up_table'" > /dev/null
+
 # ---- (a) the audit's case, made by the real functions: an event fails, an admin sends it back, it runs and sends a message; its dead letter is still open ----
 EV=$(q "insert into public.automation_events (business_id, event_type, source, idempotency_key) values ('$A', 'test.made_up', 'system', gen_random_uuid()::text) returning id")
 is "the worker claims the event" "$(q "select count(*) from public.zella_claim_events(100) c where c.id = '$EV'")" 1
@@ -61,6 +73,24 @@ is "the worker's next claim does not take it, so the text is not sent twice" "$(
 has "and no new run of it can start" "$(q "select public.zella_start_execution('made_up_flow', '$A', '$EV')")" EVENT_NOT_CLAIMED
 is "it has its two runs, one sent step" "$(q "select count(*) || ' ' || count(*) filter (where steps @> '[{\"status\":\"sent\"}]') from public.workflow_executions where event_id = '$EV'")" "2 1"
 is "the manager can dismiss the dead letter instead" "$(ans "$E3" aal2 "select public.zella_dismiss_dead_letter('$DL', 'Made up note')") $(letter "$DL")" "t dismissed:$E3:true"
+
+# ---- the same dead letter pressed at each moment after an admin's retry: while the event waits again, while it runs, after it ran ----
+ONLY_FAILED="NOT_RETRYABLE: Only failed events can be sent back. Reload the page."
+EV=$(q "insert into public.automation_events (business_id, event_type, source, idempotency_key) values ('$A', 'test.made_up', 'system', gen_random_uuid()::text) returning id")
+q "select count(*) from public.zella_claim_events(100)" > /dev/null; R1=$(q "select public.zella_start_execution('made_up_flow', '$A', '$EV')")
+q "select public.zella_finish_execution('$R1', false, 'route', '[{\"name\":\"route\",\"status\":\"failed\"}]', '{}', 'invalid_input', 'Made up failure', true), public.zella_complete_event('$EV', false, 'invalid_input', 'Made up failure')" > /dev/null
+DL=$(q "select id from public.automation_dead_letters where source_id = '$EV'")
+is "an admin sends a failed event back: it waits again, its dead letter still open" "$(event_retry "$EV") $(q "select status || ':' || attempts from public.automation_events where id = '$EV'") $(letter "$DL")" "queued received:0 open:nobody:false"
+s=$(snap "$EV"); is "a manager's retry of that dead letter, while the event waits again, is refused" "$(retry "$DL")" "$ONLY_FAILED"
+is "nothing changed: the event waits as the admin left it, the dead letter is open, no audit row" "$(snap "$EV")" "$s"
+is "the worker takes the event once" "$(q "select count(*) from public.zella_claim_events(100) c where c.id = '$EV'") $(q "select status || ':' || attempts from public.automation_events where id = '$EV'")" "1 processing:1"
+R2=$(q "select public.zella_start_execution('made_up_flow', '$A', '$EV')"); s=$(snap "$EV")
+is "pressed while its new run is going: refused" "$(retry "$DL")" "$ONLY_FAILED"; is "nothing changed, and the claim is still the worker's" "$(snap "$EV") $(q "select status || ':' || attempts from public.automation_events where id = '$EV'")" "$s processing:1"
+is "the run sends its text and the event is processed" "$(q "select public.zella_finish_execution('$R2', true, 'send_text', '[{\"name\":\"send_text\",\"status\":\"sent\"}]', '{}')::text || ' ' || public.zella_complete_event('$EV', true)")" "true processed"
+s=$(snap "$EV"); is "pressed after it ran and succeeded: refused" "$(retry "$DL")" "$ONLY_FAILED"; is "nothing changed" "$(snap "$EV")" "$s"
+is "the worker's next claim does not take it" "$(would_claim "$EV")" 0
+is "the text went out once: two runs, one sent step, the event processed after one more try" "$(q "select count(*) || ' ' || count(*) filter (where steps @> '[{\"status\":\"sent\"}]') from public.workflow_executions where event_id = '$EV'") $(q "select status || ':' || attempts from public.automation_events where id = '$EV'")" "2 1 processed:1"
+is "the dead letter is still open, for a person to close" "$(letter "$DL")" "open:nobody:false"
 
 # ---- (b) every case zella_retry_event refuses is refused here too, with its words, and nothing changes ----
 same_refusal() {   # <what> <event> <dead letter>
@@ -132,7 +162,7 @@ is "a note is needed" "$(review "$run" "$F2" aal2 "'  '")" REASON_REQUIRED; is "
 is "a run that isn't there" "$(review "$(q "select gen_random_uuid()")")" NOT_FOUND; is "none of them changed the run or wrote an audit row" "$(runs "$run")" "true 0"
 is "an admin with integrations.manage may, on a run with no dead letter, as before" "$(review "$run") $(runs "$run")" '{"reviewed": true, "dead_letters_resolved": 0} false 1'
 run2=$(plain_run); is "and the Zella Voice owner" "$(review "$run2" "$F1") $(runs "$run2")" '{"reviewed": true, "dead_letters_resolved": 0} false 1'
-is "who may call them is as before" "$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ' ') from unnest(array['$RETRY','$REVIEWED']) f, unnest(array['anon','authenticated','service_role']) r")" "false true true false true true"
+is "who may call them is as before" "$(q "select string_agg(has_function_privilege(r, f, 'execute')::text, ' ') from unnest(array['$RETRY','$REVIEWED','$OVERVIEW']) f, unnest(array['anon','authenticated','service_role']) r")" "false true true false true true false true true"
 
 # ---- (d) "Mark as reviewed" on a run with a dead letter ----
 read -r ev dl <<< "$(mk $A failed failed '[{"status":"sent"},{"status":"failed"}]')"; run=$(run_of "$ev"); q "update public.workflow_executions set needs_manual = true where id = '$run'" > /dev/null
@@ -149,6 +179,8 @@ w=$(q "select resolved_at from public.automation_dead_letters where id = '$dl'")
 is "marked again: nothing left to close, who and when stay the first" "$(review "$run" "$F1") $(letter "$dl") $(q "select resolved_at = '$w' from public.automation_dead_letters where id = '$dl'")" '{"reviewed": true, "dead_letters_resolved": 0} '"dismissed:$F2:true t"
 w=$(q "select resolved_at from public.automation_dead_letters where id = '$RETRIED_DL'")
 is "a dead letter a manager retried keeps its own who and when" "$(review "$(run_of "$RETRIED_EV")") $(letter "$RETRIED_DL") $(q "select resolved_at = '$w' from public.automation_dead_letters where id = '$RETRIED_DL'")" '{"reviewed": true, "dead_letters_resolved": 0} '"retried:$E3:true t"
+is "after all of the above the Health tab counts the open dead letters, fewer than there are" "$(overview) $(q "select (count(*) filter (where status = 'open') < count(*))::text from public.automation_dead_letters")" "$(q "select count(*) filter (where status = 'open') from public.automation_dead_letters") true"
+[ "${BEFORE:-0}" = 1 ] || is "only that count's line changed in the function" "$(q "select replace(regexp_replace(pg_get_functiondef('$OVERVIEW'::regprocedure), '\n\s*-- zella_dead_letter_retry:[^\n]*', ''), \$t\$where status = 'open'));\$t\$, \$t\$where status <> 'resolved'));\$t\$) = (select definition from public.zella_function_archive where migration = 'zella_dead_letter_retry' and signature = '$OVERVIEW')")" t
 is "every dead letter is in a state the table has" "$(q "select count(*) from public.automation_dead_letters where status not in ('open', 'retried', 'dismissed')")" 0
 
 # ---- (e) drift: a changed version stops the file and the rollback, and changes nothing ----
@@ -161,6 +193,10 @@ if [ "${BEFORE:-0}" != 1 ]; then
   def=$(q "select pg_get_functiondef('$EVENT_RETRY'::regprocedure)")
   q "do \$\$ begin execute replace(pg_get_functiondef('$EVENT_RETRY'::regprocedure), 'Reload the page.', 'Reload.'); end \$\$" > /dev/null; c=$(fp)
   has "a zella_retry_event that is not the one the rule was copied from stops the file" "$(run "$F")" "VERSION_MISMATCH: public.zella_retry_event(uuid,text)"; is "which changed nothing" "$(fp)" "$c"
+  "${PD[@]}" -c "$def" > /dev/null; is "put back" "$(fp)" "$applied"
+  def=$(q "select pg_get_functiondef('$OVERVIEW'::regprocedure)")
+  q "do \$\$ begin execute replace(pg_get_functiondef('$OVERVIEW'::regprocedure), '30 days', '31 days'); end \$\$" > /dev/null; c=$(fp)
+  has "a changed zella_admin_automation_overview stops the file" "$(run "$F")" VERSION_MISMATCH; has "and the rollback" "$(run "$RB")" ROLLBACK_DRIFT; is "neither changed anything" "$(fp)" "$c"
   "${PD[@]}" -c "$def" > /dev/null; is "put back" "$(fp)" "$applied"
   q "alter table public.automation_dead_letters drop constraint automation_dead_letters_status_check, add constraint automation_dead_letters_status_check check (status in ('open', 'retried', 'dismissed', 'resolved'))" > /dev/null
   has "another list of dead letter states stops the file" "$(run "$F")" "VERSION_MISMATCH: automation_dead_letters_status_check"

@@ -1,6 +1,6 @@
-# 25 Dec 2026: a dead letter's retry could run an event twice, and "Mark as reviewed" failed
+# 25 Dec 2026: a dead letter's retry could run an event twice, "Mark as reviewed" failed, and Health counted every dead letter
 
-**What was wrong.** Two applied functions, found by an audit on isolated copies of production.
+**What was wrong.** Three applied functions, found by an audit on isolated copies of production.
 
 - `zella_retry_dead_letter` (a business's owner, admin or manager) looked only at the dead letter's own status. It set the event
   back to `received` whatever the event and its runs said. A dead letter stays open when an admin sends its event back
@@ -10,6 +10,8 @@
 - `zella_admin_run_reviewed` ("Mark as reviewed" on Operations, Automations) set a dead letter's status to `resolved`. The table
   allows `open`, `retried` and `dismissed`, so the call failed for every run that has a dead letter, and showed the database's raw
   words.
+- `zella_admin_automation_overview` counted `dead_letters_open` as every dead letter whose status is not `resolved`. None ever is,
+  so the Health tab's "Unresolved dead letters" was every dead letter there has been, the retried and dismissed ones too.
 
 **What changed** (`sql/zella_dead_letter_retry.sql`, built, not applied; its own pull request).
 
@@ -23,21 +25,25 @@
 - "Mark as reviewed" dismisses the run's open dead letters, with who and when, as `zella_dismiss_dead_letter` does. `dismissed`
   already means "closed by a person without a retry", the "Needs you" count reads `open`, and no reader knows a fourth state, so
   the table's check was not widened. A dead letter that was retried or dismissed before keeps its own who and when.
+- The Health tab's count is the open dead letters. Its words, "Unresolved dead letters", were already right for that: a dead
+  letter is resolved (`resolved_by`, `resolved_at`) when someone retries, dismisses or reviews it. Only the number was wrong.
+- The same dead letter pressed after an admin's retry is refused at each moment: while the event waits again, while its new run
+  is going, and after it ran. Nothing changes and the text goes out once (checked through the real functions).
 - The admin page showed "Mark as reviewed" while the dead letter was not `resolved`, which is always. It now shows it while the
   dead letter is open, there is none, or the run still needs a person (`mayReviewRun`, `web/src/admin/opsKit/opsWords.js`).
-- `sql/zella_erase_customer_unkeyed_copies.sql` (pull request #696, pending) replaces neither function. It adds a trigger on
+- `sql/zella_erase_customer_unkeyed_copies.sql` (pull request #696, pending) replaces none of the three functions. It adds a trigger on
   `automation_events` that refuses a change to an erased customer's event. The two files apply in either order: this suite passes
   with that file applied first, and that file's suite passes with this one applied first (run on copies, 25 Dec 2026).
 
 **Not changed, still open.**
 
 - No screen calls `zella_retry_dead_letter` or `zella_dismiss_dead_letter`. A business has no page for its dead letters yet.
-- `zella_admin_automation_overview` counts `dead_letters_open` as every dead letter whose status is not `resolved`, which is all
-  of them, so the Health tab's "Unresolved dead letters" also counts the retried and dismissed ones. Same cause; its own change.
 - An admin's retry (`zella_retry_event`, `zella_admin_run_retry`) leaves the event's dead letter open. It stays in "Needs you"
-  until a manager dismisses it or an admin marks the run reviewed.
+  until a manager dismisses it or an admin marks the run reviewed. Closing it on the admin's retry is a later change.
+- No other function reads or writes `resolved` on `automation_dead_letters` (every function body on the copy of production was
+  searched, 25 Dec 2026).
 
 **Lesson.** When one way back into a queue gets a safety rule, every other way back gets it in the same change: list the
 functions that set the row to its starting state (`grep` for the status) before closing the finding. And a status a function
-writes is checked against the table's own list by a test that calls the function on a row that takes that path: this one was
-never called by a test with a dead letter present.
+writes or filters on is checked against the table's own list by a test that calls the function on a row that takes that path:
+neither function was ever called by a test with a dead letter present, and a filter on a state that does not exist fails silently.
