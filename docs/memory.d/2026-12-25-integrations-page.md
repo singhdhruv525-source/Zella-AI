@@ -33,3 +33,9 @@
     were told); when Facebook and Instagram were disconnected by the team (only "Remove" in Settings is recorded); when a website form was switched off or removed; anything for
     the chat box apart from its leads. Reviews count by the day they were written on Google, not the day they were fetched.
 - **Lesson:** a function a platform admin calls can't prove its answer by reading tables in the same session: row security hides them from the admin. Check as the test's own role.
+
+**Two notes from the audit of #1021 (25 Dec 2026), built, to go with the next push of this branch.** (1) Characters nobody sees (zero width
+spaces, direction marks, the byte order mark) are taken out of the other CRM's name before it is saved, so the same name with and without
+them is one CRM for the business and in the team's count. (2) A business can send at most 10 new integration requests in 24 hours
+(`TOO_MANY_REQUESTS`, with its own sentence on the page); the same words again within 10 minutes are still the same ticket, and every other
+request from Settings (`zella_business_request`) is as before. Both failed first on the suite (`tests/integrations_page/run.sh`, 68 checks).

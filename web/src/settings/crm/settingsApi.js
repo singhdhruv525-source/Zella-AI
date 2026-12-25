@@ -8,7 +8,7 @@ const SAY = {
   BAD_LOGO_URL: "That logo couldn't be used. Upload it again.", BAD_HOURS: "Check the opening and closing times.", CLOSES_BEFORE_OPENS: "The opening and closing times can't be the same.", HOURS_OVERLAP: "Two time ranges overlap. Check ranges that continue into the next day.",
   BAD_DATES: "The end date can't be before the start date, or more than a year after it.", IN_THE_PAST: "That date has passed.", BAD_DURATION: "Duration is from 5 to 480 minutes.", NO_RECEPTIONIST: "Services are saved with your AI receptionist, which isn't set up yet.",
   BAD_URL: "Enter a full link that starts with https://", BAD_ORIGIN: "Enter each website as an address only, like https://www.example.com.", TOO_MANY_ORIGINS: "Add up to 10 websites.", TARGET_NOT_ACTIVE: "That person isn't an active member of the team.",
-  HOUR_REQUIRED: "Choose a time.", BAD_RECIPIENTS: "Choose at least one recipient.", lead_questions_business_id_key_key: "This question already exists.",
+  TOO_MANY_REQUESTS: "You've sent 10 integration requests in the last 24 hours. Try again tomorrow.", HOUR_REQUIRED: "Choose a time.", BAD_RECIPIENTS: "Choose at least one recipient.", lead_questions_business_id_key_key: "This question already exists.",
 };
 export const say = (e) => { const m = e?.message ?? String(e), k = Object.keys(SAY).find((c) => m.includes(c)); return k ? SAY[k] : explain(e); };
 const words = (e) => (e?.said ? e : Object.assign(new Error(say(e)), { said: true }));

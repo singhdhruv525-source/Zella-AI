@@ -123,5 +123,20 @@ is "one that was answered is gone from the list; one being worked on stays" "$(a
 q "set session_replication_role = replica; insert into public.support_tickets (business_id, subject, description, category, metadata, created_at) select '$B', 'Integration request: old ' || i, 'Old request ' || i, 'other', '{\"kind\": \"feature\", \"source\": \"business_settings\", \"tag\": \"integration_request\"}', now() - i * interval '1 day' from generate_series(1, 25) i" > /dev/null
 is "at most 20, the newest" "$(adm "concat_ws(' ', jsonb_array_length(r -> 'requests'), r #>> '{requests,0,text}', r #>> '{requests,19,text}')")" "20 Toast, our till Old request 14"
 
+echo "-- two notes from the audit of #1021 (25 Dec 2026)"
+# characters nobody sees: the same name with and without them is one CRM, for the business and in the team's count
+is "a zero width space, a direction mark and a byte order mark in a name are taken out: it is saved and counted as the name everybody else wrote" \
+  "$(save 08 "$C" "E'\\ufeffHub\\u200bSpot\\u202e'") $(crm "$C") $(adm "$CRMS" | cut -d'|' -f1 | xargs)" '{"other_crm": "HubSpot"} HubSpot HubSpot:4'
+is "a name of nothing but such characters is no name" "$(save 08 "$C" "E'\\u200b\\u2060 '") $(crm "$C")" '{"other_crm": null} none'
+# at most 10 new requests from one business in 24 hours; C has sent one so far
+for i in 2 3 4 5 6 7 8 9; do req 08 "$C" "'Request number $i'" > /dev/null; done
+is "the tenth request in 24 hours is sent; the eleventh is refused in words the page has, and no ticket is made" \
+  "$(may 08 "zella_integration_request('$C', 'Request number 10')") $(req 08 "$C" "'Request number 11'") $(tickets "$C")" "yes TOO_MANY_REQUESTS 10"
+is "at the limit, the same words again are still the same ticket, another business still sends, and any other request from Settings is as before" \
+  "$([ "$(req 08 "$C" "'Request number 10'")" = "$(req 08 "$C" "'Request number 10'")" ] && [[ "$(req 08 "$C" "'Request number 10'")" == '{"ticket_id"'* ]] && echo same) $(may 01 "zella_integration_request('$A', 'One more for A')") $(ask 08 "public.zella_business_request('$C', 'feature', 'Something else', 'Not an integration', '{}'::jsonb) is not null") $(tickets "$C")" "same yes t 11"
+q "update public.support_tickets set created_at = now() - interval '24 hours 1 minute' where business_id = '$C' and description = 'Request number 2'" > /dev/null
+is "a day later there is room again: one request older than 24 hours no longer counts" "$(may 08 "zella_integration_request('$C', 'Request number 11')") $(req 08 "$C" "'Request number 12'")" "yes TOO_MANY_REQUESTS"
+grep -q 'TOO_MANY_REQUESTS: "' "$REPO/web/src/settings/crm/settingsApi.js" && ok "the page has a sentence for the limit" || bad "the page has no sentence for TOO_MANY_REQUESTS"
+
 pcy_drift "do \$\$ begin execute replace(pg_get_functiondef('public.zella_admin_integration_asks()'::regprocedure), 'limit 20', 'limit 21'); end \$\$"
 pcy_end

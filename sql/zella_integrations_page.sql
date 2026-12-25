@@ -62,7 +62,7 @@ begin
   if not exists (select 1 from pg_trigger where tgrelid = 'public.businesses'::regclass and tgname = 'zella_payment_stop_guard' and tgenabled = 'O') then
     raise exception 'VERSION_MISMATCH: the payment stop guard is not on public.businesses';
   end if;
-  if v_new not like '0 %' and v_new <> '4 cfff18bd89cb268d7cb7f4bd5d8b670e' then
+  if v_new not like '0 %' and v_new <> '4 2096ddf4fa66a4c4c17676257fede2a1' then
     raise exception 'VERSION_MISMATCH: a function of this file is there in another version';
   end if;
 end $$;
@@ -169,7 +169,8 @@ end $$;
 -- the row refuses it (PAYMENT_REQUIRED), as it refuses the review link and the message policy. Saving what is already saved writes nothing.
 create or replace function public.zella_other_crm_save(p_business_id uuid, p_name text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v text := nullif(regexp_replace(coalesce(p_name, ''), '^\s+|\s+$', '', 'g'), ''); v_old text;
+-- characters nobody sees (zero width, direction marks, the byte order mark) are taken out first: the same name with and without them is one CRM
+declare v text := nullif(regexp_replace(regexp_replace(coalesce(p_name, ''), '[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]', '', 'g'), '^\s+|\s+$', '', 'g'), ''); v_old text;
 begin
   if auth.uid() is null or not public.zella_can_change_settings(p_business_id) then raise exception 'NOT_ALLOWED'; end if;
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
@@ -200,13 +201,20 @@ begin
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   -- 1 to 500 characters; lines and tabs are text, any other control character is not
   if length(v) not between 1 and 500 or v ~ '[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]' then raise exception 'BAD_INPUT'; end if;
-  -- the same words from the same person within 10 minutes are the same request (the answer was lost, or the button was pressed twice): two at once wait here
-  perform pg_advisory_xact_lock(hashtextextended('zella_integration_request:' || p_business_id || ':' || auth.uid(), 0));
+  -- the same words from the same person within 10 minutes are the same request (the answer was lost, or the button was pressed twice): two at once wait
+  -- here, one business at a time, so the day's count below is exact
+  perform pg_advisory_xact_lock(hashtextextended('zella_integration_request:' || p_business_id, 0));
   select t.id into v_id from public.support_tickets t
    where t.business_id = p_business_id and t.created_by = auth.uid() and t.metadata ->> 'tag' = 'integration_request' and t.description = v
      and t.created_at > now() - interval '10 minutes'
    order by t.created_at, t.id limit 1;
   if v_id is not null then return jsonb_build_object('ticket_id', v_id); end if;
+  -- at most 10 new requests from one business in 24 hours: each is a ticket somebody reads (the audit sent 30 in a row, 25 Dec 2026). Only here:
+  -- zella_business_request keeps its own rules for every other kind of request
+  if (select count(*) from public.support_tickets t where t.business_id = p_business_id and t.metadata ->> 'tag' = 'integration_request'
+        and t.created_at > now() - interval '24 hours') >= 10 then
+    raise exception 'TOO_MANY_REQUESTS';
+  end if;
   v_id := public.zella_business_request(p_business_id, 'feature', 'Integration request: ' || left(regexp_replace(v, '\s+', ' ', 'g'), 80), v, '{}'::jsonb);
   update public.support_tickets set metadata = jsonb_set(metadata, '{tag}', '"integration_request"'::jsonb) where id = v_id and business_id = p_business_id;
   if not found then raise exception 'NOT_SAVED'; end if;
