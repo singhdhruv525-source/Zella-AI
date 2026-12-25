@@ -62,6 +62,11 @@ may not list, which is not true even for a short while (`NN-11`). So the new bel
 yet. It also waits for that count before it says calm. The price of this order: until the SQL file lands the trigger still writes subjects
 and the bell still shows them to every admin, as today, so the SQL file follows soon.
 
+**The bell's own words (owner's review of the pictures).** The header counted only the alerts listed ("4 open") over a notice that 2 more
+were not listed: it now counts every open alert and says how many are listed ("6 open, 4 listed here"), and says nothing until the kept
+count has come. "Got it" was shown to every admin although the database lets only `support.manage` acknowledge an alert, whatever its
+kind (`zella_admin_acknowledge_alert`): it is offered only to an admin who has it (`mayAcknowledgeAlerts`).
+
 **Alert emails frozen earlier.** A digest put together before the SQL file and never answered by the provider is sent again as it was. The
 deploy steps hold a read only count of such digests that carry an old support alert's detail, to run before `email_live` is switched on:
 0 needs nothing more, anything else is the owner's decision. The suite runs that same select (0 on the copy, 1 after one is added).

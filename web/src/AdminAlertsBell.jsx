@@ -3,7 +3,7 @@ import { Icon } from "./BusinessUI";
 import { supabase } from "./supabase";
 import { formatRelative } from "./lib/format.js";
 import { chime, deviceAlerts, desktopAlert, tabCount, unlockAlerts } from "./liveAlerts";
-import { alertTotal, bellCount, bellLeftOut, bellPanelLeftOut, bellPanelState, bellRetry, countBadge } from "./admin/honestNumbers.js";
+import { alertTotal, bellCount, bellHead, bellLeftOut, bellPanelLeftOut, bellPanelState, bellRetry, countBadge } from "./admin/honestNumbers.js";
 import { Popup } from "./ui/Popup";
 import { Alert, Done, Tag, Timeline, TimelineItem } from "./ui/PopupParts";
 import { TICKET_WORDS_NEED_SUPPORT, alertsLeftOutText } from "./copy/ticketWords.js";
@@ -21,7 +21,9 @@ const ICON = {
 const ago = (v) => formatRelative(v) || "Just now";
 const LIST_LIMIT = 40;
 
-export default function AdminAlertsBell({ onOpenMonitoring }) {
+// canAcknowledge: this admin may acknowledge alerts (honestNumbers.js mayAcknowledgeAlerts: support.manage, as the database asks). Without it no
+// "Got it" is offered: the database would refuse it.
+export default function AdminAlertsBell({ onOpenMonitoring, canAcknowledge = false }) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
@@ -106,10 +108,9 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
   const loud = loudTotal.value;
   const urgent = bellCount(counts?.urgent, list.filter((a) => a.severity === "urgent").length) > 0;   // any urgent one, exact or seen
   const total = alertTotal(counts?.all, list.length, full);
-  const openTotal = total.value;
   const badge = countBadge(loudTotal);   // "?" when a full list shows no loud alerts and the count failed
-  const head = total.atLeast ? `At least ${openTotal} open, exact count unavailable`
-    : openTotal ? `${openTotal} open${openTotal > list.length ? `, newest ${list.length} shown` : ""}` : "";
+  // every open alert, and how many are listed when some are kept from this admin (the notice below says why)
+  const head = bellHead(total, list.length, kept);
   return (
     <div className="owner-bell">
       <button ref={bell} type="button" className="owner-icon-button" aria-label={loadFailed ? "Platform alerts (couldn't load)" : badge === "?" ? "Platform alerts (count unavailable)" : loud ? `${loudTotal.atLeast ? "At least " : ""}${loud} platform alerts` : "Platform alerts"} aria-expanded={open} title="Platform alerts" onClick={() => setOpen(!open)}>
@@ -145,8 +146,8 @@ export default function AdminAlertsBell({ onOpenMonitoring }) {
                 <TimelineItem key={a.id} state={a.severity === "urgent" ? "bad" : a.severity === "warning" ? "now" : ""} icon={ICON[a.kind] ?? (a.severity === "urgent" ? "error" : "info")}
                   title={a.title}
                   tag={<Tag tone={a.severity === "urgent" ? "d" : a.severity === "warning" ? "w" : ""}>{LABEL[a.severity] ?? "Info"}</Tag>}
-                  note={<>{a.detail && <>{a.detail}<br /></>}{ago(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}{" "}
-                    <button type="button" className="zp-link" disabled={busy} onClick={() => acknowledge(a)} title="Acknowledge">Got it</button></>} />
+                  note={<>{a.detail && <>{a.detail}<br /></>}{ago(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}
+                    {canAcknowledge && <>{" "}<button type="button" className="zp-link" disabled={busy} onClick={() => acknowledge(a)} title="Acknowledge">Got it</button></>}</>} />
               ))}
             </Timeline>
           )}

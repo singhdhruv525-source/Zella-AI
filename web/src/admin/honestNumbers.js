@@ -78,6 +78,26 @@ export function bellPanelLeftOut(panel, leftOut) {
   return leftOut > 0 ? "left_out" : "calm";
 }
 
+// The panel's header line. The exact counts come from the alerts this admin may list (row security applies to them), so the alerts kept from them are
+// added: the header counts every open alert and says how many are listed, and the notice under it says why the rest are not ("6 open, 4 listed here" over
+// "2 open alerts about support tickets are not listed here."). Nothing is said until the kept count of this refresh has come (null): a total that left
+// some out would be wrong. With none kept the line is as it always was.
+export function bellHead(total, shown, kept) {
+  if (kept === null || kept === undefined) return "";
+  const listed = Number(total?.value) || 0, k = Number.isInteger(kept) && kept > 0 ? kept : 0, all = listed + k;
+  if (total?.atLeast) return `At least ${all} open, exact count unavailable`;
+  if (!all) return "";
+  if (!k) return `${listed} open${listed > shown ? `, newest ${shown} shown` : ""}`;
+  if (!listed) return `${all} open, none listed here`;
+  return `${all} open, ${listed > shown ? `newest ${shown} of ${listed}` : listed} listed here`;
+}
+
+// "Got it" acknowledges an alert. The database lets an admin with support.manage do that, for every kind of alert (zella_admin_acknowledge_alert,
+// sql/zella_admin_permissions.sql; owner-provision-business asks the same for alert_set). An admin without it gets no button: one that could only be
+// refused is not offered. `can` is the signed in admin's permission check (adminPermissions.js); without it, no button (fails closed).
+export const ALERT_ACKNOWLEDGE_PERMISSION = "support.manage";
+export const mayAcknowledgeAlerts = (can) => typeof can === "function" && can(ALERT_ACKNOWLEDGE_PERMISSION) === true;
+
 // The bell's re-reads after "updating": at most `max` in a row. Only a load that agrees (the list, or calm) resets the
 // count, and the 30 second refresh does too (AdminAlertsBell). "checking", which every re-read passes through while its
 // counts are on their way, keeps the count, as do "uncounted", "loading" and "failed".

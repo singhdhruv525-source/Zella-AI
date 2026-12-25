@@ -34,6 +34,7 @@ import HelpAssistantPage from "./admin/helpAssistant/HelpAssistantPage.jsx";
 import { supportChatRedirect, chatPath, openChatOf } from "./admin/helpAssistant/helpAssistantNav.js";
 import SecurityAbuse from "./SecurityAbuse";
 import AdminAlertsBell from "./AdminAlertsBell";
+import { mayAcknowledgeAlerts } from "./admin/honestNumbers.js";
 import { supabase } from "./supabase";
 import { applyProfileZone, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
 import { useZones } from "./lib/useZones";
@@ -542,7 +543,7 @@ export default function OwnerDashboard({ onSignOut }) {
                   <Icon name={searchOpen ? "close" : "search"} />
                 </button>
               )}
-              {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
+              {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} canAcknowledge={mayAcknowledgeAlerts(can)} />}
             </>}
             search={(
               <div className="owner-search">
@@ -596,7 +597,7 @@ export default function OwnerDashboard({ onSignOut }) {
               />
               <kbd>⌘ K</kbd>
             </div>}
-            {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} />}
+            {can("businesses.view") && <AdminAlertsBell onOpenMonitoring={() => goTo("Platform operations")} canAcknowledge={mayAcknowledgeAlerts(can)} />}
             {can("support.manage") && <ChatWaitingToast onJoin={(id) => navigate(chatPath(id))} onOpenList={() => navigate(chatPath())} />}
             <button className="owner-icon-button" type="button" aria-label="Appearance and theme" title="Appearance and theme"
               onClick={() => navigate("/settings/account")}>

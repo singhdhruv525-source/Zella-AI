@@ -721,7 +721,9 @@ the owner and the partner, have exactly the same platform rights everywhere, man
 built in `claude/partner-equal-owner`, not live yet; two-person rules still need both owners). An admin alerts bell shows
 platform alerts live. The alert of an urgent, a cancellation or a plan change request names the business and the ticket,
 never what the ticket says; an alert from before that change shows only with `support.manage`, and the bell tells
-anyone else how many are not listed (25 Dec 2026, built, not applied). Every admin pop-up (the alerts panel, a business's actions, a Verification desk document, the
+anyone else how many are not listed (25 Dec 2026, built, not applied). Its header then counts every open alert and
+says how many are listed ("6 open, 4 listed here"), and "Got it" is offered only to an admin who may acknowledge an
+alert (`support.manage`, as the database asks). Every admin pop-up (the alerts panel, a business's actions, a Verification desk document, the
 AI and phone dialogs, an offer claim, every confirm) is one shared pop-up (owner decision MA3, 2 Dec 2026): a side
 panel, a dialog, or a bottom sheet on a phone. Focus moves into it and stays there, and goes back where it was when it
 closes. Escape, Close, the scrim, Cancel and Go back close it, after a "Leave without saving?" check when something

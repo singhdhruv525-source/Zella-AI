@@ -4,7 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { alertTotal, answerRateNote, bellPanelState, bellRetry, countBadge, bellCount, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
+import { ALERT_ACKNOWLEDGE_PERMISSION, alertTotal, answerRateNote, bellHead, bellPanelState, bellRetry, countBadge, bellCount, mayAcknowledgeAlerts, routingEmptyWords, sentCount } from "../src/admin/honestNumbers.js";
+import { alertsLeftOutText } from "../src/copy/ticketWords.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
@@ -55,7 +56,9 @@ test("the bell when the exact count fails: a lower bound or the full list's own 
   // not counted, the list wasn't full: the list is every open alert, so its length is exact
   assert.deepEqual(alertTotal({ error: { message: "x" } }, 12, false), { value: 12, atLeast: false });
   const bell = src("AdminAlertsBell.jsx");
-  assert.match(bell, /exact count unavailable/);
+  // the header's words are built by bellHead (honestNumbers.js) from that total: a lower bound still says so
+  assert.equal(bellHead(alertTotal({ error: { message: "x" } }, 40, true), 40, 0), "At least 40 open, exact count unavailable");
+  assert.match(bell, /bellHead\(total, list\.length, kept\)/);
   assert.match(bell, /alertTotal\(/);
 });
 
@@ -131,4 +134,59 @@ test("the tab title shows the label it is given, a lower bound or an unknown cou
   tabCount(""); assert.equal(document.title, "Zella Voice");
   tabCount(0); assert.equal(document.title, "Zella Voice");
   delete globalThis.document;
+});
+
+// The header and the notice under it must add up for the reader: the header counts every open alert and says how many are listed, the notice says why
+// the rest are not (owner's review of the picture, 25 Dec 2026: "4 open" over "2 ... are not listed" read as if 2 of the 4 were missing)
+test("the bell's header counts every open alert and says how many are listed; with none kept back it reads as before", () => {
+  const exact = (n) => ({ value: n, atLeast: false });
+  // nothing kept from this admin (Support access, or a database before sql/zella_ticket_subjects.sql): the old words
+  assert.equal(bellHead(exact(4), 4, 0), "4 open");
+  assert.equal(bellHead(exact(57), 40, 0), "57 open, newest 40 shown");
+  assert.equal(bellHead(exact(0), 0, 0), "");
+  assert.equal(bellHead({ value: 40, atLeast: true }, 40, 0), "At least 40 open, exact count unavailable");
+  // two alerts kept back: 4 listed + 2 not listed = 6 open
+  assert.equal(bellHead(exact(4), 4, 2), "6 open, 4 listed here");
+  assert.equal(bellHead(exact(1), 1, 1), "2 open, 1 listed here");
+  assert.equal(bellHead(exact(0), 0, 2), "2 open, none listed here");
+  assert.equal(bellHead(exact(50), 40, 2), "52 open, newest 40 of 50 listed here");
+  assert.equal(bellHead({ value: 40, atLeast: true }, 40, 2), "At least 42 open, exact count unavailable");
+  // the two numbers a reader sees add up to the header's: listed + the notice's count
+  for (const [listed, kept] of [[4, 2], [1, 1], [9, 3], [0, 5]]) {
+    const head = bellHead(exact(listed), listed, kept), notice = alertsLeftOutText(kept);
+    assert.equal(Number(head.match(/^(\d+) open/)[1]), listed + Number(notice.match(/^(\d+) open alert/)[1]), `${head} | ${notice}`);
+  }
+  // the kept count of this refresh has not come yet: no total is said that might leave some out
+  assert.equal(bellHead(exact(4), 4, null), "");
+  assert.equal(bellHead(exact(4), 4, undefined), "");
+  // anything but a whole number above zero is none kept
+  for (const k of [-1, 1.5, "2", NaN]) assert.equal(bellHead(exact(4), 4, k), "4 open");
+  const bell = src("AdminAlertsBell.jsx");
+  assert.match(bell, /const head = bellHead\(total, list\.length, kept\);/);
+  assert.doesNotMatch(bell, /\$\{openTotal\} open/, "the header's words are built in one place");
+});
+
+// "Got it" acknowledges an alert, and the database lets only support.manage do that, for every kind of alert. An admin without it was shown the button
+// on every alert and refused on pressing it.
+test("Got it is offered only to an admin who may acknowledge alerts: support.manage, as the database and the edge function ask", () => {
+  assert.equal(ALERT_ACKNOWLEDGE_PERMISSION, "support.manage");
+  const canOf = (perms) => (p) => perms.includes(p);
+  assert.equal(mayAcknowledgeAlerts(canOf(["support.manage"])), true);
+  assert.equal(mayAcknowledgeAlerts(canOf(["businesses.view", "audit.view", "support.manage"])), true);
+  assert.equal(mayAcknowledgeAlerts(canOf(["businesses.view", "businesses.manage", "audit.view", "security.view"])), false);
+  assert.equal(mayAcknowledgeAlerts(canOf([])), false);
+  assert.equal(mayAcknowledgeAlerts(undefined), false, "no permission check: no button (fails closed)");
+  assert.equal(mayAcknowledgeAlerts(() => "yes"), false, "only a plain true");
+  // the rule is the database's: one permission for the function, whatever the alert's kind
+  const sql = readFileSync(new URL("../../sql/zella_admin_permissions.sql", import.meta.url), "utf8");
+  assert.match(sql, /\('public\.zella_admin_acknowledge_alert\(uuid\)', 'support\.manage',/);
+  const settings = readFileSync(new URL("../supabase/functions/owner-provision-business/settings.ts", import.meta.url), "utf8");
+  assert.match(settings, /alert_set: "support\.manage"/);
+  const bell = src("AdminAlertsBell.jsx");
+  assert.match(bell, /export default function AdminAlertsBell\(\{ onOpenMonitoring, canAcknowledge = false \}\)/, "without being told, no button");
+  assert.match(bell, /\{canAcknowledge && <>\{" "\}<button type="button" className="zp-link" disabled=\{busy\} onClick=\{\(\) => acknowledge\(a\)\} title="Acknowledge">Got it<\/button><\/>\}/);
+  assert.equal(bell.match(/>Got it</g).length, 1, "the one button, inside the check");
+  const shell = src("OwnerDashboard.jsx");
+  assert.equal(shell.match(/<AdminAlertsBell /g).length, 2);
+  assert.equal(shell.match(/<AdminAlertsBell onOpenMonitoring=\{\(\) => goTo\("Platform operations"\)\} canAcknowledge=\{mayAcknowledgeAlerts\(can\)\} \/>/g).length, 2, "both places the bell is shown");
 });
