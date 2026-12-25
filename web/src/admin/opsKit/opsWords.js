@@ -76,6 +76,12 @@ export const plainLabel = (row) => PLAIN_LABEL[row?.key] ?? row?.label ?? "";
 // always passes in the database too. Hiding is not forbidding (UX-3): the database checks every change again.
 export const may = (me, permission) => me?.platform_owner === true || Boolean(me?.permissions?.includes(permission));
 
+// "Mark as reviewed" shows while it has something to close: a failed workflow run whose dead letter is still open, or that
+// has none, or that still needs a person. A dead letter is open, retried or dismissed (a reviewed one is dismissed); there
+// is no "resolved" state, so the old test for it offered the button again on a run that was already reviewed.
+export const mayReviewRun = (kind, run, deadLetter) =>
+  Boolean(run) && kind === "workflow" && run.status === "failed" && (!deadLetter || deadLetter.status === "open" || Boolean(run.needs_manual));
+
 // Operations, Integrations (D-387): what zella_admin_integration_asks answered, as the two cards draw it.
 // Only what reads as a name and a count is drawn; a request without its ticket has nothing to open and is left out.
 export const crmRows = (data) => (Array.isArray(data?.other_crms) ? data.other_crms : []).filter((c) => c && typeof c.name === "string" && c.name.trim() && Number.isFinite(Number(c.businesses)) && Number(c.businesses) > 0)

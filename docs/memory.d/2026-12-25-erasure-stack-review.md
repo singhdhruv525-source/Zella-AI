@@ -35,7 +35,8 @@ reviewer, was a real gap and is fixed too. Each change has a test that failed fi
   and its dead letter stayed open. An event whose run had already sent a text could then be sent back to run on a
   redacted payload, three ways: `zella_retry_event`, `zella_admin_run_retry` (it also takes a rejected event, so one the
   erasure had rejected with a failed run behind it) and the business's own `zella_retry_dead_letter`, which checks
-  nothing about the event. All three are live, so none is edited. The erasure makes the event final instead: a failed
+  nothing about the event (it does with `sql/zella_dead_letter_retry.sql`, built, not applied). All three are live, so
+  none is edited. The erasure makes the event final instead: a failed
   event is rejected too and marked `customer_erased`; its failed runs are cancelled; its dead letters lose their reason
   and the open ones are dismissed; and the new trigger `zella_erased_event_final` on `automation_events` refuses a change
   of such an event's status, which also stops a retry that read the event before the erasure and waited for its lock
@@ -53,7 +54,9 @@ reviewer, was a real gap and is fixed too. Each change has a test that failed fi
 - **Seen, not changed:** `zella_admin_run_reviewed` sets a dead letter's status to `resolved`, which the table's check
   does not allow (`open`, `retried`, `dismissed`), so marking a failed run reviewed fails when its event has a dead
   letter (tried on an isolated copy of production), and `zella_retry_dead_letter` puts any event back without looking at
-  its status or its runs, also for a customer who was not erased. Both are live and outside this stack.
+  its status or its runs, also for a customer who was not erased. Both are live and outside this stack. Both have their
+  fix since: `sql/zella_dead_letter_retry.sql`, built, not applied (`docs/memory.d/2026-12-25-dead-letter-retry.md`). It
+  applies before or after this stack's files and changes none of their functions.
 - **Lesson:** a state that must be final is made final where it is stored, not by each reader's check: three functions
   could put an event back, and one of them was not in the review.
 - **Lesson:** a fingerprint that changes low in a stack changes every guard above it. Each was found by searching for the

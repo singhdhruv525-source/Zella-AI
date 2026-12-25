@@ -11,7 +11,7 @@ import { Icon } from "@/Icon";
 import { navigate } from "../../router";
 import { PERIODS, durationText, numText, rpc, since, useLoad, useOptions, words, whenText } from "../adminOps";
 import { DataTable, ErrorNote, Facts, Filters, Muted, NotAvailable, Pager, Panel, Pill, ReasonDialog, Search, Select, Side, SubHead, Timeline } from "./kit.jsx";
-import { AUTOMATION_VIEWS, PAGE, TAP, may, opsPath, vendorWords } from "./opsWords.js";
+import { AUTOMATION_VIEWS, PAGE, TAP, may, mayReviewRun, opsPath, vendorWords } from "./opsWords.js";
 
 const tone = (s) => (s === "active" || s === "succeeded" ? "success" : s === "failed" ? "danger" : s === "paused" || s === "running" ? "warning" : "neutral");
 const STATUS_LABEL = { disabled: "Archived" };
@@ -179,7 +179,7 @@ function RunSheet({ row, me, onClose, onOpenBusiness, onChanged }) {
   const [action, setAction] = useState(null);
   const r = d.data?.run;
   const manage = may(me, "integrations.manage");
-  const mayReview = r && row.kind === "workflow" && r.status === "failed" && (d.data.dead_letter?.status !== "resolved" || r.needs_manual);
+  const mayReview = mayReviewRun(row.kind, r, d.data?.dead_letter);
   return (
     <Side title={r?.name ?? "Run"} description={r ? `${r.business_name ?? "Platform"}, ${words(r.status)}` : null} onClose={onClose}>
       <ErrorNote error={d.error} onRetry={d.reload} />
