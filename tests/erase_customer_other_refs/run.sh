@@ -40,16 +40,22 @@ TEXTS_AFTER="a1e4c0fe2fab9aba848d431f29ed16c1 2ffc0995ab2937505acacbe4747985b9 f
 LATE_TEXT="$REPO/tests/erase_customer_other_refs/late_text.sql"
 WRITERS_AFTER="0ed39fc2dd516700e2ca24dd97ccf8d8 fd5428a3a409e6fc776f605428c58e13 351e8a982c1608b9e24e2acdfb45a682 870e5bcf42307ad620c5657ede7d1f36 a676d2e574633fd259d8eb937e307187 ec3bdba957628561669d70a175211bd5"
 
-# label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
+# label | the applied file whose state just before it is built (empty: production now) | md5 of zella_erase_customer and
+# zella_erase_customer_records after this file
+# The two earlier states: zella_erase_customer before #728 (sql/zella_merge_keeps_opt_out.sql; a278daab), and production
+# before #255 (sql/zella_staff_own_work.sql), which came before #728, so it has a278daab too. Until 25 Dec 2026 they
+# were made by running those files' rollbacks on production now; the files applied on 25 Dec 2026 replaced
+# zella_merge_customers and zella_complete_task, which those rollbacks check, so both refuse now (ROLLBACK_DRIFT).
+# Each case is built as production just before the file instead (tests/lib/build_live.sh --until).
 cases=(
   "production||e41f3d8ba1385e7e376ba2392f088f36 71910c4dab40284f1dbbcc2f47b99831"
-  "#728 rolled back|sql/rollback/zella_merge_keeps_opt_out_rollback.sql|a278daabcdd89449c3eacaff4f68accf 71910c4dab40284f1dbbcc2f47b99831"
-  "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|e41f3d8ba1385e7e376ba2392f088f36 71910c4dab40284f1dbbcc2f47b99831"
+  "before #728|zella_merge_keeps_opt_out|a278daabcdd89449c3eacaff4f68accf 71910c4dab40284f1dbbcc2f47b99831"
+  "before zella_staff_own_work|zella_staff_own_work|a278daabcdd89449c3eacaff4f68accf 71910c4dab40284f1dbbcc2f47b99831"
 )
 for c in "${cases[@]}"; do
-  IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
-  zclaim_build > /dev/null || { bad "$label: build"; continue; }
-  for f in $pre $STACK; do q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"; done
+  IFS='|' read -r label state want <<< "$c"; want=$(echo $want)
+  zclaim_build ${state:+--until "$state"} > /dev/null || { bad "$label: build"; continue; }
+  for f in $STACK; do q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"; done
   before=$(snapshot)
   out=$(q -f "$FLOW" 2>&1)
   [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file the flow fails" || bad "$label: flow before the file: $out"
