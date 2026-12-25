@@ -1,5 +1,0 @@
-# The CRM's Calendar (REQ-CRM-08, REQ-CRM-10): the days on screen, how full they are, open times, requests and the waitlist. The web app's
-# Calendar uses it, so this goes first.
-sql: sql/zella_calendar_page.sql
-after: zella_clients
-after: zella_slot_seconds

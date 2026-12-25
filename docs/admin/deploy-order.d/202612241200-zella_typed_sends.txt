@@ -1,3 +1,0 @@
-# Typed texts and emails, and the AI's own texts, are sent. Uses the Messages page's file; nothing goes while sms_live and email_live are off.
-sql: sql/zella_typed_sends.sql
-after: zella_crm_messages
