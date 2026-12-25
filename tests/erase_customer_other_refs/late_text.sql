@@ -3,10 +3,12 @@
 -- charge (zella_charge_payment_write, the server's money path) is still recorded without its note; the charge's status
 -- still changes without its reason (zella_set_charge_status); the customer's relationship and consent can still be
 -- revoked (they end a permission; NN-8) without their reason (zella_relationship_revoke, zella_consent_revoke). The
--- neighbour's keep theirs. Isolated test database only (QA-1); fake values; rolled back. Raises TEST_FAIL.
+-- neighbour's keep theirs. A consent the erased person GAVE for the neighbour stays (owner, 5 Dec 2026) and still names them as
+-- the giver, so a reason typed when it is revoked later could name them: it is thrown away too (CodeAnt on #698, 25 Dec 2026).
+-- Isolated test database only (QA-1); fake values; rolled back. Raises TEST_FAIL.
 begin;
 do $$
-declare o uuid := gen_random_uuid(); biz uuid; t uuid; nb uuid; ch uuid; ch2 uuid; est uuid; cs uuid; rel uuid; ncs uuid; n bigint;
+declare o uuid := gen_random_uuid(); biz uuid; t uuid; nb uuid; ch uuid; ch2 uuid; est uuid; cs uuid; rel uuid; ncs uuid; gcs uuid; n bigint;
 begin
   insert into auth.users (id, email, email_confirmed_at) values (o, 'late-text-' || o || '@example.com', now());
   insert into public.businesses (name, industry_id, is_active) select 'Late text test', id, true from public.industries i order by (to_jsonb(i) ->> 'launch_state' = 'launched') desc nulls last, slug limit 1 returning id into biz;
@@ -18,6 +20,7 @@ begin
   insert into public.customer_charges (business_id, kind, amount_minor, currency, status, customer_id) values (biz, 'invoice', 5000, 'USD', 'open', nb) returning id into ch2;
   insert into public.customer_consents (business_id, customer_id, kind, status, given_by_customer_id) values (biz, t, 'photo_media', 'granted', t) returning id into cs;
   insert into public.customer_consents (business_id, customer_id, kind, status, given_by_customer_id) values (biz, nb, 'photo_media', 'granted', nb) returning id into ncs;
+  insert into public.customer_consents (business_id, customer_id, kind, status, given_by_customer_id) values (biz, nb, 'treatment', 'granted', t) returning id into gcs;
   insert into public.customer_relationships (business_id, customer_id, related_customer_id, kind) values (biz, t, nb, 'guardian') returning id into rel;
   perform set_config('request.jwt.claims', json_build_object('sub', o, 'role', 'authenticated', 'aal', 'aal1')::text, true);
   perform public.zella_erase_customer(biz, t);
@@ -37,6 +40,10 @@ begin
   perform public.zella_consent_revoke(ncs, 'neighbour asked');
   if (select revoked_at is null or revoke_reason is not null from public.customer_consents where id = cs) then raise exception 'TEST_FAIL the erased customer''s consent: not revoked, or a reason was written'; end if;
   if (select revoke_reason from public.customer_consents where id = ncs) is distinct from 'neighbour asked' then raise exception 'TEST_FAIL the neighbour''s consent lost its reason'; end if;
+  -- the neighbour's consent that the erased person gave: kept by the erasure, still revocable, and no reason kept with it
+  if (select revoked_at is not null or given_by_customer_id is distinct from t from public.customer_consents where id = gcs) then raise exception 'TEST_FAIL the consent the erased person gave for the neighbour did not stay as it was'; end if;
+  perform public.zella_consent_revoke(gcs, 'LATETEXT the erased giver withdrew it');
+  if (select revoked_at is null or revoke_reason is not null from public.customer_consents where id = gcs) then raise exception 'TEST_FAIL the consent the erased person gave: not revoked, or a reason was written'; end if;
 
   perform public.zella_relationship_revoke(rel, 'LATETEXT no longer allowed');
   if (select revoked_at is null or revoke_reason is not null from public.customer_relationships where id = rel) then raise exception 'TEST_FAIL the erased customer''s relationship: not revoked, or a reason was written'; end if;

@@ -16,6 +16,8 @@
 --   - customer_consents.given_by_customer_id (NOT NULL) is kept (owner decision, 5 Dec 2026): the consent stays valid for
 --     the other customer and points at the erased, empty customer row, which holds no personal data; revoking another
 --     customer's consent would harm that customer.
+--     When it is revoked later, its free-text reason is thrown away, as for an erased customer's own consent: it could
+--     name the erased giver (zella_consent_revoke, below; CodeAnt on #698, 25 Dec 2026).
 --   - ai_text_replies (sql/zella_ai_texting.sql, newer than follow up 3) of the customer: the handover note and the tool log
 --     cleared; one still waiting or being written is cancelled and its claim ended, so no reply goes out.
 -- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 3's version c163796f071d51cfebe9b034f095f7ed
@@ -49,7 +51,7 @@
 --                            and the payment webhooks write through it)
 --   zella_set_charge_status  14d97b041c20a3d8bb4ed2aea9300814 -> a7330a701e5cec7d0b1e6aa96b3bbbf3
 --   zella_relationship_revoke 8eb44f876e6d4ddfb2fb742ad60cf207 -> ff1010768746848ee35b67219975c1df
---   zella_consent_revoke     0f7b8718a92b9475b9935e1bde31de78 -> d1e1c02449837cbdcead7196ae2ea95f
+--   zella_consent_revoke     0f7b8718a92b9475b9935e1bde31de78 -> 2ffc0995ab2937505acacbe4747985b9
 -- ORDER: right after sql/zella_erase_customer_unkeyed_copies.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged, except that nobody can link an erased customer again with those four writers
@@ -427,7 +429,7 @@ end $zdo$;
 do $zdo$
 declare
   f constant regprocedure := to_regprocedure('public.zella_consent_revoke(uuid,text)');
-  known constant jsonb := jsonb_build_object('0f7b8718a92b9475b9935e1bde31de78', 'd1e1c02449837cbdcead7196ae2ea95f');
+  known constant jsonb := jsonb_build_object('0f7b8718a92b9475b9935e1bde31de78', '2ffc0995ab2937505acacbe4747985b9');
   d text; v text;
 begin
   if f is null then raise exception 'VERSION_MISMATCH: public.zella_consent_revoke(uuid,text) is missing'; end if;
@@ -447,13 +449,17 @@ $o$, $n$  -- D-232 (zella_erase_customer_other_refs): the customer first, FOR KE
   -- way locks the customer before this row, so this waits for it, in the same order, and never deadlocks with it
   perform public.zella_customer_erased(x.id) from public.customers x
    where x.id in (select k.customer_id from public.customer_consents k where k.id = p_id
-                  union select r.customer_id from public.customer_consents k join public.crm_records r on r.id = k.record_id where k.id = p_id)
+                  union select r.customer_id from public.customer_consents k join public.crm_records r on r.id = k.record_id where k.id = p_id
+                  union select k.given_by_customer_id from public.customer_consents k where k.id = p_id)
    order by x.id;
   select * into cur from public.customer_consents where id = p_id for update;
   if not found or not public.zella_people_can_edit(cur.business_id) then raise exception 'NOT_ALLOWED'; end if;
-  -- D-232: an erased customer's consent can still be revoked (NN-8); the free-text reason is thrown away
+  -- D-232: an erased customer's consent can still be revoked (NN-8); the free-text reason is thrown away. The same when
+  -- the person who GAVE it was erased: the consent stays for the other customer and still names the giver, so a reason
+  -- typed later could name them (CodeAnt on #698, 25 Dec 2026)
   if public.zella_customer_erased(cur.customer_id)
-     or public.zella_customer_erased((select r.customer_id from public.crm_records r where r.id = cur.record_id and r.business_id = cur.business_id)) then
+     or public.zella_customer_erased((select r.customer_id from public.crm_records r where r.id = cur.record_id and r.business_id = cur.business_id))
+     or public.zella_customer_erased(cur.given_by_customer_id) then
     p_reason := null;
   end if;
 $n$);
