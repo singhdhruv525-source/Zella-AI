@@ -397,7 +397,24 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   open (to retry once applied; queries in `docs/admin/DEPLOY_ORDER.md`). `customers.lost_reason` is cleared too from
   `sql/zella_erase_customer_lost_reason.sql` on (D-135, built, not applied). Everything else about the customer is erased
   from `sql/zella_erase_customer_everything.sql` on (D-139, built, not applied). Also open: the follow-ups it can't
-  erase (provider copies, `calls.metadata`, audit and event payloads, exports; `docs/admin/DEPLOY_ORDER.md`).
+  erase (provider copies, audit and event payloads, exports; `docs/admin/DEPLOY_ORDER.md`). Found 5 Dec 2026:
+  production's erasure turns a short answered call into a missed call with a new callback (it clears the summary the
+  integrity trigger reads); fixed by `sql/zella_erase_customer_call_metadata.sql`, built, not applied. Its rollback
+  refuses (`ROLLBACK_BLOCKED`) while any erased call exists (CodeAnt on #690, 8 Dec 2026): it would put back the late
+  writers that ignore the erased mark, so a late report could write deleted details back. Chosen over leaving a fence
+  in place, since the fence is those writers; roll forward instead. Second review (8 Dec 2026): a report for a call
+  not yet linked to anyone, from the customer's number during the erasure, linked the call and wrote its transcript,
+  summary, recording, number and last contact; the matched customer is now waited for and dropped when erased (the call
+  is recorded unlinked, no callback or lead). A lead form matching them during the erasure appended its note to the
+  erased row; a new trigger, `zella_erased_customer_row_guard`, refuses new personal details on an erased row (opt-out
+  flags still change, `NN-8`). The rollback also refuses while any erased customer exists. Locks wait at most 2
+  seconds. Lesson: a fence that checks a mark must take the lock the erasure holds first, in the erasure's order (the
+  report now takes the customer before the call), or it either misses the erasure or deadlocks with it.
+  Third review (8 Dec 2026): `zella_record_call_status`, `zella_record_call_result` and `zella_record_callback_attempt`
+  took their call or callback row first and the customer later (a callback or follow-up text made inside), and
+  deadlocked with an erasure (reproduced 2 of 2). They take the customer first now; `deadlock_race.sh` holds the
+  erasure just after its customer lock and runs the real writer. D-232's text now says a call reported during an
+  erasure keeps its words as an unknown caller's call.
 - **Work envelope, reminders (tenant isolation F-06, queue 1 of option B, owner 5 Dec 2026):**
   `sql/zella_envelope_reminders.sql` is built, not applied. It needs the owner's approval together with importing the
   rebuilt SMS Sender and Email Sender (`docs/admin/DEPLOY_ORDER.md`, "Work envelope: reminders"). After it, a reminder
