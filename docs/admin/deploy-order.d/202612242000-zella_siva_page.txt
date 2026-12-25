@@ -1,3 +1,0 @@
-# The Siva page (D-380): one draft for the receptionist's name, voice, greeting, tone and call rules, and the switch that sends calls to the
-# business's own number. Before the web app that shows the page. Uses production's functions only, so in any order with the other files.
-sql: sql/zella_siva_page.sql

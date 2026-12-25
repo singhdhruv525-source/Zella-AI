@@ -14,7 +14,9 @@ const count = (n) => n.toLocaleString("en-US");
 const words = (s) => String(s ?? "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const isAmount = (m) => m && typeof m === "object" && Number.isSafeInteger(m.amount_minor);
 const whole = (m) => amountText(m, { whole: true });
-const GREY = new Set(["Not stated", "Set in the contract", "Not available", "Priced in the contract", "Not set"]);
+// what a plan doesn't offer: its own words, so it is never read as a price that couldn't be loaded ("Not available")
+const NOT_IN_PLAN = "Not in this plan";
+const GREY = new Set(["Not stated", "Set in the contract", NOT_IN_PLAN, "Priced in the contract", "Not set"]);
 
 // One answer, checked: null when this server has no price list yet, the catalog, or an error (never an empty list).
 export function readPriceList(answer) {
@@ -192,7 +194,7 @@ function addonCell(x, billing) {
   };
   const cell = (text, o = {}) => ({ text, muted: GREY.has(text), money: false, included: false, ...o });
   if (x.availability === "included") return cell("Included", { included: true });
-  if (x.availability === "not_available") return cell("Not available");
+  if (x.availability === "not_available") return cell(NOT_IN_PLAN);
   if (x.availability === "contract") return cell("Priced in the contract");
   if (x.availability === "if_own_industry") { const p = priced(); return cell(p ? `Included for its own industry, otherwise ${p}` : "Included for its own industry"); }
   if (x.availability === "price") {
@@ -228,7 +230,7 @@ function packCell(c, k, tier) {
   const cell = (text, o = {}) => ({ text, muted: GREY.has(text), money: false, included: false, ...o });
   if (v === "included") return cell("Included", { included: true });
   if (v === "if_own_industry") return cell("Included for the business's own industry");
-  if (v === "not_available") return cell("Not available");
+  if (v === "not_available") return cell(NOT_IN_PLAN);
   if (v === "add_on") {
     const a = c.addons.find((x) => x.code === k.addon_code);
     return a ? addonCell(a.plans?.[tier], a.billing) : cell("Can be added");

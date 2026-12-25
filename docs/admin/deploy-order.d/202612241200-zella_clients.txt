@@ -1,5 +1,0 @@
-# The CRM's Clients page (REQ-CRM-05, REQ-CRM-07): the groups, the list, one person, their story, the team's notes and the leads' path.
-# The web app's page uses it, so this goes first. Its names for people are zella_task_board's.
-sql: sql/zella_clients.sql
-after: zella_task_board
-after: zella_calls_view_fast

@@ -22,7 +22,8 @@
 //        publishable_key, livemode, amount_minor, currency, number, hosted_invoice_url } for Stripe's card fields on the
 //        invoice's OWN PaymentIntent (confirmation_secret), or { status: "processing" } when Stripe already has it
 //   POST { action: "invoice_pay_return", invoice_id }      -> { invoice } after applying any events (paid only from those)
-//   POST { action: "card_summary", business_id }           -> { card: { brand, last4 } | null } (the saved card, from Stripe)
+//   POST { action: "card_summary", business_id }           -> { card: { brand, last4, exp_month?, exp_year? } | null } (the saved card,
+//        from Stripe; the end date as two numbers when Stripe gives both, D-379; never a name or a fingerprint)
 //   POST { action: "card_update_start", business_id, idempotency_key } -> { url } of Stripe's Customer Portal, card
 //        update only (flow payment_method_update)
 //   POST { action: "pack_status", business_id, purchase_id } -> { purchase } after applying any events
@@ -157,6 +158,12 @@ async function applyEventsSoon(rpc: Rpc, stripe: StripeClient, limit: number, ro
 }
 export const resetApplyThrottle = () => { lastApply = 0; };
 // a saved card Stripe can still charge: a card PaymentMethod whose expiry hasn't passed
+// The saved card's end date as Stripe gives it on the PaymentMethod (D-379): both numbers or neither, never anything else of the card.
+export function cardEnd(pm: unknown): { exp_month: number; exp_year: number } | Record<string, never> {
+  const card = pm && typeof pm === "object" ? (pm as Record<string, any>).card : null;
+  const m = card?.exp_month, y = card?.exp_year;
+  return Number.isInteger(m) && m >= 1 && m <= 12 && Number.isInteger(y) && y >= 2000 && y <= 2199 ? { exp_month: m, exp_year: y } : {};
+}
 export function usableCard(pm: unknown, now = new Date()): boolean {
   const c = (pm as Record<string, any> | null)?.card;
   if (!c || typeof c !== "object") return false;
@@ -561,8 +568,8 @@ export async function handle(req: Request): Promise<Response> {
       // a failed lookup is an error, never "no card" (review round 3): the page says so and offers Try again
       const sub = await stripe.get(`/v1/subscriptions/${ref.subscription}`, { expand: ["default_payment_method"] }) as Record<string, any>;
       const c = sub && sub.customer === ref.customer ? cardSummary(sub.default_payment_method) : null;
-      // brand and last 4 only here; the issuer is shown only for a confirmed payment's card (review round 3)
-      return reply({ card: c ? { brand: c.brand, last4: c.last4 } : null });
+      // brand, last 4 and the end date only here (D-379); the issuer is shown only for a confirmed payment's card (review round 3)
+      return reply({ card: c ? { brand: c.brand, last4: c.last4, ...cardEnd(sub.default_payment_method) } : null });
     }
     if (action === "card_update_start") {
       // Stripe's Customer Portal, card update only (docs/PAYMENTS_ARCHITECTURE.md §16.1, §16.2): a short lived page, no

@@ -49,6 +49,14 @@ tests/run_all.sh --solo                          # every listed script that need
 tests/run_all.sh ai_texting/load.sh              # one of them
 ```
 
+## When a file is recorded as applied (since 25 Dec 2026)
+
+A suite that builds production now and then applies its own file is red from the commit that puts the file's name into `sql/MANIFEST`: the
+file is already there. In that same pull request the suite moves to `tests/lib/own_state.sh` (its header says how), and so does every other
+script that applies the file (`grep -rl "sql/<name>.sql" tests`). It then runs twice: on production just before the file, as when it was
+built, and on production now, where nothing is applied or rolled back and every check of what the file does runs again. What a file does
+once to the rows it finds (a fill, a respelling) is checked there on the copy's own rows, never on rows the suite adds afterwards.
+
 ## A live business in a test (since 23 Dec 2026)
 
 Production refuses a business written as live without a fallback number (`sql/zella_fallback_number_required.sql`). A suite whose subject is
