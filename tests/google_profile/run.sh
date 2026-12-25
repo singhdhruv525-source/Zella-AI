@@ -49,8 +49,10 @@ rebuild() {
   local o; o=$(zclaim_oid "$ZCLAIM_DB") && [ -z "$o" ] || { echo "FAIL the last phase's copy of $ZCLAIM_DB is still there; nothing more is built"; exit 1; }
   ZCLAIM_DB_OID=""
   zclaim_build > /dev/null || { echo "could not build $ZCLAIM_DB"; exit 1; }
-  # the export's list comes first in the deploy order (once applied to production, this changes nothing)
-  "${PS[@]}" -d "$ZCLAIM_DB" -f "$REPO/sql/zella_export_list.sql" > /dev/null || { echo "could not apply sql/zella_export_list.sql"; exit 1; }
+  # the export's list comes first in the deploy order. It is applied to production (sql/MANIFEST, 23 Dec 2026), so the copy has it; applying it
+  # again is refused now that a later applied file changed zella_export_tables (25 Dec 2026). Only a copy without it gets it
+  [ "$("${PS[@]}" -d "$ZCLAIM_DB" -c "select to_regprocedure('public.zella_export_left_out()') is not null")" = t ] \
+    || "${PS[@]}" -d "$ZCLAIM_DB" -f "$REPO/sql/zella_export_list.sql" > /dev/null || { echo "could not apply sql/zella_export_list.sql"; exit 1; }
   [ -n "$ZCLAIM_DB_OID" ] || { echo "FAIL the OID of $ZCLAIM_DB was not recorded; it is kept"; exit 1; }
   [ "$ZCLAIM_TPL_NEW" = 0 ] || [ -n "$ZCLAIM_TPL_OID" ] || { echo "FAIL the template's OID was not recorded; $ZCLAIM_TPL is kept"; exit 1; }; }
 apply() { "${PS[@]}" -d "$1" -f "$F" 2>&1; }
