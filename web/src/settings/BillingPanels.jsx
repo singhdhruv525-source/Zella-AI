@@ -11,6 +11,7 @@ import "../billing.css";
 import { autoReloadCapCheck, autoReloadCapRead, autoReloadChoices } from "./autoReload";
 import { SPEND_CAP_WARNING, spendCapCheck, spendCapNeedsConfirm, spendCapInput, spendCapSaved, spendCapSettable, spendCapView } from "./spendCap";
 import { formatInstant, screenZone } from "../lib/time.js";
+import { EMPTY } from "../lib/format.js";
 import { tierLabel } from "../lib/tiers.js";
 import { PACK_LIFETIME, PAYMENTS_OFF, documentTitle, invoiceDocuments, newMonthlyTotal, ownerLineView, refusalWords, usdCents, zonedText } from "../lib/extraLines.js";
 import { INVOICE_STATUS } from "../admin/billingRecords";
@@ -536,7 +537,7 @@ function DocumentsCard({ w, extras }) {
             columns={[["Document", ({ type, d, doc }) => (type === "ours" ? documentTitle(doc) : `Invoice ${d.number ?? ""}`.trim())],
               ["Status", ({ type, d }) => { if (type === "ours") return <Pill tone="">Issued</Pill>; const [label, tone] = INVOICE_STATUS[d.status] ?? [String(d.status ?? "Unknown"), ""]; return <Pill tone={{ success: "success", danger: "danger", warning: "warning", info: "accent" }[tone] ?? ""}>{label}</Pill>; }],
               ["Total", ({ d }) => usdCents(d.total_minor)], ["Date", ({ d }) => zonedText(d.created_at, zone) || day(d.created_at)],
-              ["Invoice PDF", ({ type, d }) => { if (type === "ours") return "None"; const l = invoiceDocuments(d); return l.pdf ? <a href={l.pdf} target="_blank" rel="noreferrer">Invoice PDF</a> : "Not available"; }],
+              ["Invoice PDF", ({ type, d }) => { if (type === "ours") return EMPTY; const l = invoiceDocuments(d); return l.pdf ? <a href={l.pdf} target="_blank" rel="noreferrer">Invoice PDF</a> : EMPTY; }],
               ["Receipt", ({ doc }) => (doc ? <DocLink id={doc.id} label={doc.kind === "receipt" ? "Open receipt" : "Open confirmation"} /> : "None")]]} />
         </>}
     </Card>

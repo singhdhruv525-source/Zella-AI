@@ -8,7 +8,7 @@
 # first): a report for an unlinked call, a lead form and a callback request from the customer's number bring nothing
 # back. unlinked.sql: the customer's calls not linked to anyone yet (CodeAnt on #690). With calls or customers erased, the rollback refuses (ROLLBACK_BLOCKED); rollback_race.sh: a rollback during an
 # erasure waits for it and then refuses. deadlock_race.sh: zella_record_call_status, zella_record_call_result and
-# zella_record_callback_attempt take the customer before their row, so they never deadlock with an erasure. Production has #728 since 23 Dec 2026; the "#728 rolled back" case is the state before it. Run-unique database and
+# zella_record_callback_attempt take the customer before their row, so they never deadlock with an erasure. Production has #728 and #255 since 23 Dec 2026; the two "before" cases are production just before each (tests/lib/build_live.sh --until). Run-unique database and
 # template names, claimed for the whole run (#740's name claim, inline); only what the run made is dropped, by its OID.
 # claim_test.sh: the run when its name claim session is lost.
 set -uo pipefail
@@ -44,19 +44,25 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 # production version 185f5390 included, so the rollback's exact restore of it is checked too: CodeAnt nitpick)
 LATE_FNS="b188342a8635a6d9e7cc4b7d57c4dba0 06fdfebae78fa20940d6a49ce9456dca fa9f2c5699c94097e99d7248fcabc597 2f7018102c0a774db771a2d8d8251b77 d07bd224b324fdecdced7b4e9900cfaa 185f5390b7c2d9fa511f3dac921ab033 2144976c457f15ce64e1fe3c232252c9 d6eb6d396e2a2eda31ece25ec75a4afe"
 
-# label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
-# (then the late writers, $LATE_FNS; last, the older zella_record_inbound_call this file leaves alone; first of all zella_calls_to_callbacks)
-# (production has sql/zella_quarantined_events.sql and sql/zella_staff_own_work.sql, #255, since 23 Dec 2026; the version
-# before #255 is accepted too, since #255 can be rolled back)
+# label | the applied file whose state just before it is built (empty: production now) | md5 of zella_calls_to_callbacks,
+# zella_erase_customer and zella_erase_customer_records after this file, then the late writers ($LATE_FNS) and last the
+# older zella_record_inbound_call this file leaves alone
+# The two earlier states are the versions this file accepts besides production's: zella_erase_customer before #728
+# (sql/zella_merge_keeps_opt_out.sql; a278daab after this file) and zella_record_callback_attempt before #255
+# (sql/zella_staff_own_work.sql; 6f57d470, left as found). Until 25 Dec 2026 they were made by running those files'
+# rollbacks on production now. The files applied on 25 Dec 2026 replaced zella_merge_customers and zella_complete_task,
+# which those rollbacks check, so both now refuse (ROLLBACK_DRIFT) and production can't get there that way. Each case is
+# built as production just before the file instead (tests/lib/build_live.sh --until), the state the version was in.
+# #255 came before #728 (sql/MANIFEST), so the state before #255 has neither: its zella_erase_customer is a278daab too.
 cases=(
   "production||7f15a855c55014d118e7e876d9affd21 e41f3d8ba1385e7e376ba2392f088f36 3b7350fa6dfc29742a76b5de62c8a3f1 $LATE_FNS"
-  "#728 rolled back|sql/rollback/zella_merge_keeps_opt_out_rollback.sql|7f15a855c55014d118e7e876d9affd21 a278daabcdd89449c3eacaff4f68accf 3b7350fa6dfc29742a76b5de62c8a3f1 $LATE_FNS"
-  "zella_staff_own_work rolled back|sql/rollback/zella_staff_own_work_rollback.sql|7f15a855c55014d118e7e876d9affd21 e41f3d8ba1385e7e376ba2392f088f36 3b7350fa6dfc29742a76b5de62c8a3f1 ${LATE_FNS/185f5390b7c2d9fa511f3dac921ab033/6f57d47079afe2ebfaf38ad7f64c8ee0}"
+  "before #728|zella_merge_keeps_opt_out|7f15a855c55014d118e7e876d9affd21 a278daabcdd89449c3eacaff4f68accf 3b7350fa6dfc29742a76b5de62c8a3f1 $LATE_FNS"
+  "before zella_staff_own_work|zella_staff_own_work|7f15a855c55014d118e7e876d9affd21 a278daabcdd89449c3eacaff4f68accf 3b7350fa6dfc29742a76b5de62c8a3f1 ${LATE_FNS/185f5390b7c2d9fa511f3dac921ab033/6f57d47079afe2ebfaf38ad7f64c8ee0}"
 )
 for c in "${cases[@]}"; do
-  IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
-  { zclaim_check; zclaim_build > /dev/null; } || { bad "$label: build"; continue; }
-  for f in $pre $STACK; do
+  IFS='|' read -r label state want <<< "$c"; want=$(echo $want)
+  { zclaim_check; zclaim_build ${state:+--until "$state"} > /dev/null; } || { bad "$label: build"; continue; }
+  for f in $STACK; do
     q -f "$REPO/$f" > /dev/null || bad "$label: setup $f"
   done
   before=$(snapshot)

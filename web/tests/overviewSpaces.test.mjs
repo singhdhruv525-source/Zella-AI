@@ -44,7 +44,7 @@ test("an industry space opens the Businesses list filtered to that industry, als
 test("review fixes: the waiting count comes only from a complete Needs you list, and each panel says when it is out of date", () => {
   const o = src("OwnerOverview.jsx");
   // a failed or loading attention read is never "Nothing is waiting for you" (UX-1, NN-11)
-  assert.match(o, /value: needsComplete \? count\(needsYouCount\) : "Not available"/);
+  assert.match(o, /value: needsComplete \? count\(needsYouCount\) : r\.status === "loading" \|\| att\.status === "loading" \? "…" : "Not available"/);
   // the last good data after a failed refresh is labeled, in the industries, Happening now and Needs you (UX-1)
   assert.match(o, /function staleNote\(r\)/);
   assert.match(o, /The latest refresh failed/);

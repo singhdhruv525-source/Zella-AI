@@ -10,7 +10,7 @@ export function providerWord(p, checksLive) {
   if (checksLive !== true) return ["Not checked", "grey"];
   if (p?.ok === true) return ["Working", "ok"];
   if (p?.ok === false) return ["Down", "red"];
-  return ["Unknown", "grey"];
+  return ["Not checked yet", "grey"];
 }
 
 // Today's providers card: Vapi and Telnyx always, in that order; one the health read didn't name is listed with no

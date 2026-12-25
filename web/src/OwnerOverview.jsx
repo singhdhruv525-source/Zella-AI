@@ -178,18 +178,18 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
         <StatCard label="Setups in progress" value={show(s?.setupsInProgress)} note={`${show(s?.setupComplete)} setup complete`} {...links.drafts} />
         <StatCard label="Calls, last 30 days" value={show(s?.callsLast30Days)} note={aiShare} {...links.calls} />
         {/* the one server definition (docs/PRODUCT.md §9.1): live and answering are separate states */}
-        <StatCard label="AI receptionists live" value={show(s?.receptionistsLive)} note={typeof s?.receptionistsAnswering === "number" ? `${count(s.receptionistsAnswering)} answered a call in 7 days` : "Answering not available"} {...links.receptionists} />
+        <StatCard label="AI receptionists live" value={show(s?.receptionistsLive)} note={typeof s?.receptionistsAnswering === "number" ? `${count(s.receptionistsAnswering)} answered a call in 7 days` : r.status === "loading" ? "…" : "Answering not available"} {...links.receptionists} />
         <StatCard label="Open support tickets" value={show(s?.openTickets)} note="Open or in progress" {...links.support} />
       </StatRow>
 
       <div className="zv tw:grid tw:items-stretch tw:gap-4 tw:xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <CallsTodayCard data={ind.status === "ok" ? callsByIndustry(industries, 6) : null} status={industriesState} strip={[
           { label: "Live businesses", value: show(s?.live), note: `of ${show(s?.totalBusinesses)}` },
-          { label: "Waiting for you", value: needsComplete ? count(needsYouCount) : "Not available", note: "Needs you, below" },
+          { label: "Waiting for you", value: needsComplete ? count(needsYouCount) : r.status === "loading" || att.status === "loading" ? "…" : "Not available", note: "Needs you, below" },
           { label: "Blocked from going live", value: list("attention") ? count(list("attention").length) : show(undefined) },
           { label: "Canceling", value: show(s?.cancelling), note: "at the end of their month" },
         ]} />
-        <AiShareCard calls={s?.callsLast30Days} aiCalls={s?.aiCallsLast30Days} answering={s?.receptionistsAnswering} show={show} />
+        <AiShareCard calls={s?.callsLast30Days} aiCalls={s?.aiCallsLast30Days} answering={s?.receptionistsAnswering} show={show} loading={r.status === "loading"} />
       </div>
 
       <Card className="zv tw:shadow-[var(--zella-shadow-md)]">

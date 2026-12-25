@@ -148,10 +148,16 @@ export function nextPaymentLine({ amount, date, apKnown, apOn, pastDue = false }
 }
 
 // billing-api's card_summary answer (review round 4): { card: null } is "no card"; a missing answer, or one without
-// card, is an error the page shows (never read as "no card" or "your saved card").
+// card, is an error the page shows (never read as "no card" or "your saved card"). The card is its brand, last four
+// digits and, when the server gives both, the month and year it ends (D-379): an older server gives no end date, so
+// exp_month and exp_year are then undefined, never an error. Nothing else of the answer is passed on.
 export function cardSummaryFrom(r) {
   if (!r || typeof r !== "object" || !("card" in r)) throw Object.assign(new Error("We couldn't load your saved card."), { code: "BAD_RESPONSE" });
-  return r.card ?? null;
+  const c = r.card;
+  if (!c || typeof c !== "object") return null;
+  const m = c.exp_month, y = c.exp_year;
+  const dated = Number.isInteger(m) && m >= 1 && m <= 12 && Number.isInteger(y) && y >= 2000 && y <= 2199;
+  return dated ? { brand: c.brand, last4: c.last4, exp_month: m, exp_year: y } : { brand: c.brand, last4: c.last4 };
 }
 
 // The address of Stripe's card page from card_update_start (review round 4): an https address (Stripe's page) or a

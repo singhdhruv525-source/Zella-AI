@@ -20,7 +20,19 @@ production's `zella_export_rows`. Then redeploy `business-export`, so it reports
 
 Rollback: `sql/rollback/zella_erase_customer_export_copies_rollback.sql`, before follow-up 1's and `zella_export_list`'s. It refuses
 (`ROLLBACK_BLOCKED`, nothing changed) while an export an erasure marked is still being made: wait for it to finish, then run it again.
-It refuses the same way while a record file that was removed (an erased customer's) or refused by the content check is still stored:
-the file list it puts back is production's, which offers every stored object. Let the clean up (`zella_record_file_cleanup`) delete
-them, then run it again. To see how many wait:
-`select count(*) from public.crm_record_files f where f.status in ('removed', 'rejected') and exists (select 1 from storage.objects o where o.bucket_id = 'record-files' and o.name = f.path);`
+It refuses the same way, with the count, while any object stored in the `record-files` bucket has no record file that is ready: one
+whose row is removed (an erased customer's), refused by the content check, not checked yet (`pending`, `checking`), or that has no
+row at all. The file list it puts back is production's, which offers every stored object of a business, so each of those would be
+offered to an export again. To list them:
+`select o.name from storage.objects o where o.bucket_id = 'record-files' and not exists (select 1 from public.crm_record_files f where f.path = o.name and f.status = 'ready');`
+
+**Nothing deletes them by itself.** The record-files clean-up (the `cleanup` action of the `record-files` function, which calls
+`zella_record_file_cleanup`) has no schedule in production. Before the rollback, delete the listed objects from storage:
+
+1. Run the record-files clean-up by hand. It deletes removed and refused files, and, once they are a day old, uploads nobody finished
+   and objects with no row.
+2. Delete by hand what the clean-up never lists: an object whose row has `purged_at` set but which is still stored
+   (`select f.path from public.crm_record_files f where f.purged_at is not null and exists (select 1 from storage.objects o where o.bucket_id = 'record-files' and o.name = f.path);`),
+   and, if the rollback can't wait a day, an object with no row or an abandoned upload. An upload under way becomes ready or refused
+   when its check ends.
+3. Run the rollback again.
