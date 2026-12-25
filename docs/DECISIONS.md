@@ -375,6 +375,7 @@ Not found (no record anywhere).
 | [D-384](#d-384) | 24 Dec 2026 | Decided (built, not applied) | An opt out holds for every record in the business with the same number or address, in sending too | `sql/zella_shared_opt_outs.sql`; ARCHITECTURE §18.4b |
 | [D-385](#d-385) | 24 Dec 2026 | Decided (built, not deployed) | Settings has eight tabs across the top, no second sidebar, with what a setting does beside it | `web/src/settings/crm/`; ARCHITECTURE §18.4b |
 | [D-386](#d-386) | 25 Dec 2026 | Decided (built, not deployed) | The page behind the cards is white, not cream | `web/src/styles/tokens.css` `--zella-bg`; DESIGN_SYSTEM colours |
+| [D-387](#d-387) | 25 Dec 2026 | Decided (built, not applied or deployed) | The Integrations tab is complete: figures, a small card with the service's own logo for each connection, a side panel, Add integration, recent activity, Using another CRM, Request an integration; the admin sees the CRMs businesses use and their requests | `web/src/settings/crm/`; ARCHITECTURE §18.4b; `sql/zella_integrations_page.sql` |
 
 ## Each decision
 
@@ -3212,3 +3213,18 @@ set apart by its line and its shadow.
 Asked where, the owner: "Everywhere". So the colour a phone's browser shows around the app (`theme-color` in `web/index.html`) is white too. Not changed: the emails a business's
 customers get, which have their own colours, and the dark look.
 _(25 Dec 2026; Decided; rules: UX-16 to UX-19; `web/tests/kitLook.test.mjs`; built, not deployed)_
+
+### D-387
+
+**The Integrations tab is complete (owner, 25 Dec 2026: "Approve, build it").** "we will first complete integration page then industry page". The Integrations tab is complete:
+figures, a small card with the service's own logo for each connection, a side panel, Add integration, recent activity, Using another CRM, Request an integration; in the admin,
+Operations, Integrations shows the CRMs businesses use and their requests. The owner changed the drawing three times: "make smaller cards", "integration card should be smaller"
+and "with their official logo", so each connection is one short row in a card, three across, with the service's own logo unchanged on a white tile. WhatsApp has no card:
+"Leave them out" (D-39). Facebook and Instagram stay for lead ads only, set up by the Zella Voice team on request.
+A card opens its connection on the same page: the status, the account, what it does, its recent activity. A calendar is connected and disconnected there; everything with several
+steps keeps its page. A status that didn't load says so, and is never shown as not connected. Import and HubSpot read "Not available yet". No public API, key or outgoing webhook
+(ARCHITECTURE §36).
+Our reading, for the owner to know: the chat box on a website sends its leads with the website form's key, so it has no status of its own; it reads as connected once leads from it
+arrived in the last 30 days, and otherwise shows no status. A time reads "2 minutes ago", as everywhere in the app, where the drawing had "2 min ago". The drawing's "Sync now",
+the calendar's own name, "Connected by" and "appointments synced in 30 days" are left out: nothing the app can read or do today stands behind them.
+_(25 Dec 2026; Decided; rules: UX-1, UX-2, UX-3, BRD-2; mock-ups `/dev/mockups/integrations-page`, `-panel`, `-add`, `integrations-admin`; `web/tests/integrationsPage.test.mjs`; built, not applied or deployed)_

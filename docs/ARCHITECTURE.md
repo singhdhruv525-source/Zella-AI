@@ -5613,13 +5613,35 @@ flowchart LR
 ```
 
 **Settings (D-385; approved and built 24 Dec 2026, not deployed; `web/src/settings/crm/`).** Eight tabs across the top and no menu beside them: `/app/settings/<tab>`, `business`,
-`hours`, `services`, `communication`, `leads`, `integrations`, `notifications`, `security`. No new table or function: it uses the ones the page had.
+`hours`, `services`, `communication`, `leads`, `integrations`, `notifications`, `security`. No new table or function: it uses the ones the page had (the Integrations tab's four
+reads are the exception, below).
 
 - **Addresses.** `BusinessSettings.jsx` keeps the registry of every older page (`/app/settings/<category>/<page>`). `placeOf` (`settingsModel.js`) opens each one: as the tab that has it
   now, or as a page of its own with Back to its tab. Google, Outlook and Gmail send people back to `calendar/connections` and `messages/business-email`, so these two never move. `/app/integrations`,
   `/app/approvals` and `/app/security` open their tab.
 - **My account, Help, Automations and Reports** are pages with their own tabs until each has its place. Billing has its own page since D-379 (below); its older pages under
   `/app/settings/billing/...` still open, and the payment pages stay there.
+- **Integrations (D-387; the drawing approved and the tab built 25 Dec 2026, not deployed; `IntegrationsTab.jsx`, `IntegrationPanels.jsx`, `BrandLogo.jsx`, rules in `integrationsModel.js`,
+  reads in `integrationsApi.js`, tests `web/tests/integrationsPage.test.mjs`).** Top to bottom: a kind filter, a search and Add integration; a warning for each connection that needs
+  attention; four figures (connected "n of m", where m is what can be connected, so not what isn't available yet and not Export; needs attention; leads received in 30 days; last
+  sync); one small card for each service with its own logo (`web/src/assets/brands/`); recent activity and "Using another CRM?". A card opens its connection in a side panel on the
+  same page. No WhatsApp card (D-39), and Shopify only when the industry takes orders (`zella_capabilities`).
+  - **Status** comes from what existed: `calendar_connections`, `zella_business_email_status` (the mailbox or the domain), `zella_google_lead_status`, `zella_website_forms`,
+    `zella_google_profile_status` and `integrations` (Facebook and Instagram, the store). Each is read on its own: one that fails shows "Status didn't load" on its own cards with Try
+    again, is never shown as "not connected", and then the two status figures say "Not available" (`UX-1`). The chat box sends its leads with the website form's key, so it has no
+    status of its own: leads that arrived in 30 days say it works, and otherwise nothing is claimed. A provider's own error text is never shown.
+  - **Actions.** A calendar's sign in starts in the panel (`calendar-connect`, `start`) and still comes back to `settings/calendar/connections`, which finishes it; disconnecting
+    is `zella_calendar_disconnect`, asked first with what stops. A business has one calendar, so connecting the other one asks first and names the one that is disconnected.
+    Everything with several steps keeps its page: the mailbox and the domain (`settings/messages/business-email`), Google Ads and the store (`settings/integrations/available`),
+    the website form (`settings/leads`), reviews (the Reviews page), export (`settings/crm/export`). Facebook and Instagram are set up by the Zella Voice team: Request sends a note.
+  - **Four new reads, from `sql/zella_integrations_page.sql` (built separately, not applied).** `zella_integrations_overview(p_business_id)`: leads in 30 days by source, the last
+    sync, the activity lines and the CRM the business named. `zella_other_crm_save(p_business_id, p_name)`: the CRM it uses today (a name of at most 60 characters, or none).
+    `zella_integration_request(p_business_id, p_text)`: a note of at most 500 characters that becomes a support ticket. `zella_admin_integration_asks()`: for the admin, the CRMs
+    named with how many businesses, and the requests. Each fails on its own: its box says it didn't load, with Try again, and the rest of the page works. "Saved" and "sent" are
+    said only after the server answers (`UX-2`).
+  - **Admin, Operations, Integrations** shows "Other CRMs businesses use" and "Integration requests" above its tables; Open goes to that ticket in Support
+    (`SupportTickets.jsx` `openTicket`).
+  - **Read only** for somebody who can't change settings and while the plan is unpaid: Connect, Reconnect, Disconnect, Save and Send request are off (`ctx.edit`, `WriteButton`).
 - **Who:** owners and admins change everything here; managers see it without Integrations (its addresses, calendar connections included, say the role can't open them), change routing rules, questions and custom fields, and see no log, approvals, forms or lead
   sources; staff and viewers open their own account, notifications and help. The database refuses the rest (`UX-3`).
 - **Somebody else's change is kept:** the profile is saved over what the database has at that moment, only the fields that changed; a field, the hours or the services that somebody

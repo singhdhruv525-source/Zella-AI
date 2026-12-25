@@ -13,8 +13,10 @@ import { formatInstant, viewerZone } from "../../lib/time";
 import { useRefreshable } from "../loadState";
 import { countOf, emptyText, metric } from "../loadStatus";
 import { DataTable, ErrorNote, Metric, Muted, Panel, Pill } from "./kit.jsx";
-import { TAP, vendorWords } from "./opsWords.js";
-import { EmptyValue } from "../adminOps";
+import { TAP, crmRows, requestRows, vendorWords } from "./opsWords.js";
+import { EmptyValue, ago, rpc, useLoad } from "../adminOps";
+import { countWord } from "../../lib/format.js";
+import { STATUSES, STATUS_TONE, label } from "../../supportLabels";
 
 const PHONE_LABELS = { new_number: "New number", forward: "Forwarding", call_forwarding: "Forwarding", existing_number: "Forwarding" };
 const LEAD_LABELS = { meta: "Meta, for Facebook and Instagram leads", website: "Website", google: "Google" };
@@ -37,7 +39,54 @@ const phoneLabel = (v) => PHONE_LABELS[v] ?? humanize(v);
 // Read only: this tab only reads what the server reports.
 const loadIntegrations = () => callOwnerFunction("integrations_overview");
 
-export default function IntegrationsTab({ onOpenBusiness }) {
+// What businesses told the Zella Voice team on their own Integrations page (D-387; zella_admin_integration_asks, sql/zella_integrations_page.sql): the CRM each one uses today,
+// most named first, and the notes they sent, each a ticket in Support. Its own read: when it fails these two cards say so with Try again and the rest of the tab stays.
+const Unread = ({ load, children }) => (load.error ? <ErrorNote error={`Could not load this: ${load.error}`} onRetry={load.reload} /> : load.loading || !load.data ? <Muted role="status">Loading</Muted> : children);
+
+function Asks({ business, onOpenTicket }) {
+  const load = useLoad(() => rpc("zella_admin_integration_asks"), []);
+  const crms = crmRows(load.data), requests = requestRows(load.data), most = Math.max(1, ...crms.map((c) => c.businesses));
+  return (
+    <div className="tw:grid tw:items-start tw:gap-4 tw:lg:grid-cols-2" data-integration-asks>
+      <Panel title="Other CRMs businesses use" description="What businesses told us on their Integrations page. Build the ones asked for most.">
+        <Unread load={load}>
+          {crms.length ? (
+            <ul className="tw:m-0 tw:flex tw:list-none tw:flex-col tw:gap-4 tw:p-0 tw:text-sm">
+              {crms.map((c) => (
+                <li key={c.name} className="tw:flex tw:flex-col tw:gap-2">
+                  <span className="tw:flex tw:justify-between tw:gap-3"><span className="tw:min-w-0 tw:font-medium tw:[overflow-wrap:anywhere]">{c.name}</span><span className="tw:whitespace-nowrap tw:text-muted-foreground">{countWord(c.businesses, "business", "businesses")}</span></span>
+                  <span aria-hidden="true" className="tw:block tw:h-2 tw:overflow-hidden tw:rounded-full tw:bg-[var(--zella-border)]"><span className="tw:block tw:h-full tw:rounded-full tw:bg-[var(--zella-info)]" style={{ width: `${(c.businesses / most) * 100}%` }} /></span>
+                </li>
+              ))}
+            </ul>
+          ) : <Muted>No business has named another CRM yet.</Muted>}
+        </Unread>
+      </Panel>
+      <Panel title="Integration requests" description="Notes businesses sent. Each one is a ticket in Support.">
+        <Unread load={load}>
+          {requests.length ? (
+            <ul className="tw:m-0 tw:list-none tw:divide-y tw:divide-border tw:p-0 tw:text-sm">
+              {requests.map((r) => (
+                <li key={r.ticket_id} className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:py-3 tw:first:pt-0 tw:last:pb-0">
+                  <span aria-hidden="true" className="tw:flex tw:size-9 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-full tw:bg-[var(--zella-primary-soft)] tw:text-foreground"><Icon name="add_link" size="sm" /></span>
+                  <span className="tw:min-w-0 tw:flex-1 tw:basis-40">
+                    <span className="tw:block tw:font-medium">{r.business_id && r.business_name ? business(r.business_id, r.business_name) : r.business_name || "A business"}</span>
+                    <span className="tw:block tw:text-muted-foreground tw:[overflow-wrap:anywhere]">{r.text || "No note"}</span>
+                  </span>
+                  <span className="tw:flex tw:flex-col tw:items-end tw:gap-1 tw:text-xs tw:text-muted-foreground tw:whitespace-nowrap tw:max-sm:hidden">{ago(r.created_at)}{r.status && <Pill tone={STATUS_TONE[r.status] ?? "neutral"}>{label(STATUSES, r.status)}</Pill>}</span>
+                  {onOpenTicket && <Button type="button" variant="outline" className={TAP} aria-label={`Open the request from ${r.business_name || "this business"} in Support`} onClick={() => onOpenTicket(r.ticket_id)}>Open</Button>}
+                </li>
+              ))}
+            </ul>
+          ) : <Muted>No integration requests yet.</Muted>}
+        </Unread>
+      </Panel>
+    </div>
+  );
+}
+
+// onOpenTicket(ticketId): opens that ticket in Support; not given to an admin who can't open Support, and then no Open button is drawn
+export default function IntegrationsTab({ onOpenBusiness, onOpenTicket }) {
   const state = useRefreshable(loadIntegrations);
   const { data } = state;
   const connections = Array.isArray(data?.connections) ? data.connections : null;
@@ -67,6 +116,8 @@ export default function IntegrationsTab({ onOpenBusiness }) {
         <Metric label="Needs attention" value={String(metric(counts?.problems, state))} note="Connections in error or disconnected" tone={counts?.problems ? "danger" : null} />
         <Metric label="Waiting to connect" value={String(metric(waiting, state))} note="Businesses with requests pending" />
       </div>
+
+      <Asks business={business} onOpenTicket={onOpenTicket} />
 
       <Panel title="Asked for and connected" description="From each business's Phone and integrations setup step. The voice column is Vapi, the voice provider.">
         <DataTable rows={requests} rowKey={(r) => r.businessId}
