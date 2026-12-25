@@ -2,8 +2,9 @@
 -- Variables: Z (id prefix), U (user id prefix).
 -- Businesses: A Example Salon (America/Los_Angeles, everything), B Example Clinic (Asia/Kolkata, its own), C Example Studio (nothing at all),
 --   P Example Diner (its plan payment failed), and seven more that only name a CRM: d1 (cancelled), e1, f1, a2, a3, a6, a4 (a blank).
--- People: 01 A's owner, 02 Admin (has a second step), 03 manager, 04 staff, 05 viewer, 06 left, 07 Zella Voice admin who sees businesses, 08 C's owner,
---   09 B's owner (has a second step), 10 Zella Voice admin who doesn't, 11 P's owner.
+-- People: 01 A's owner, 02 Admin (has a second step), 03 manager, 04 staff, 05 viewer, 06 left, 07 Zella Voice admin who sees businesses and not
+--   Support, 08 C's owner, 09 B's owner (has a second step), 10 Zella Voice admin who sees neither, 11 P's owner, 12 Zella Voice admin who sees
+--   businesses and Support (support.manage).
 \set ON_ERROR_STOP on
 set client_min_messages = warning;
 select :'Z' || 'a1' as "A", :'Z' || 'b1' as "B", :'Z' || 'c1' as "C", :'Z' || 'a5' as "P" \gset
@@ -14,8 +15,8 @@ create or replace function zip.la(p_days integer, p_time time) returns timestamp
 create or replace function zip.ko(p_days integer, p_time time) returns timestamptz language sql stable as $$ select (((now() at time zone 'Asia/Kolkata')::date - p_days) + p_time) at time zone 'Asia/Kolkata' $$;
 
 set session_replication_role = replica;
-insert into auth.users (id, email, email_confirmed_at) select (:'U' || lpad(n::text, 2, '0'))::uuid, 'member' || n || '@integrations.test', now() from generate_series(1, 11) n;
-insert into public.profiles (id, first_name, last_name, phone) select (:'U' || lpad(n::text, 2, '0'))::uuid, 'Member' || n, 'Testperson' || n, '+1555555' || lpad((100 + n)::text, 4, '0') from generate_series(1, 11) n;
+insert into auth.users (id, email, email_confirmed_at) select (:'U' || lpad(n::text, 2, '0'))::uuid, 'member' || n || '@integrations.test', now() from generate_series(1, 12) n;
+insert into public.profiles (id, first_name, last_name, phone) select (:'U' || lpad(n::text, 2, '0'))::uuid, 'Member' || n, 'Testperson' || n, '+1555555' || lpad((100 + n)::text, 4, '0') from generate_series(1, 12) n;
 insert into auth.mfa_factors (user_id, friendly_name, factor_type, status) values ((:'U' || '02')::uuid, 'Test code', 'totp', 'verified'), ((:'U' || '09')::uuid, 'Test code', 'totp', 'verified');
 insert into public.businesses (id, name, timezone, is_active, onboarding_status, country, cancelled_at, setup_data) values
   (:'A', 'Example Salon', 'America/Los_Angeles', true, 'active', 'US', null, '{"review_link": "https://reviews.example.test/salon"}'),
@@ -33,9 +34,12 @@ insert into public.business_members (business_id, user_id, role, status) values
   (:'A', (:'U' || '01')::uuid, 'owner', 'active'), (:'A', (:'U' || '02')::uuid, 'admin', 'active'), (:'A', (:'U' || '03')::uuid, 'manager', 'active'),
   (:'A', (:'U' || '04')::uuid, 'staff', 'active'), (:'A', (:'U' || '05')::uuid, 'viewer', 'active'), (:'A', (:'U' || '06')::uuid, 'admin', 'suspended'),
   (:'C', (:'U' || '08')::uuid, 'owner', 'active'), (:'B', (:'U' || '09')::uuid, 'owner', 'active'), (:'P', (:'U' || '11')::uuid, 'owner', 'active');
-insert into public.platform_admins (user_id, role, is_active) values ((:'U' || '07')::uuid, 'support_admin', true), ((:'U' || '10')::uuid, 'security_admin', true);
-delete from public.platform_role_permissions where role in ('support_admin', 'security_admin');
-insert into public.platform_role_permissions (role, permission) values ('support_admin', 'businesses.view'), ('security_admin', 'security.view');
+insert into public.platform_admins (user_id, role, is_active) values ((:'U' || '07')::uuid, 'support_admin', true), ((:'U' || '10')::uuid, 'security_admin', true),
+  ((:'U' || '12')::uuid, 'platform_operations', true);
+-- the roles' permissions are made up for this test: 07 sees businesses only, 12 businesses and Support, 10 neither
+delete from public.platform_role_permissions where role in ('support_admin', 'security_admin', 'platform_operations');
+insert into public.platform_role_permissions (role, permission) values ('support_admin', 'businesses.view'), ('security_admin', 'security.view'),
+  ('platform_operations', 'businesses.view'), ('platform_operations', 'support.manage');
 -- P's plan payment failed an hour ago
 insert into public.subscriptions (business_id, status, past_due_since) values (:'P', 'past_due', now() - interval '1 hour');
 

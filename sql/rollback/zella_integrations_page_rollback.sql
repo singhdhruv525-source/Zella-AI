@@ -21,7 +21,7 @@ do $$
 declare v_new text := pg_temp.newsum();
 begin
   if v_new like '0 %' then return; end if;   -- rolled back already
-  if v_new <> '4 2096ddf4fa66a4c4c17676257fede2a1' then raise exception 'ROLLBACK_DRIFT: a function is not this file''s; nothing was changed'; end if;
+  if v_new <> '4 d1db8234ee3672e3207998e613750729' then raise exception 'ROLLBACK_DRIFT: a function is not this file''s; nothing was changed'; end if;
   drop function public.zella_integrations_overview(uuid), public.zella_other_crm_save(uuid, text), public.zella_integration_request(uuid, text), public.zella_admin_integration_asks();
 end $$;
 commit;

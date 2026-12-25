@@ -5652,7 +5652,9 @@ reads are the exception, below).
       allowed while the plan is unpaid, D-132) and marks it `metadata.tag = 'integration_request'`, which no member can write another way. The same words from the same person
       within 10 minutes are the same ticket.
     - `zella_admin_integration_asks()` reads the CRMs named with how many businesses name each (capitals don't matter; cancelled businesses are not counted) and the newest 20
-      integration requests still open or in progress, each with its business and ticket, never who sent it.
+      integration requests still open or in progress, each with its business and ticket, never who sent it. The counts need `businesses.view`. The
+      requests are support tickets, so they are sent only to an admin who also has `support.manage`, as Support itself asks; anyone else gets
+      `requests_hidden: true` and no request, and the card says "You need Support access to see integration requests." (CodeAnt on #1021).
 
     Each fails on its own: its box says it didn't load, with Try again, and the rest of the page works. "Saved" and "sent" are said only after the server answers (`UX-2`).
   - **Admin, Operations, Integrations** shows "Other CRMs businesses use" and "Integration requests" above its tables; Open goes to that ticket in Support

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { integrationsApi } from "../src/settings/crm/integrationsApi.js";
 import * as m from "../src/settings/crm/integrationsModel.js";
-import { crmRows, requestRows } from "../src/admin/opsKit/opsWords.js";
+import { crmRows, requestRows, requestsHidden } from "../src/admin/opsKit/opsWords.js";
 
 const read = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 const NOW = Date.parse("2026-12-25T18:00:00Z"), ago = (min) => new Date(NOW - min * 60000).toISOString();
@@ -227,4 +227,14 @@ test("admin, Operations, Integrations: the CRMs businesses use and their request
   assert.match(tab, /\{onOpenTicket && <Button[^>]*onClick=\{\(\) => onOpenTicket\(r\.ticket_id\)\}>Open<\/Button>\}/); assert.match(ops, /<IntegrationsTab onOpenBusiness=\{onOpenBusiness\} onOpenTicket=\{onOpenTicket\} \/>/);
   assert.match(dash, /const openTicket = allowed\(navItem\("Support"\)\) \? \(id\) => \{ setTicketToStart\(null\); setTicketToOpen\(\{ id \}\); goTo\("Support"\); \} : null;/); assert.equal(dash.match(/openTicket=\{ticketToOpen\} onTicketTaken=\{\(\) => setTicketToOpen\(null\)\}/g)?.length, 2);
   assert.match(support, /useState\(openTicket\?\.id \?\? null\)/); assert.match(support, /if \(asked\.current\) onTicketTaken\?\.\(\);/); assert.match(support, /That ticket isn't among the newest tickets listed here\./);
+});
+
+// CodeAnt on #1021: the notes are support tickets, so the server sends them only to an admin with Support access and says when it left them out
+test("an admin without Support access is told why the requests aren't shown, never that there are none", () => {
+  assert.equal(requestsHidden({ other_crms: [], requests_hidden: true }), true);
+  assert.equal(requestsHidden({ other_crms: [] }), true, "no list at all is not an empty list");
+  assert.equal(requestsHidden({ other_crms: [], requests_hidden: false, requests: [] }), false);
+  assert.equal(requestsHidden({ other_crms: [], requests: [{ ticket_id: "t1" }] }), false);
+  const tab = readFileSync(new URL("../src/admin/opsKit/IntegrationsTab.jsx", import.meta.url), "utf8");
+  assert.match(tab, /requestsHidden\(load\.data\) \? <Muted>You need Support access to see integration requests\.<\/Muted> : requests\.length \?/);
 });

@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"; DB=${D
 . "$REPO/tests/lib/pending_cycle.sh"; pcy_start zella_integrations_page; pcy_cycle
 Z=6e100000-0000-4000-8000-0000000000; U=6e100000-0000-4000-8000-0000000001; A=${Z}a1; B=${Z}b1; C=${Z}c1; P=${Z}a5; NOBODY=${Z}ff
 # A Example Salon (Los Angeles): 01 owner, 02 Admin, 03 manager, 04 staff, 05 viewer, 06 an Admin who left. B Example Clinic (Kolkata): 09 owner. C Example Studio (nothing
-# at all): 08 owner. P Example Diner (payment failed): 11 owner. 07 a Zella Voice admin who sees businesses, 10 one who doesn't. 02 and 09 have a second step set up
+# at all): 08 owner. P Example Diner (payment failed): 11 owner. 07 a Zella Voice admin who sees businesses and not Support, 10 one who sees neither, 12 one who sees both. 02 and 09 have a second step set up
 o=$("${PD[@]}" -v Z="$Z" -v U="$U" -f "$HERE/fixture.sql" 2>&1) || { echo "FAIL fixtures: $(grep -m1 ERROR <<< "$o")"; exit 1; }
 said() { local o; o=$(cat); if [[ "$o" == *ERROR* ]]; then sed -nE 's/.*ERROR: +([A-Z_]+|permission denied).*/\1/p' <<< "$o" | head -1; else echo "$o"; fi; }
 ask() { asq "$U$1" "select $2" | said; }                                       # signed in, the second step done
@@ -109,7 +109,8 @@ q "update public.platform_settings set value = 'false'::jsonb where key = 'payme
 is "with the stop not in force it saves" "$(save 11 "$P" "'Toast'") $(crm "$P")" '{"other_crm": "Toast"} Toast'
 
 echo "-- what the Zella Voice team sees"
-adm() { ask 07 "(select $1 from public.zella_admin_integration_asks() r)"; }
+adm() { ask 12 "(select $1 from public.zella_admin_integration_asks() r)"; }    # an admin who sees businesses and Support
+adm7() { ask 07 "(select $1 from public.zella_admin_integration_asks() r)"; }   # one who sees businesses only
 CRMS="(select string_agg(concat_ws(':', c ->> 'name', c ->> 'businesses'), ' | ' order by n) from jsonb_array_elements(r -> 'other_crms') with ordinality t(c, n))"
 REQS="(select string_agg(concat_ws(':', x ->> 'business_name', left(replace(x ->> 'text', E'\\n', '/'), 30), x ->> 'status'), ' | ' order by n) from jsonb_array_elements(r -> 'requests') with ordinality t(x, n))"
 is "the CRMs named, most businesses first: one name in other capitals or with spaces around it is one, shown as most wrote it; a cancelled business and a blank are not counted" "$(adm "$CRMS")" "HubSpot:3 | SQUARE:2 | Jobber:1 | Toast:1 | Vagaro:1"
@@ -117,7 +118,14 @@ is "the requests, newest first, each with its business, its words, when and wher
   "Example Diner:Toast, our till:open | Example Salon:Mailchimp:open | Example Salon:Zapier, for our/booking forms:open | Example Salon:Zapier, for our/booking forms:open | Example Studio:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy:open | Example Salon:Please connect Zapier:open | Example Salon:Please connect Zapier:open"
 is "each is the ticket itself, of that business" "$(q "select bool_and(exists (select 1 from public.support_tickets t where t.id = (x ->> 'ticket_id')::uuid and t.business_id = (x ->> 'business_id')::uuid and t.created_at = (x ->> 'created_at')::timestamptz)) from jsonb_array_elements(\$j\$$(adm "r -> 'requests'")\$j\$::jsonb) x")" t
 is "each request has exactly these six parts, a CRM its name and its number" "$(adm "concat_ws(' | ', (select string_agg(distinct (select string_agg(k, ' ' order by k) from jsonb_object_keys(x) k), ';') from jsonb_array_elements(r -> 'requests') x), (select string_agg(distinct (select string_agg(k, ' ' order by k) from jsonb_object_keys(x) k), ';') from jsonb_array_elements(r -> 'other_crms') x))")" "business_id business_name created_at status text ticket_id | businesses name"
-is "nobody's name, number or address in the whole answer" "$(ask 07 "public.zella_admin_integration_asks()::text ~ '$PEOPLE'")" f
+is "nobody's name, number or address in the whole answer" "$(ask 12 "public.zella_admin_integration_asks()::text ~ '$PEOPLE'")" f
+# the notes are support tickets, and Support shows a ticket's words only with support.manage (CodeAnt on #1021): an admin who only sees businesses
+# gets the same CRM counts, is told the requests are hidden, and gets nothing of any request: no words, no business, no ticket
+is "an admin who sees businesses and not Support: the CRM counts as anybody's, the requests marked hidden, and no request at all" \
+  "$([ "$(adm7 "$CRMS")" = "$(adm "$CRMS")" ] && echo same) $(adm7 "concat_ws(' ', r ->> 'requests_hidden', r ? 'requests', (select string_agg(k, ',' order by k) from jsonb_object_keys(r) k))")" "same true f other_crms,requests_hidden"
+is "nothing of a request is in that answer: none of its words, its business's name or id, or its ticket" \
+  "$(ask 07 "(select bool_or(position(x.s in public.zella_admin_integration_asks()::text) > 0) from (select unnest(array[t.id::text, t.business_id::text, left(t.description, 12)]) s from public.support_tickets t where t.metadata ->> 'tag' = 'integration_request' union all select unnest(array['Example Diner', 'Toast, our till', 'Mailchimp', 'Zapier'])) x)")" f
+is "an admin with Support is told nothing is hidden" "$(adm "concat_ws(' ', r ->> 'requests_hidden', r ? 'requests')")" "false t"
 q "update public.support_tickets set status = 'resolved', resolved_at = now() where business_id = '$A' and description = 'Mailchimp'; update public.support_tickets set status = 'in_progress' where business_id = '$P'" > /dev/null
 is "one that was answered is gone from the list; one being worked on stays" "$(adm "$REQS" | cut -d'|' -f1-2 | xargs)" "Example Diner:Toast, our till:in_progress | Example Salon:Zapier, for our/booking forms:open"
 q "set session_replication_role = replica; insert into public.support_tickets (business_id, subject, description, category, metadata, created_at) select '$B', 'Integration request: old ' || i, 'Old request ' || i, 'other', '{\"kind\": \"feature\", \"source\": \"business_settings\", \"tag\": \"integration_request\"}', now() - i * interval '1 day' from generate_series(1, 25) i" > /dev/null

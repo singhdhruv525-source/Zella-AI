@@ -62,7 +62,7 @@ begin
   if not exists (select 1 from pg_trigger where tgrelid = 'public.businesses'::regclass and tgname = 'zella_payment_stop_guard' and tgenabled = 'O') then
     raise exception 'VERSION_MISMATCH: the payment stop guard is not on public.businesses';
   end if;
-  if v_new not like '0 %' and v_new <> '4 2096ddf4fa66a4c4c17676257fede2a1' then
+  if v_new not like '0 %' and v_new <> '4 d1db8234ee3672e3207998e613750729' then
     raise exception 'VERSION_MISMATCH: a function of this file is there in another version';
   end if;
 end $$;
@@ -224,13 +224,17 @@ end $$;
 ---------------------------------------------------------------------------------------------------------------------
 -- 4. For the Zella Voice team: which CRMs to build for, and what businesses asked for. A name counts once for each business that is not cancelled; the
 -- same name in other capitals is the same CRM, shown the way most businesses wrote it. A request is the business's own note, with its business and the
--- ticket to open in Support: never who sent it.
+-- ticket to open in Support: never who sent it. The notes are support tickets, and Support shows a ticket's words only to an admin with
+-- support.manage: so does this (CodeAnt on #1021, 25 Dec 2026). An admin who only sees businesses gets the CRM counts and "requests_hidden": true,
+-- with no request at all (no words, no business, no ticket), so the screen can say why and never "no requests".
 create or replace function public.zella_admin_integration_asks() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
+declare v_support boolean;
 begin
   -- what Operations, Integrations already asks for (businesses.view), and the second step every Zella Voice admin needs
   if auth.uid() is null or not coalesce(public.zella_admin_can('businesses.view'), false) then raise exception 'NOT_ALLOWED'; end if;
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  v_support := coalesce(public.zella_admin_can('support.manage'), false);
   return jsonb_build_object(
     'other_crms', coalesce((
       select jsonb_agg(jsonb_build_object('name', g.name, 'businesses', g.n) order by g.n desc, g.k collate "C")
@@ -239,13 +243,15 @@ begin
                         from (select nullif(btrim(b.setup_data ->> 'other_crm'), '') as name from public.businesses b where b.cancelled_at is null and b.setup_data ? 'other_crm') x
                        where x.name is not null group by 1, 2) s
                group by s.k) g), '[]'::jsonb),
+    'requests_hidden', not v_support)
+    || case when not v_support then '{}'::jsonb else jsonb_build_object(
     'requests', coalesce((
       select jsonb_agg(jsonb_build_object('ticket_id', r.id, 'business_id', r.business_id, 'business_name', r.name, 'text', r.description, 'created_at', r.created_at, 'status', r.status)
                        order by r.created_at desc, r.id)
         from (select t.id, t.business_id, b.name, t.description, t.created_at, t.status
                 from public.support_tickets t join public.businesses b on b.id = t.business_id
                where t.metadata ->> 'tag' = 'integration_request' and t.status in ('open', 'in_progress')
-               order by t.created_at desc, t.id limit 20) r), '[]'::jsonb));
+               order by t.created_at desc, t.id limit 20) r), '[]'::jsonb)) end;
 end $$;
 
 revoke all on function public.zella_integrations_overview(uuid), public.zella_other_crm_save(uuid, text), public.zella_integration_request(uuid, text),

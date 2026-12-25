@@ -39,3 +39,9 @@ spaces, direction marks, the byte order mark) are taken out of the other CRM's n
 them is one CRM for the business and in the team's count. (2) A business can send at most 10 new integration requests in 24 hours
 (`TOO_MANY_REQUESTS`, with its own sentence on the page); the same words again within 10 minutes are still the same ticket, and every other
 request from Settings (`zella_business_request`) is as before. Both failed first on the suite (`tests/integrations_page/run.sh`, 68 checks).
+
+**A security point from CodeAnt on #1021 (25 Dec 2026).** `zella_admin_integration_asks` asked only for `businesses.view` and returned the words of
+support tickets, which Support shows only with `support.manage`. Now the CRM counts need `businesses.view` and the requests are sent only to an
+admin who also has `support.manage`; anyone else gets `requests_hidden: true` and nothing of any request, and the card says so in place of "No
+integration requests yet". Tested with made-up roles: one with businesses only, one with both (three checks failed first). Lesson: a new read
+over an existing table asks for what that table's own screens ask for.

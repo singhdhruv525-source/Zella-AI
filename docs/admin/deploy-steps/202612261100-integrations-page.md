@@ -10,6 +10,7 @@ What it adds: four functions. No table, column, policy, index or existing functi
 - `zella_other_crm_save`: saves that CRM's name in the business's own settings (`businesses.setup_data`, `other_crm`), with an audit record.
 - `zella_integration_request`: sends a note as a support ticket, the way a business sends any request from Settings, marked as an integration request.
 - `zella_admin_integration_asks`: for the Zella Voice team, the CRMs businesses named and their open requests. It only reads.
+  The CRM counts need `businesses.view`; the requests are sent only with `support.manage` as well.
 
 The first three are for the business's owner or Admin only; the fourth for a Zella Voice admin who may see businesses.
 

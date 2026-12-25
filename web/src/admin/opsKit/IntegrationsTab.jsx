@@ -13,7 +13,7 @@ import { formatInstant, viewerZone } from "../../lib/time";
 import { useRefreshable } from "../loadState";
 import { countOf, emptyText, metric } from "../loadStatus";
 import { DataTable, ErrorNote, Metric, Muted, Panel, Pill } from "./kit.jsx";
-import { TAP, crmRows, requestRows, vendorWords } from "./opsWords.js";
+import { TAP, crmRows, requestRows, requestsHidden, vendorWords } from "./opsWords.js";
 import { EmptyValue, ago, rpc, useLoad } from "../adminOps";
 import { countWord } from "../../lib/format.js";
 import { STATUSES, STATUS_TONE, label } from "../../supportLabels";
@@ -64,7 +64,7 @@ function Asks({ business, onOpenTicket }) {
       </Panel>
       <Panel title="Integration requests" description="Notes businesses sent. Each one is a ticket in Support.">
         <Unread load={load}>
-          {requests.length ? (
+          {requestsHidden(load.data) ? <Muted>You need Support access to see integration requests.</Muted> : requests.length ? (
             <ul className="tw:m-0 tw:list-none tw:divide-y tw:divide-border tw:p-0 tw:text-sm">
               {requests.map((r) => (
                 <li key={r.ticket_id} className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:py-3 tw:first:pt-0 tw:last:pb-0">
