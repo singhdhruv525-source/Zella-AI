@@ -67,5 +67,6 @@ reviewer, was a real gap and is fixed too. Each change has a test that failed fi
   app address is a server setting, so nobody outside could use it; still, the whole link is now escaped, and an app address with a quote, a
   bracket, `&`, `?`, `#`, a backslash or a space makes no link and sends nothing (`platform-emails/logic_test.ts`, which failed first).
 - The screen's "Until <date>" beside a ready export is the export's own end, read from the database, and an erasure sets the export to
-  ended in the same step, so the screen never shows a time that an erasure breaks. The email says the link works for 24 hours; a link that
-  an erasure ended earlier opens the page's own sentence ("This link has stopped working, because the export it opened has ended.").
+  ended in the same step, so the screen never shows a time that an erasure breaks. The email promised "works for 24 hours", which an
+  erasure can cut short: it now says "works for up to 24 hours" (#269), and a link that ended earlier opens the page's own sentence
+  ("This link has stopped working, because the export it opened has ended.").
