@@ -12,7 +12,7 @@ import { Notice } from "@/components/zv/Notice.jsx";
 import { Icon } from "@/Icon";
 import { formatPhoneUs } from "../lib/format";
 import { Box, Columns, Dot, H, InSettings, List, MUTED, NOTE, PICK, Tag, TextButton } from "./parts";
-import { AFTER_HOURS, DEFAULT_REASONS, REASONS, usNumber } from "./sivaModel";
+import { AFTER_HOURS, DEFAULT_REASONS, REASONS, transferNumber, usNumber } from "./sivaModel";
 
 const MOST = 50;
 function Never({ list, off, onChange }) {
@@ -30,7 +30,8 @@ function Never({ list, off, onChange }) {
 
 export function CallRules({ page, draft, base, onGo }) {
   const id = useId(), { form, change } = draft, off = !page.can_change, rules = form.escalation_rules ?? {};
-  const on = rules.transfer_enabled !== false && (rules.transfer_enabled === true || Boolean(rules.transfer_number)), reasons = (Array.isArray(rules.triggers) ? rules.triggers : DEFAULT_REASONS).filter((r) => r !== "emergency"), after = rules.after_hours_mode ?? "take_message";
+  const own = page.live?.escalation_rules?.fallback_number, toOwn = rules.transfer_route === "fallback" && Boolean(own);   // Zella Voice set it, or transfers kept failing
+  const on = rules.transfer_enabled !== false && (rules.transfer_enabled === true || Boolean(transferNumber(rules, own))), reasons = (Array.isArray(rules.triggers) ? rules.triggers : DEFAULT_REASONS).filter((r) => r !== "emergency"), after = rules.after_hours_mode ?? "take_message";
   const [number, setNumber] = useState(rules.transfer_number ? formatPhoneUs(rules.transfer_number) : ""), [wrong, setWrong] = useState(false);
   const rule = (patch) => change((f) => ({ escalation_rules: { ...(f.escalation_rules ?? {}), ...patch } }));
   const typed = (v) => { setNumber(v); const n = usNumber(v); if (n || !v.trim()) { setWrong(false); rule({ transfer_number: n }); } };
@@ -40,7 +41,8 @@ export function CallRules({ page, draft, base, onGo }) {
         {!on ? <p className={`tw:m-0 tw:text-sm ${MUTED}`}>Callers can leave a message or ask for a callback instead.</p> : <>
           <div role="group" aria-label="Reasons to transfer a call" className="tw:grid tw:gap-x-6 tw:sm:grid-cols-2">{REASONS.map(([k, l]) => <Label key={k} className="tw:flex tw:min-h-11 tw:cursor-pointer tw:items-center tw:gap-3 tw:font-normal"><Checkbox checked={reasons.includes(k)} disabled={off} onCheckedChange={(v) => rule({ triggers: v ? [...reasons, k] : reasons.filter((r) => r !== k) })} />{l}</Label>)}</div>
           <div className="tw:grid tw:gap-4 tw:sm:grid-cols-2"><div className="tw:flex tw:flex-col tw:gap-2"><Label htmlFor={`${id}to`}>Transfer to</Label><Input id={`${id}to`} type="tel" className={H} disabled={off} value={number} onChange={(e) => typed(e.target.value)} onBlur={() => setWrong(Boolean(number.trim()) && !usNumber(number))} aria-invalid={wrong || undefined} aria-describedby={wrong ? `${id}w` : undefined} />
-              {wrong && <p id={`${id}w`} role="alert" className="tw:m-0 tw:text-sm tw:text-destructive">Enter a US phone number.</p>}</div>
+              {wrong && <p id={`${id}w`} role="alert" className="tw:m-0 tw:text-sm tw:text-destructive">Enter a US phone number.</p>}
+              {toOwn && <p className={NOTE}>Calls go to your own number, {formatPhoneUs(own)}.</p>}</div>
             <Label className="tw:flex tw:min-h-11 tw:cursor-pointer tw:items-center tw:gap-3 tw:self-end tw:font-normal"><Checkbox checked={Boolean(rules.transfer_open_hours_only)} disabled={off} onCheckedChange={(v) => rule({ transfer_open_hours_only: Boolean(v) })} />Only during opening hours</Label></div>
         </>}
       </Box>
