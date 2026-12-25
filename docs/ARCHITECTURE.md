@@ -5562,6 +5562,13 @@ the table), and `?person=<id>` on the first for one person, opened from anywhere
   after each change. Calls use it only after Publish (`zella_siva_publish`), which checks it again. Each save says which state it was made on; when somebody else
   saved in between it is refused (`CHANGED_SINCE`), the page says so, and nothing is written over.
 - **What a version never brings back:** the business's own number (`fallback_number`), which the owner sets on its own.
+- **The transfer number (`sql/zella_siva_transfer_number.sql`, built 25 Dec 2026, not applied).** A call is transferred to `escalation_rules.transfer_number`, else to the older
+  `transfer_to.phone`, and to the fallback number instead while the route is "fallback" and there is one (`zella_transfer_destination`). The page keeps to that one rule:
+  `zella_validate_agent_config` refuses transfers that are on only when that leaves no number (the fallback number as it is live, since a version never changes it; a transfer
+  number that changed must be a US number), `zella_siva_page` shows the business's own transfer number wherever it is held, in what is live and in the draft, and
+  `zella_siva_draft_save` keeps it there when it comes back unchanged, so a change of name never rewrites what calls use. The fallback number is never shown as the transfer
+  number; the web app says where calls go from the same rule (`transferNumber`, `web/src/siva/sivaModel.js`), on the page and in Settings. Until the file is applied the check reads
+  `transfer_number` only, and such a business can publish nothing from the page.
 - **Restore** publishes an old version as a new one; a draft that was waiting stays the draft. Settings' booking rules (`zella_booking_rules_save`) are a
   version of their own, live at once, and go into a waiting draft too.
 - **Calls switched off (`ai_agents.answers_calls`, `zella_siva_answering`):** `zella_assistant_for_call` sends the call to the business's own number, after the

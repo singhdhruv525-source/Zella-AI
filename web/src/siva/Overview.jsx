@@ -19,7 +19,7 @@ import { supabase } from "../supabase";
 import { Panel } from "../tasks/TaskPanel";
 import { Voices } from "./Voices";
 import { Box, Columns, Dot, H, List, MUTED, NOTE, TextButton } from "./parts";
-import { AFTER_HOURS, TEXTS_WHY, TONES, refused, usNumber, weekStats } from "./sivaModel";
+import { AFTER_HOURS, TEXTS_WHY, TONES, refused, transferNumber, usNumber, weekStats } from "./sivaModel";
 import { call } from "./useDraft";
 
 function Week({ workspace, refreshKey }) {
@@ -91,7 +91,7 @@ function Answering({ workspace, page, onPage, name, onNotice }) {
 
 export function Overview({ workspace, base, page, draft, onPage, name, gaps, onTab, onAnswer, refreshKey, onNotice, onReload, canCalls }) {
   const id = useId(), { form, change } = draft, off = !page.can_change, rules = form.escalation_rules ?? {}, standard = page.greeting_standard ?? "", custom = form.personality && !TONES.some(([k]) => k === form.personality);
-  const transfers = rules.transfer_enabled !== false && rules.transfer_number, never = (form.knowledge_base?.restrictions ?? []).length;
+  const transfers = rules.transfer_enabled !== false && transferNumber(rules, page.live?.escalation_rules?.fallback_number), never = (form.knowledge_base?.restrictions ?? []).length;
   const RULES = [["phone_forwarded", "info", "Transfers", transfers ? (rules.transfer_open_hours_only ? "On, during opening hours" : "On") : "Off"], ["bedtime", "brand", "After hours", AFTER_HOURS.find(([k]) => k === (rules.after_hours_mode ?? "take_message"))?.[1]], ["emergency", "warning", "Emergencies", "Always on"], ["block", "brand", "Never say or do", never ? `${never} rule${never === 1 ? "" : "s"}` : "No rules"]];
   return (<>
     {workspace.onboarding_status !== "active" && <ActivationCard workspace={workspace} onNotice={onNotice} onReload={onReload} />}
