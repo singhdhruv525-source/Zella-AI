@@ -1,18 +1,24 @@
 -- Zella Voice: the Siva page accepts, and shows, the number calls are really transferred to (NN-6, UX-3). Found by the audit of 25 Dec 2026.
--- WHY: zella_transfer_destination transfers a call to escalation_rules.transfer_number, else to the older escalation_rules.transfer_to.phone. zella_validate_agent_config
---   (sql/zella_siva_page.sql) looked at transfer_number only and refused transfers that are on without it: "Enter the number calls are transferred to." zella_admin_routing_save
---   writes exactly that (transfer_enabled true, transfer_number '') when an admin saves call routing without changing the number it shows. Such a business could publish nothing
---   from the Siva page, not even the receptionist's name, nor save its booking rules, and the page showed an empty "Transfer to" while calls were transferred.
--- WHAT: 1. zella_validate_agent_config checks the number a call would really use: transfer_number, else transfer_to.phone (zella_transfer_destination's rule and order). With neither,
---          transfers that are on are refused with the same sentence. The US number check is on that same number, as before only when it changed from what is live.
---       2. zella_siva_page shows that number as the transfer number, in what is live and in the draft (as zella_admin_routing_get does for an admin).
+-- WHY: zella_transfer_destination transfers a call to escalation_rules.transfer_number, else to the older escalation_rules.transfer_to.phone, and to the fallback number instead
+--   while the route is "fallback" and there is one. zella_validate_agent_config (sql/zella_siva_page.sql) looked at transfer_number only and refused transfers that are on without
+--   it: "Enter the number calls are transferred to." zella_admin_routing_save writes exactly that (transfer_enabled true, transfer_number '') when an admin saves call routing
+--   without changing the number it shows, and accepts the route "fallback" with no transfer number at all. Such a business could publish nothing from the Siva page, not even the
+--   receptionist's name, nor save its booking rules, and the page showed an empty "Transfer to" while calls were transferred.
+-- WHAT: 1. zella_validate_agent_config refuses transfers that are on only when a call would have no number to go to, by zella_transfer_destination's rule and order, copied (that
+--          function answers for a call in progress from what is live, and marks the call): transfer_number, else transfer_to.phone, and while the route is "fallback" the live
+--          fallback number when there is one. With none of them, the same sentence. The US number check is as before: on the business's own transfer number, only when it changed
+--          from what is live.
+--       2. zella_siva_page shows the business's own transfer number (transfer_number, else transfer_to.phone) as the transfer number, in what is live and in the draft, as
+--          zella_admin_routing_get does for an admin.
 --       3. zella_siva_draft_save keeps a number shown that way where it is when it comes back unchanged (as zella_admin_routing_save does): the settings calls use are not rewritten,
 --          and no "transfer number changed" email goes out for a number nobody changed. A number the owner types is saved as transfer_number, which calls use first.
 --   Who may call them and what they answer otherwise stay as they are. No table and no row changes.
--- NOT CHANGED: emptying the field on the page while transfer_to.phone holds the number changes nothing: calls still use it and the page shows it again. The switch stops transfers.
+-- NOT CHANGED: the fallback number is never shown as the transfer number: an admin's own screen shows the two apart, with the route, and a number typed into that field would
+--   not move calls off the fallback route. The web app says where calls go. Emptying the field on the page while transfer_to.phone holds the number changes nothing: calls still
+--   use it and the page shows it again. The switch stops transfers.
 -- VERSION GUARD (DB-3): each function is production's version (kept in zella_function_archive) or this file's, and the three it relies on are production's; otherwise
 --   VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2). TESTS: tests/siva_transfer_number/run.sh (isolated Postgres only).
--- ROLLBACK: sql/rollback/zella_siva_transfer_number_rollback.sql (exact). DEPLOY: with the owner's approval (NN-4); no web app change is needed.
+-- ROLLBACK: sql/rollback/zella_siva_transfer_number_rollback.sql (exact). DEPLOY: with the owner's approval (NN-4), before or after the web app: neither needs the other.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -31,7 +37,7 @@ begin
     ('public.zella_agent_config_current(uuid)', '3a331e394717316338acc820ded89429')) x(sig, want) loop
     if to_regprocedure(r.sig) is null or md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.want then raise exception 'VERSION_MISMATCH: % is not the version this file relies on', r.sig; end if;
   end loop;
-  for r in select * from (values ('public.zella_validate_agent_config(uuid)', '2dcabc684d8bea8b1c4e44f532ace97e', 'c40dd3b4b665b2795bf18b5dba1d4404'), ('public.zella_siva_page(uuid)', '3724b40a6e1952c7572435433b6f4ef0', 'ace0c9b9a10b8261f87f74c6f587e758'),
+  for r in select * from (values ('public.zella_validate_agent_config(uuid)', '2dcabc684d8bea8b1c4e44f532ace97e', '796e8bf628613db9a7ab3e6679eed969'), ('public.zella_siva_page(uuid)', '3724b40a6e1952c7572435433b6f4ef0', 'ace0c9b9a10b8261f87f74c6f587e758'),
     ('public.zella_siva_draft_save(uuid,jsonb,text)', 'ea849d26dfdb44185f01f41cf758fd49', '9f9a12076aab53366e11722a16863265')) x(sig, old, new) loop
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     if v is null or v not in (r.old, r.new) then raise exception 'VERSION_MISMATCH: % is not the version this file replaces', r.sig; end if;
@@ -50,7 +56,7 @@ CREATE OR REPLACE FUNCTION public.zella_validate_agent_config(p_version_id uuid)
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare v record; v_errs jsonb := '[]'::jsonb; c jsonb; v_g text; v_to text;
+declare v record; v_errs jsonb := '[]'::jsonb; c jsonb; v_g text; v_to text; v_goes text;
 begin
   select * into v from public.agent_config_versions where id = p_version_id for update;
   if not found or (auth.uid() is not null and not public.zella_can_change_settings(v.business_id)) then raise exception 'NOT_ALLOWED'; end if;
@@ -73,11 +79,18 @@ begin
   if nullif(c ->> 'voice_id', '') is not null and not exists (select 1 from jsonb_array_elements(public.zella_voice_choices()) x where x ->> 'id' = c ->> 'voice_id' and public.zella_voice_fits(v.business_id, x)) then
     v_errs := v_errs || '["The voice isn''t offered any more. Choose another one."]'::jsonb; end if;
   if jsonb_typeof(c -> 'escalation_rules') = 'object' then
-    -- zella_siva_transfer_number: the number a call would really be transferred to, by zella_transfer_destination's own rule and order: transfer_number, else the older
-    -- transfer_to.phone (what zella_admin_routing_save leaves when the number it shows comes back unchanged). It is checked as a US number only when it changed from what is live,
-    -- in the place it is held, as zella_agent_routing_guard does on the row
+    -- zella_siva_transfer_number: where a call would really be transferred, by zella_transfer_destination's own rule and order, copied here because that function answers for a
+    -- call in progress from what is live (the hours, the caller, the person on call) and marks the call, and a draft is not live yet: transfer_number, else the older
+    -- transfer_to.phone (what zella_admin_routing_save leaves when the number it shows comes back unchanged); and while the route is "fallback" and there is a fallback number,
+    -- that number instead. A version never changes the fallback number (zella_publish_agent_config keeps the live one), so the live one is read. Transfers that are on are
+    -- refused only when that leaves no number at all. The business's own transfer number is checked as a US number only when it changed from what is live, in the place it is
+    -- held, as zella_agent_routing_guard does on the row
     v_to := coalesce(nullif(c #>> '{escalation_rules,transfer_number}', ''), nullif(c #>> '{escalation_rules,transfer_to,phone}', ''));
-    if c #>> '{escalation_rules,transfer_enabled}' = 'true' and v_to is null then v_errs := v_errs || '["Enter the number calls are transferred to."]'::jsonb;
+    v_goes := v_to;
+    if coalesce(c #>> '{escalation_rules,transfer_route}', '') = 'fallback' then
+      v_goes := coalesce((select nullif(a.escalation_rules ->> 'fallback_number', '') from public.ai_agent_configs a where a.agent_id = v.agent_id), v_to);
+    end if;
+    if c #>> '{escalation_rules,transfer_enabled}' = 'true' and v_goes is null then v_errs := v_errs || '["Enter the number calls are transferred to."]'::jsonb;
     elsif v_to is not null and v_to is distinct from (select case when nullif(c #>> '{escalation_rules,transfer_number}', '') is not null then a.escalation_rules ->> 'transfer_number' else a.escalation_rules #>> '{transfer_to,phone}' end
                                                         from public.ai_agent_configs a where a.agent_id = v.agent_id)
       and public.zella_us_destination_problem(v_to) is not null then v_errs := v_errs || '["Calls can be transferred only to a US phone number."]'::jsonb; end if;
@@ -164,7 +177,7 @@ end $function$
 ;
 
 do $do$ declare r record; begin
-  for r in select * from (values ('public.zella_validate_agent_config(uuid)', '2dcabc684d8bea8b1c4e44f532ace97e', 'c40dd3b4b665b2795bf18b5dba1d4404'), ('public.zella_siva_page(uuid)', '3724b40a6e1952c7572435433b6f4ef0', 'ace0c9b9a10b8261f87f74c6f587e758'),
+  for r in select * from (values ('public.zella_validate_agent_config(uuid)', '2dcabc684d8bea8b1c4e44f532ace97e', '796e8bf628613db9a7ab3e6679eed969'), ('public.zella_siva_page(uuid)', '3724b40a6e1952c7572435433b6f4ef0', 'ace0c9b9a10b8261f87f74c6f587e758'),
     ('public.zella_siva_draft_save(uuid,jsonb,text)', 'ea849d26dfdb44185f01f41cf758fd49', '9f9a12076aab53366e11722a16863265')) x(sig, old, new) loop
     if md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.new then raise exception 'VERSION_MISMATCH: % is not this file''s version', r.sig; end if;
   end loop;

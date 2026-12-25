@@ -12,7 +12,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local lock_timeout = '3s';
 set local client_min_messages = warning;
 create or replace function pg_temp.zella_siva_transfer_number_fns() returns table (sig text, old text, new text) language sql as $$ values
-  ('public.zella_validate_agent_config(uuid)', '2dcabc684d8bea8b1c4e44f532ace97e', 'c40dd3b4b665b2795bf18b5dba1d4404'), ('public.zella_siva_page(uuid)', '3724b40a6e1952c7572435433b6f4ef0', 'ace0c9b9a10b8261f87f74c6f587e758'),
+  ('public.zella_validate_agent_config(uuid)', '2dcabc684d8bea8b1c4e44f532ace97e', '796e8bf628613db9a7ab3e6679eed969'), ('public.zella_siva_page(uuid)', '3724b40a6e1952c7572435433b6f4ef0', 'ace0c9b9a10b8261f87f74c6f587e758'),
   ('public.zella_siva_draft_save(uuid,jsonb,text)', 'ea849d26dfdb44185f01f41cf758fd49', '9f9a12076aab53366e11722a16863265') $$;
 do $do$
 declare r record; a public.zella_function_archive;

@@ -1,3 +1,3 @@
 # The Siva page accepts, and shows, the number calls are really transferred to (NN-6, UX-3; audit of 25 Dec 2026). It replaces zella_validate_agent_config, zella_siva_page and
-# zella_siva_draft_save, which no other pending file touches, on top of sql/zella_siva_page.sql (applied 25 Dec 2026). No web app change goes with it.
+# zella_siva_draft_save, which no other pending file touches, on top of sql/zella_siva_page.sql (applied 25 Dec 2026). Before or after the web app: neither needs the other.
 sql: sql/zella_siva_transfer_number.sql
