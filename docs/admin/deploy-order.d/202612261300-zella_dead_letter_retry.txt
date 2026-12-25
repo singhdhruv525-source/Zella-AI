@@ -1,0 +1,4 @@
+# A dead letter's retry never runs an event twice, and "Mark as reviewed" works on a run with a dead letter (AUT-3). It replaces zella_retry_dead_letter and
+# zella_admin_run_reviewed, which no other pending file replaces. sql/zella_erase_customer_unkeyed_copies.sql (pull request #696) adds a trigger on
+# automation_events and replaces neither: the two files apply in either order.
+sql: sql/zella_dead_letter_retry.sql
