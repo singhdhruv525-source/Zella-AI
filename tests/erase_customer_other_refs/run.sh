@@ -36,7 +36,7 @@ writers() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by
 # the other writers of those families (the review fix): the customer first, an erased customer's free text thrown away
 texts() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('zella_charge_payment_write', 'zella_consent_revoke', 'zella_relationship_revoke', 'zella_set_charge_status')" \
   || zclaim_fail "the other writers' md5s could not be read"; }
-TEXTS_AFTER="a1e4c0fe2fab9aba848d431f29ed16c1 d1e1c02449837cbdcead7196ae2ea95f ff1010768746848ee35b67219975c1df a7330a701e5cec7d0b1e6aa96b3bbbf3"
+TEXTS_AFTER="a1e4c0fe2fab9aba848d431f29ed16c1 2ffc0995ab2937505acacbe4747985b9 ff1010768746848ee35b67219975c1df a7330a701e5cec7d0b1e6aa96b3bbbf3"
 LATE_TEXT="$REPO/tests/erase_customer_other_refs/late_text.sql"
 WRITERS_AFTER="0ed39fc2dd516700e2ca24dd97ccf8d8 fd5428a3a409e6fc776f605428c58e13 351e8a982c1608b9e24e2acdfb45a682 870e5bcf42307ad620c5657ede7d1f36 a676d2e574633fd259d8eb937e307187 ec3bdba957628561669d70a175211bd5"
 
