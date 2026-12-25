@@ -43,6 +43,12 @@ reviewer, was a real gap and is fixed too. Each change has a test that failed fi
   retried as before. `zella_erase_customer_records` is now `c163796f` after #696, `71910c4d` after #698 and `bbe17e9c`
   after #700; the trigger function is `bc2863bd`. Tests: `tests/erase_customer_unkeyed_copies/retry.sql` and `race.sh`,
   red first.
+- **#692, its rollback (CodeAnt Security nitpick).** The rollback puts production's `zella_export_files` back, which
+  lists every stored object. An erased customer's removed file, or one the content check refused, whose object still
+  waits for the clean up would be offered to an export again. The rollback now refuses (`ROLLBACK_BLOCKED`) while such a
+  file is still stored and runs once the clean up has deleted them. A refusal while any export is being made was
+  considered and left out: it adds nothing once no such file is stored, and the rollback race test needs the rollback
+  to go ahead beside a running export that no erasure marked (`tests/erase_customer_export_copies/run.sh`, red first).
 - **Seen, not changed:** `zella_admin_run_reviewed` sets a dead letter's status to `resolved`, which the table's check
   does not allow (`open`, `retried`, `dismissed`), so marking a failed run reviewed fails when its event has a dead
   letter (tried on an isolated copy of production), and `zella_retry_dead_letter` puts any event back without looking at
