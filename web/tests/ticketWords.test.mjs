@@ -112,3 +112,32 @@ test("the server: each read says whether a ticket's words were left out", () => 
   assert.doesNotMatch(fn("detail.ts"), /activityWords|activityTicketWordsShown|can\.has\("support\.manage"\)/);
   assert.match(fn("settings.ts"), /ticketWordsShown: words,/);
 });
+
+// CodeAnt on #1025: a business's Support tab read "not false" as "shown", so a server from before the answer (or a rolled back one), which
+// sends no flag and may send every subject, opened the subjects to an admin without Support access
+test("a business's ticket subjects show when the server says so; with no answer only to an admin with Support access", async () => {
+  const { TICKET_WORDS_PERMISSION, ticketSubjectsMayShow } = await import("../src/copy/ticketWords.js");
+  assert.equal(TICKET_WORDS_PERMISSION, "support.manage");
+  assert.match(fn("ticket_words.ts"), /export const TICKET_WORDS_PERMISSION = "support\.manage";/);
+  const support = (p) => p === "support.manage";
+  const viewOnly = (p) => p === "businesses.view";
+  const asked = []; const spy = (p) => { asked.push(p); return true; };
+  for (const can of [support, viewOnly, undefined, null]) {
+    assert.equal(ticketSubjectsMayShow(true, can), true, "the server sent them");
+    assert.equal(ticketSubjectsMayShow(false, can), false, "the server left them out: nothing to show, whoever asks");
+    for (const odd of ["true", "false", 1, 0, "", {}, [], NaN]) assert.equal(ticketSubjectsMayShow(odd, can), false, `not an answer: ${JSON.stringify(odd)}`);
+  }
+  for (const absent of [undefined, null]) {
+    assert.equal(ticketSubjectsMayShow(absent, support), true, "an older server, a Support admin");
+    assert.equal(ticketSubjectsMayShow(absent, viewOnly), false, "an older server, no Support access");
+    assert.equal(ticketSubjectsMayShow(absent, undefined), false);
+    assert.equal(ticketSubjectsMayShow(absent, null), false);
+    assert.equal(ticketSubjectsMayShow(absent, () => "yes"), false, "only a plain true counts");
+    assert.equal(ticketSubjectsMayShow(absent, () => { throw new Error("no"); }), false, "a check that fails is a no");
+  }
+  ticketSubjectsMayShow(undefined, spy);
+  assert.deepEqual(asked, ["support.manage"], "it asks for Support access and nothing else");
+  const tab = read("business/SupportTab.jsx");
+  assert.match(tab, /const words = ticketSubjectsMayShow\(data\.ticketSubjectsShown, can\);/);
+  assert.doesNotMatch(tab, /ticketSubjectsShown !== false/, "absent is no longer read as shown");
+});

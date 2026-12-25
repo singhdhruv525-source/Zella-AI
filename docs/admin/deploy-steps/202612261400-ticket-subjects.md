@@ -102,3 +102,9 @@ In the reverse order. `sql/rollback/zella_ticket_subjects_rollback.sql` first (e
 nothing): after it an alert again holds the start of the subject and every admin reads it, so roll back only for a fault; an alert written
 meanwhile keeps its detail without the subject, and the newer bell goes on without the function. Then the web app, then the edge function
 to its earlier version (that shows the subjects again to admins without Support access). No data is touched.
+
+What the newer web app does against the earlier edge function (after that last step, or if the web app ever lands first): the earlier
+function sends no answer about a business's ticket subjects and marks no audit entry. The Support tab then shows a ticket's subject only to
+an admin with Support access, by the web app's own check (`ticketSubjectsMayShow`, CodeAnt on #1025). The Audit logs entry and a
+business's Activity list show whatever the earlier function sends, the ticket's words included, with no note: only the edge function keeps
+those from an admin without Support access. So it is deployed first and rolled back last, and it is rolled back only for a fault.

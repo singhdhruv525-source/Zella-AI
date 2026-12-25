@@ -70,14 +70,14 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/zv/StatusBadge.jsx";
 import { PRIORITIES, PRIORITY_TONE, STATUSES, STATUS_TONE, categoryText, label as text, ticketTitle } from "../supportLabels";
-import { TICKET_WORDS_NEED_SUPPORT } from "../copy/ticketWords.js";
+import { TICKET_WORDS_NEED_SUPPORT, ticketSubjectsMayShow } from "../copy/ticketWords.js";
 import { BodyState, EmptyBlock, Facts, Section } from "./kit";
 import { SHOWN_TICKETS, wentLive } from "./sectionKit.js";
 import { Icon } from "@/Icon";
 
 export default function SupportTab({ data, b, can, businessId }) {
   const tickets = data.tickets ?? [];
-  const words = data.ticketSubjectsShown !== false;
+  const words = ticketSubjectsMayShow(data.ticketSubjectsShown, can);
   const [picked, setPicked] = useState(null);
   const ticket = tickets.find((t) => t.id === picked) ?? null;
   if (picked !== null && !ticket) setPicked(null);

@@ -7,6 +7,18 @@ export const TICKET_WORDS_NEED_SUPPORT = "You need Support access to see what a 
 // what the server puts where the words were (the same text as ticket_words.ts TICKET_WORDS_HIDDEN; web/tests/ticketWords.test.mjs keeps them the same)
 export const TICKET_WORDS_HIDDEN = "Not shown. Needs Support access.";
 
+// The permission that lets an admin read what a ticket says (the same as ticket_words.ts TICKET_WORDS_PERMISSION; web/tests/ticketWords.test.mjs keeps them the same)
+export const TICKET_WORDS_PERMISSION = "support.manage";
+
+// A business's ticket list: are the subjects on the page? The server says so (business_detail's ticketSubjectsShown). A server from before that answer, or one
+// rolled back to it, sends no answer and may send every subject: then only this admin's own Support access counts, so nobody without it reads them. Anything
+// that is not true, false or absent is a no, and so is a permission check that fails (CodeAnt on #1025; "not false" used to read as shown).
+export function ticketSubjectsMayShow(answer, can) {
+  if (answer === true) return true;
+  if (answer !== undefined && answer !== null) return false;
+  try { return typeof can === "function" && can(TICKET_WORDS_PERMISSION) === true; } catch { return false; }
+}
+
 // the server left words out of this audit entry
 export const ticketWordsHidden = (log) => log?.ticket_words_hidden === true;
 

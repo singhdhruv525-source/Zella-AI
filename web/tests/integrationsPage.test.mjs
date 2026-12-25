@@ -249,11 +249,12 @@ test("a business's Support tab names a ticket by its category when the server le
   assert.doesNotMatch(ticketTitle({ subject: "Integration request: Zapier", category: "billing" }, false), /Zapier/);
   assert.equal(ticketTitle({ category: null }, false), "Support ticket");
   const tab = read("business/SupportTab.jsx");
-  assert.match(tab, /const words = data\.ticketSubjectsShown !== false;/);
+  // with no answer from the server only an admin with Support access sees them (CodeAnt on #1025; web/tests/ticketWords.test.mjs has every case)
+  assert.match(tab, /const words = ticketSubjectsMayShow\(data\.ticketSubjectsShown, can\);/);
   // the sentence has one source for every screen that says it (copy/ticketWords.js; the Activity list, Audit logs and the bell read it there too)
   const { TICKET_WORDS_NEED_SUPPORT } = await import("../src/copy/ticketWords.js");
   assert.equal(TICKET_WORDS_NEED_SUPPORT, "You need Support access to see what a ticket says.");
-  assert.match(tab, /import \{ TICKET_WORDS_NEED_SUPPORT \} from "\.\.\/copy\/ticketWords\.js";/);
+  assert.match(tab, /import \{ TICKET_WORDS_NEED_SUPPORT, ticketSubjectsMayShow \} from "\.\.\/copy\/ticketWords\.js";/);
   assert.match(tab, /\$\{words \? "Answering, assigning and notes happen in Support\." : TICKET_WORDS_NEED_SUPPORT\}/);
   assert.doesNotMatch(tab, /You need Support access to see what a ticket says/, "never written a second time");
   assert.doesNotMatch(tab, /t\.subject \|\| "No subject"/, "the subject is shown only through ticketTitle");
