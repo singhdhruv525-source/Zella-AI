@@ -50,6 +50,18 @@ A label is a noun, a button is a verb, an empty state says what is missing. No j
     sentence, a label or a message, and `check-dashes.mjs` allows it only as a whole string or as JSX text on its own.
     A value that failed to load is not empty: it says so in words with Try again (`UX-1`), never a dash. A sentence
     keeps its own words ("Never checked", "No calls yet"), and an empty list keeps its empty state sentence.
+  - Nothing to show (owner, 25 Dec 2026: "If there is no business, no real customer, things should say not set up where
+    this is required, number 0 or –"). Four cases, four wordings, never mixed:
+    1. **Nothing yet** (no businesses, calls or runs): the number 0, or for a rate or an average with nothing to work
+       from, a sentence naming what is missing ("No calls yet", "No finished runs yet", "No ratings yet").
+    2. **An empty value:** the lone en dash, as above.
+    3. **Needs setting up first** (no plan saved, no unit cost entered, a provider's key not added): "Not set up".
+    4. **Couldn't be read** (a failed or missing answer): "Not available", with Try again where the page has it. Only
+       this case. A count that couldn't be read is never sent or shown as 0 (`UX-1`).
+    While a read hasn't answered yet the place shows "…", not "Not available". `web/tests/emptyWords.test.mjs`.
+    Another meaning takes its own words, never a bare "Not available": "Not in this plan", "Not available yet" (not
+    built or not switched on), "Not for your role". The database's own technical sentence is never shown: the CRM says
+    "That didn't work. Try again, or contact Zella Voice support if it keeps happening." with the code as a reference.
   - Times read "5 days ago" or "Yesterday" (never "5 d ago"), with the exact time on hover; dates and times in full read
     "Nov 16, 2026 at 2:49 PM". Time zones read "Eastern Time (New York)", not "America/New_York". Column heads say
     the period in words: "AI calls, last 30 days".

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { DISPUTE_STATUS, INVOICE_STATUS, REFUND_KIND, REFUND_STATUS, usd } from "./billingRecords";
 import { NOT_BUILT, invoiceDocuments } from "../lib/extraLines.js";
 import { PaymentsExtras } from "../business/BillingExtras";
-import { DataTable, ErrorNote, Filters, Panel, Pill, Select, Tabs, can, rpc, useLoad, when } from "./adminOps";
+import { DataTable, EmptyValue, ErrorNote, Filters, Panel, Pill, Select, Tabs, can, rpc, useLoad, when } from "./adminOps";
 import { isPlatformOwner } from "../lib/platformOwner.js";
 
 // Admin > Plans & subscriptions: what Stripe charged and refunded, as Zella Voice recorded it from verified Stripe
@@ -36,7 +36,7 @@ export function Invoices({ onOpenBusiness, businessId = null }) {
           ["Date", (x) => when(x.created_at)],
           ["", (x) => x.hosted_invoice_url ? <a href={x.hosted_invoice_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Open</a> : null],
           ...(documents ? [
-            ["PDF", (x) => { const d = invoiceDocuments(x); return d.pdf ? <a href={d.pdf} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Invoice PDF</a> : <span className="op-muted">Not available</span>; }],
+            ["PDF", (x) => { const d = invoiceDocuments(x); return d.pdf ? <a href={d.pdf} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Invoice PDF</a> : <EmptyValue label="No PDF" />; }],
             ["Receipt or confirmation", () => <span className="op-muted">{NOT_BUILT}</span>],
           ] : []),
         ]}

@@ -2182,6 +2182,14 @@ spoken name for screen readers (admin `Facts` and stat cards use it; the setting
 app, keeps "None"); `check-dashes.mjs` allows only a lone dash (a whole
 string or JSX text on its own). Rules updated: `BRD-6`, `docs/WRITING.md`, `docs/DESIGN_SYSTEM.md`, ARCHITECTURE
 REQ-ADM-21. Pages that write their own empty words move over in their own changes.
+
+**Added by the owner, 25 Dec 2026**, on seeing an admin Overview where every number said "Not available": "If there is no business, no real customer, things should say
+not set up where this is required, number 0 or –", then, shown the Overview with zeros and plain sentences: "These kinda things". Every use of "Not available" in the web app was
+read against it; most were right (a number that couldn't be read). Changed: a rate or an average with nothing to work from says what is missing ("No finished runs yet"), what
+needs setting up first says "Not set up", an invoice with no PDF and a missing address are the dash, a place still loading shows "…", and Overview's data quality counts are no
+longer sent as 0 when their read fails. Then (owner: "Fix it and keep it here i will approve it in morning") the price list says "Not in this plan", and the CRM no longer
+shows the database's own technical sentence when something fails. "Not available yet", "Not available on this plan" and a time slot's "Not available" stay. The four cases
+are in `docs/WRITING.md`; `web/tests/emptyWords.test.mjs`. Built on `claude/empty-state-words`, not pushed, not deployed.
 _(20 Dec 2026; Decided; rules: BRD-6, UX-1, UX-9; built on `claude/empty-value-dash`, not merged)_
 
 ### D-318
